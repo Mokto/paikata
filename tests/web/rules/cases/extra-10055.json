@@ -1,0 +1,1921 @@
+[
+ {
+  "name": "extra-10055-strict",
+  "source": "crafted for rule 10055: strict",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://strict.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; form-action 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-default-self",
+  "source": "crafted for rule 10055: default-self",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://default-self.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-wildcard-star",
+  "source": "crafted for rule 10055: wildcard-star",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://wildcard-star.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-wildcard-connect",
+  "source": "crafted for rule 10055: wildcard-connect",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://wildcard-connect.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: connect-src *; default-src 'self'; form-action 'none'; frame-ancestors 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-nofallback-frame",
+  "source": "crafted for rule 10055: nofallback-frame",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nofallback-frame.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: connect-src *; default-src 'self'; form-action 'none'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-script-unsafe-inline",
+  "source": "crafted for rule 10055: script-unsafe-inline",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://script-unsafe-inline.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-style-unsafe-inline",
+  "source": "crafted for rule 10055: style-unsafe-inline",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://style-unsafe-inline.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-inline-nonce",
+  "source": "crafted for rule 10055: inline-nonce",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://inline-nonce.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline' 'nonce-abc'; style-src 'unsafe-inline' 'nonce-abc'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-inline-strict-dynamic",
+  "source": "crafted for rule 10055: inline-strict-dynamic",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://inline-strict-dynamic.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline' 'strict-dynamic'; style-src 'unsafe-inline' 'strict-dynamic'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-script-unsafe-hashes",
+  "source": "crafted for rule 10055: script-unsafe-hashes",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://script-unsafe-hashes.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-hashes' 'sha256-jzgBGA4UWFFmpOBq0JpdsySukE1FrEN5bUpoK8Z29fY='\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-style-unsafe-hashes",
+  "source": "crafted for rule 10055: style-unsafe-hashes",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://style-unsafe-hashes.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; style-src 'unsafe-hashes' 'sha256-xyz4zkCjuC3lZcD2UmnqDG0vurmq12W/XKM5Vd0+MlQ='\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-default-unsafe-hashes",
+  "source": "crafted for rule 10055: default-unsafe-hashes",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://default-unsafe-hashes.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'unsafe-hashes' 'sha256-jzgBGA4UWFFmpOBq0JpdsySukE1FrEN5bUpoK8Z29fY='\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-unsafe-hashes-no-hash",
+  "source": "crafted for rule 10055: unsafe-hashes-no-hash",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://unsafe-hashes-no-hash.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-hashes'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-script-unsafe-eval",
+  "source": "crafted for rule 10055: script-unsafe-eval",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://script-unsafe-eval.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-eval'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-default-unsafe-eval",
+  "source": "crafted for rule 10055: default-unsafe-eval",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://default-unsafe-eval.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self' 'unsafe-eval'; frame-ancestors 'none'; form-action 'none'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-script-src-elem-only",
+  "source": "crafted for rule 10055: script-src-elem-only",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://script-src-elem-only.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src-elem 'unsafe-inline' *; style-src-elem 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-sandbox-scripts",
+  "source": "crafted for rule 10055: sandbox-scripts",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://sandbox-scripts.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: sandbox; script-src 'unsafe-inline' *; form-action *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-sandbox-allow",
+  "source": "crafted for rule 10055: sandbox-allow",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://sandbox-allow.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: sandbox allow-scripts allow-forms; script-src 'unsafe-inline' *; form-action *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-navigate-to",
+  "source": "crafted for rule 10055: navigate-to",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://navigate-to.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; navigate-to *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-navigate-redirects",
+  "source": "crafted for rule 10055: navigate-redirects",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://navigate-redirects.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; navigate-to 'unsafe-allow-redirects' http:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-schemes",
+  "source": "crafted for rule 10055: schemes",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://schemes.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src https:; frame-ancestors http:; form-action ws:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-hosts",
+  "source": "crafted for rule 10055: hosts",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://hosts.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src *.owasp.org; frame-ancestors http://*.owasp.org:80; form-action *.owasp.org:443 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-host-paths",
+  "source": "crafted for rule 10055: host-paths",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://host-paths.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src http://*.owasp.org/ https://*.owasp.org/x; img-src *.org:*\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-connect-ws",
+  "source": "crafted for rule 10055: connect-ws",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://connect-ws.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; connect-src ws: wss://*.owasp.org\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-worker-fallback",
+  "source": "crafted for rule 10055: worker-fallback",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://worker-fallback.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; child-src *; worker-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-errors",
+  "source": "crafted for rule 10055: errors",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://errors.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src none; report-to csp-endpoint \r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-errors-mixed",
+  "source": "crafted for rule 10055: errors-mixed",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://errors-mixed.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self' 'self' foo! 'nonce-$$'; script-src 'unsafe-redirect'; x-y z; report-uri /a /a; plugin-types a/b\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-info-only",
+  "source": "crafted for rule 10055: info-only",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://info-only.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'none'; report-uri /r /r\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-dupe-directives",
+  "source": "crafted for rule 10055: dupe-directives",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dupe-directives.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: Default-Src 'self'; default-src *; SCRIPT-SRC 'unsafe-inline'; script-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-trusted-types",
+  "source": "crafted for rule 10055: trusted-types",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://trusted-types.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; trusted-types * foo 'allow-duplicates'; require-trusted-types-for script\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-empty",
+  "source": "crafted for rule 10055: empty",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://empty.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: \r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-only-semicolons",
+  "source": "crafted for rule 10055: only-semicolons",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://only-semicolons.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy:  ; ;; \r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-only-commas",
+  "source": "crafted for rule 10055: only-commas",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://only-commas.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: ,, ,\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-list-two",
+  "source": "crafted for rule 10055: list-two",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://list-two.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self', script-src 'unsafe-inline' 'unsafe-eval'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-list-intersect",
+  "source": "crafted for rule 10055: list-intersect",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://list-intersect.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'unsafe-inline', default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-list-errors",
+  "source": "crafted for rule 10055: list-errors",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://list-errors.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src x!, script-src 'unsafe-inline', y\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-list-1001",
+  "source": "crafted for rule 10055: list-1001",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://list-1001.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *,img-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-two-headers",
+  "source": "crafted for rule 10055: two-headers",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'\r\nContent-Security-Policy: script-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-two-headers-hashes",
+  "source": "crafted for rule 10055: two-headers-hashes",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers-hashes.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'unsafe-hashes' 'sha256-jzgBGA4UWFFmpOBq0JpdsySukE1FrEN5bUpoK8Z29fY=' 'sha256-abc'\r\nContent-Security-Policy: default-src 'unsafe-hashes' 'sha256-abc'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-two-headers-hashes-disjoint",
+  "source": "crafted for rule 10055: two-headers-hashes-disjoint",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers-hashes-disjoint.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'unsafe-hashes' 'sha256-jzgBGA4UWFFmpOBq0JpdsySukE1FrEN5bUpoK8Z29fY='\r\nContent-Security-Policy: script-src 'unsafe-hashes' 'sha256-abc'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-two-headers-eval",
+  "source": "crafted for rule 10055: two-headers-eval",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers-eval.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'unsafe-eval'\r\nContent-Security-Policy: img-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-two-headers-eval-blocked",
+  "source": "crafted for rule 10055: two-headers-eval-blocked",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers-eval-blocked.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'unsafe-eval'\r\nContent-Security-Policy: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-two-headers-errors",
+  "source": "crafted for rule 10055: two-headers-errors",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers-errors.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src x!\r\nContent-Security-Policy: default-src x!\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-header-lower",
+  "source": "crafted for rule 10055: header-lower",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://header-lower.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\ncontent-security-policy: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-header-upper",
+  "source": "crafted for rule 10055: header-upper",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://header-upper.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCONTENT-SECURITY-POLICY: script-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-report-only-first",
+  "source": "crafted for rule 10055: report-only-first",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://report-only-first.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy-Report-Only: default-src *\r\ncontent-security-policy: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-report-only-alone",
+  "source": "crafted for rule 10055: report-only-alone",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://report-only-alone.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy-Report-Only: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-xcsp",
+  "source": "crafted for rule 10055: xcsp",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://xcsp.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Content-Security-Policy: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-xcsp-with-csp",
+  "source": "crafted for rule 10055: xcsp-with-csp",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://xcsp-with-csp.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nx-content-security-policy: default-src 'self'\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; form-action 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-xwebkit",
+  "source": "crafted for rule 10055: xwebkit",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://xwebkit.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-WebKit-CSP: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-xwebkit-with-csp",
+  "source": "crafted for rule 10055: xwebkit-with-csp",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://xwebkit-with-csp.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; form-action 'self'\r\nX-WEBKIT-CSP: a\r\nX-WebKit-CSP: b\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-x-both",
+  "source": "crafted for rule 10055: x-both",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://x-both.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-WebKit-CSP: b\r\nX-Content-Security-Policy: a\r\nX-Content-Security-Policy: c\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-x-empty",
+  "source": "crafted for rule 10055: x-empty",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://x-empty.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Content-Security-Policy:\r\nX-WebKit-CSP:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-not-html",
+  "source": "crafted for rule 10055: not-html",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://not-html.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Security-Policy: default-src *\r\nX-WebKit-CSP: a\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-no-ctype",
+  "source": "crafted for rule 10055: no-ctype",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://no-ctype.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Security-Policy: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-redirect",
+  "source": "crafted for rule 10055: redirect",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://redirect.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-server-error",
+  "source": "crafted for rule 10055: server-error",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://server-error.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Error\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-non-ascii",
+  "source": "crafted for rule 10055: non-ascii",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://non-ascii.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src ‘self’ 'unsafe-eval' 'unsafe-inline' www.example.net;\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-non-ascii-latin1",
+  "source": "crafted for rule 10055: non-ascii-latin1",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://non-ascii-latin1.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src café.example\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-non-ascii-emoji",
+  "source": "crafted for rule 10055: non-ascii-emoji",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://non-ascii-emoji.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 😀\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-non-ascii-control",
+  "source": "crafted for rule 10055: non-ascii-control",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://non-ascii-control.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'\u0001  x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-non-ascii-then-valid",
+  "source": "crafted for rule 10055: non-ascii-then-valid",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://non-ascii-then-valid.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src é\r\nContent-Security-Policy: script-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-sha-short",
+  "source": "crafted for rule 10055: sha-short",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://sha-short.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'sha'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-sha256-bare",
+  "source": "crafted for rule 10055: sha256-bare",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://sha256-bare.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src *; script-src 'sha256'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-sha-after-xcsp",
+  "source": "crafted for rule 10055: sha-after-xcsp",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://sha-after-xcsp.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Content-Security-Policy: a\r\nContent-Security-Policy: script-src 'unsafe-inline'\r\nContent-Security-Policy: style-src 'sha25'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-sha-second-header",
+  "source": "crafted for rule 10055: sha-second-header",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://sha-second-header.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src x!\r\nContent-Security-Policy: script-src 'sha2'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-port-overflow",
+  "source": "crafted for rule 10055: port-overflow",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://port-overflow.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: img-src *.owasp.org:99999999999\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-port-overflow-then-valid",
+  "source": "crafted for rule 10055: port-overflow-then-valid",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://port-overflow-then-valid.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src x!; img-src a:99999999999\r\nContent-Security-Policy: script-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-long-s-header",
+  "source": "crafted for rule 10055: long-s-header",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://long-s-header.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\ncontent-ſecurity-policy: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-long-s-errors",
+  "source": "crafted for rule 10055: long-s-errors",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://long-s-errors.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\ncontent-ſecurity-policy: default-src x!\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-long-s-xcsp",
+  "source": "crafted for rule 10055: long-s-xcsp",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://long-s-xcsp.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nx-content-ſecurity-policy: a\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-dotless-i-webkit",
+  "source": "crafted for rule 10055: dotless-i-webkit",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dotless-i-webkit.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-WebKıt-CSP: a\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; form-action 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-only",
+  "source": "crafted for rule 10055: meta-only",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-only.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-wildcard",
+  "source": "crafted for rule 10055: meta-wildcard",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-wildcard.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src *; script-src 'unsafe-inline' 'unsafe-eval'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-bad-sandbox",
+  "source": "crafted for rule 10055: meta-bad-sandbox",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-bad-sandbox.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; sandbox\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-bad-frame-ancestors",
+  "source": "crafted for rule 10055: meta-bad-frame-ancestors",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-bad-frame-ancestors.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-bad-report-uri",
+  "source": "crafted for rule 10055: meta-bad-report-uri",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-bad-report-uri.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"content-SECURITY-policy\" content=\"default-src 'self'; report-uri /r\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-sandbox-scripts",
+  "source": "crafted for rule 10055: meta-sandbox-scripts",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-sandbox-scripts.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"sandbox; script-src 'unsafe-inline' *; form-action *; frame-ancestors *\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-errors",
+  "source": "crafted for rule 10055: meta-errors",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-errors.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src x! 'self' 'self'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-comma",
+  "source": "crafted for rule 10055: meta-comma",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-comma.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self', script-src *\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-non-ascii",
+  "source": "crafted for rule 10055: meta-non-ascii",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-non-ascii.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src ‘self’\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-non-ascii-entity",
+  "source": "crafted for rule 10055: meta-non-ascii-entity",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-non-ascii-entity.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src &#8216;self&#8217;\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-non-ascii-header",
+  "source": "crafted for rule 10055: meta-non-ascii-header",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-non-ascii-header.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"img-src café\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-entities",
+  "source": "crafted for rule 10055: meta-entities",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-entities.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src &apos;self&apos; &amp; *; frame-ancestors &#39;none&#39;\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-blank-content",
+  "source": "crafted for rule 10055: meta-blank-content",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-blank-content.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"   \"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-no-content",
+  "source": "crafted for rule 10055: meta-no-content",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-no-content.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"Content-Security-Policy\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-blank-equiv",
+  "source": "crafted for rule 10055: meta-blank-equiv",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-blank-equiv.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\" \" content=\"default-src *\"><meta http-equiv=\"\" content=\"x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-equiv-spaces",
+  "source": "crafted for rule 10055: meta-equiv-spaces",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-equiv-spaces.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\" Content-Security-Policy \" content=\"default-src *\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-report-only",
+  "source": "crafted for rule 10055: meta-report-only",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-report-only.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy-Report-Only\" content=\"default-src *\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-other-equiv",
+  "source": "crafted for rule 10055: meta-other-equiv",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-other-equiv.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"0\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-unquoted",
+  "source": "crafted for rule 10055: meta-unquoted",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-unquoted.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=content-security-policy content=default-src>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-sha-short",
+  "source": "crafted for rule 10055: meta-sha-short",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-sha-short.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-WebKit-CSP: a\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'sha'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-two",
+  "source": "crafted for rule 10055: meta-two",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-two.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></head><body>x</body></html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'unsafe-inline'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-and-header",
+  "source": "crafted for rule 10055: meta-and-header",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-and-header.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-and-header-empty",
+  "source": "crafted for rule 10055: meta-and-header-empty",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-and-header-empty.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: ;\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'unsafe-inline'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-and-two-headers",
+  "source": "crafted for rule 10055: meta-and-two-headers",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-and-two-headers.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src *\r\nContent-Security-Policy: img-src *, font-src *\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'unsafe-eval'\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-in-comment",
+  "source": "crafted for rule 10055: meta-in-comment",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-in-comment.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<!-- <html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"></head><body>x</body></html> -->",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-in-script",
+  "source": "crafted for rule 10055: meta-in-script",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-in-script.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<script>var s = '<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"></head><body>x</body></html>';</script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-in-body",
+  "source": "crafted for rule 10055: meta-in-body",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-in-body.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><p><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"></head><body>x</body></html></p></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-not-html",
+  "source": "crafted for rule 10055: meta-not-html",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-not-html.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10055-meta-xhtml",
+  "source": "crafted for rule 10055: meta-xhtml",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-xhtml.b9-10055.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

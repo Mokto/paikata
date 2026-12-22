@@ -1,0 +1,35 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html manifest="/m/manifest.appcache"><head>
+<link rel="stylesheet" href="/m/style.css">
+<script src="/m/script.js"></script>
+<meta http-equiv="refresh" content="5; url=/m/refresh">
+<meta http-equiv="Location" content="URL='/m/location'">
+<meta http-equiv="content-security-policy" content="default-src 'self'; report-uri /m/csp-report">
+<meta name="msapplication-config" content="/m/browserconfig.xml">
+<meta name="msapplication-config" content="none">
+</head>
+<body background="/m/body-bg.png">
+<a href="/m/a-href">a</a>
+<a href="/m/a-href2" ping="/m/ping1 /m/ping2  /m/ping3">a</a>
+<applet archive="/m/applet.jar" codebase="/m/applet-cb/" src="/m/applet-src"></applet>
+<map><area href="/m/area-href" ping="/m/area-ping"></map>
+<audio src="/m/audio.mp3"></audio>
+<blockquote cite="/m/cite">q</blockquote>
+<embed src="/m/embed.swf">
+<frameset><frame src="/m/frame"></frameset>
+<iframe src="/m/iframe"></iframe>
+<input type="image" src="/m/input.png">
+<isindex action="/m/isindex">
+<object data="/m/object-data" codebase="/m/object-cb/"><param name="movie" value="/m/param-value"></object>
+<table background="/m/table-bg.png"><tr><td background="/m/td-bg.png">x</td></tr></table>
+<video src="/m/video.mp4" poster="/m/poster.png"><source src="/m/source.webm"></video>
+<img src="/m/img.png" longdesc="/m/longdesc" lowsrc="/m/lowsrc.png" dynsrc="/m/dynsrc.avi" srcset="/m/s1.png 1x, /m/s2.png 2x,/m/s3.png">
+<import implementation="/m/import.htc">
+<a href="/m/A-HREF?x=1&amp;y=2">entity</a>
+<A HREF="/m/upper">upper</A>
+<a href="">empty</a>
+<a>nohref</a>
+<a href="#frag">frag</a>
+</body></html>

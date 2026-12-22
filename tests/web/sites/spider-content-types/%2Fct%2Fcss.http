@@ -1,0 +1,4 @@
+HTTP/1.1 200 OK
+Content-Type: text/css
+
+body{background:url(/ct/css-bg.png)} @import 'http://127.0.0.1:8081/ct/from-css';

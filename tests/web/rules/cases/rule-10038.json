@@ -1,0 +1,249 @@
+[
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenMissingCspHeaderThenAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenMissingCspHeaderThenAlertRaised",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenMissingCspHeaderWithMetaThenAlertNotRaised[0]",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenMissingCspHeaderWithMetaThenAlertNotRaised ['Content-Security-Policy']",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></head><H1>Test</H1></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenMissingCspHeaderWithMetaThenAlertNotRaised[1]",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenMissingCspHeaderWithMetaThenAlertNotRaised ['CONTENT-SECURITY-POLICY']",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"CONTENT-SECURITY-POLICY\" content=\"default-src 'self'\"></head><H1>Test</H1></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenMissingCspHeaderWithMetaThenAlertNotRaised[2]",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenMissingCspHeaderWithMetaThenAlertNotRaised ['content-security-policy']",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"content-security-policy\" content=\"default-src 'self'\"></head><H1>Test</H1></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenMissingCspHeaderInRedirectAtMediumAlertThresholdThenNoAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenMissingCspHeaderInRedirectAtMediumAlertThresholdThenNoAlertRaised",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenMissingCspHeaderInRedirectAtLowAlertThresholdThenAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenMissingCspHeaderInRedirectAtLowAlertThresholdThenAlertRaised (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenAllCspHeadersThenAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenAllCspHeadersThenAlertRaised",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: x\r\nX-Content-Security-Policy: x\r\nX-WebKit-CSP: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeAtMediumAlertThresholdThenNoAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenTextContentTypeAtMediumAlertThresholdThenNoAlertRaised",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeAtLowAlertThresholdThenAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenTextContentTypeAtLowAlertThresholdThenAlertRaised (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithCspHeaderAtLowAlertThresholdThenNoAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenTextContentTypeWithCspHeaderAtLowAlertThresholdThenNoAlertRaised (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Security-Policy: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithAllCspHeadersAtLowAlertThresholdThenAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenTextContentTypeWithAllCspHeadersAtLowAlertThresholdThenAlertRaised (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Security-Policy: x\r\nX-Content-Security-Policy: x\r\nX-WebKit-CSP: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithXCspAtLowAlertThresholdThenAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenTextContentTypeWithXCspAtLowAlertThresholdThenAlertRaised (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Security-Policy: x\r\nX-Content-Security-Policy: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10038-ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithWebkitAtLowAlertThresholdThenAlertRaised",
+  "source": "ContentSecurityPolicyMissingScanRuleUnitTest.java givenTextContentTypeWithWebkitAtLowAlertThresholdThenAlertRaised (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com HTTP/1.1\r\nhost: www.example.com\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Security-Policy: x\r\nX-WebKit-CSP: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

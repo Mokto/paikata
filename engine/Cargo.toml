@@ -41,6 +41,7 @@ ruby-prism = "=2.3.0"
 ruff_python_ast = "=0.0.24"
 ruff_python_parser = "=0.0.24"
 ruff_text_size = "=0.0.24"
+rustls = { version = "0.23.48", default-features = false, features = ["logging", "std", "tls12", "aws-lc-rs"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
@@ -51,6 +52,8 @@ tempfile = "3"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tree-sitter = "0.27"
 tree-sitter-bash = "0.25"
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
 tree-sitter-c-sharp = "=0.25.0"
 tree-sitter-go = "0.25"
 tree-sitter-hcl = "1.1"

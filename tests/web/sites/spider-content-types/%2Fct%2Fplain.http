@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK
+Content-Type: text/plain
+
+text http://127.0.0.1:8081/ct/from-plain and (http://127.0.0.1:8081/ct/paren) x"http://127.0.0.1:8081/ct/quoted"
+http://127.0.0.1:8081/ct/start-of-line /ct/not-absolute

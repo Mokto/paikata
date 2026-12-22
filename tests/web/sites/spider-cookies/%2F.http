@@ -1,0 +1,22 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+Set-Cookie: first=1
+Set-Cookie: pathA=2; Path=/ck/a
+Set-Cookie: secure=3; Secure
+Set-Cookie: dom=4; Domain=other.invalid
+Set-Cookie: dom2=5; Domain=127.0.0.1
+Set-Cookie: gone=6; Max-Age=0
+Set-Cookie: expired=7; Expires=Thu, 01 Jan 1970 00:00:00 GMT
+Set-Cookie: future=8; Expires=Fri, 01 Jan 2100 00:00:00 GMT; HttpOnly
+Set-Cookie: =noname
+Set-Cookie: novalue
+Set-Cookie: q="quoted value"; path=/
+Set-Cookie:  spaced = v w ; Path = / 
+Set-Cookie: ck=defaultpath
+
+<html><body>
+<a href="/ck/a/x">a</a>
+<a href="/ck/b">b</a>
+<a href="/ck/set2">s</a>
+<a href="/other">o</a>
+</body></html>

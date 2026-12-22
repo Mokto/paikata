@@ -1,0 +1,4 @@
+HTTP/1.1 503 Service Unavailable
+Content-Type: text/html
+
+<html><a href="/st/from-503">x</a></html>

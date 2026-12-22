@@ -1,0 +1,286 @@
+[
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.alertsIfDebugErrorsDisclosed[0]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java alertsIfDebugErrorsDisclosed ['Internal Server Error']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>Internal Server Error</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.alertsIfDebugErrorsDisclosed[1]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java alertsIfDebugErrorsDisclosed ['There seems to have been a problem with the']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 56\r\n\r\n",
+    "response_body": "<html>There seems to have been a problem with the</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.alertsIfDebugErrorsDisclosed[2]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java alertsIfDebugErrorsDisclosed ['This error page might contain sensitive information because ASP.NET']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 80\r\n\r\n",
+    "response_body": "<html>This error page might contain sensitive information because ASP.NET</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.alertsIfDebugErrorsDisclosed[3]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java alertsIfDebugErrorsDisclosed ['PHP Error']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 22\r\n\r\n",
+    "response_body": "<html>PHP Error</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.alertsIfMixedCaseDebugErrorsDisclosed",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java alertsIfMixedCaseDebugErrorsDisclosed",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>Internal Server Error</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>internal server error</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>INTERNAL SERVER ERROR</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.passesIfNoDebugErrorsDisclosed[0]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java passesIfNoDebugErrorsDisclosed ['Error Management theory']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 36\r\n\r\n",
+    "response_body": "<html>Error Management theory</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.passesIfNoDebugErrorsDisclosed[1]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java passesIfNoDebugErrorsDisclosed ['a subject can make two possible errors']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 51\r\n\r\n",
+    "response_body": "<html>a subject can make two possible errors</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.passesIfNoDebugErrorsDisclosed[2]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java passesIfNoDebugErrorsDisclosed ['What to Do If You Get a 404']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 40\r\n\r\n",
+    "response_body": "<html>What to Do If You Get a 404</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.passesIfNoDebugErrorsDisclosed[3]",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java passesIfNoDebugErrorsDisclosed ['500']",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 16\r\n\r\n",
+    "response_body": "<html>500</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.passesIfResponseIsEmpty",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java passesIfResponseIsEmpty",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 0\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.passesIfResponseIsNotText",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java passesIfResponseIsNotText",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/octet-stream;charset=ISO-8859-1\r\nContent-Length: 21\r\n\r\n",
+    "response_body": "Internal Server Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.shouldNotAlertIfJSResponseContainsErrorStringAtHighThreshold",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java shouldNotAlertIfJSResponseContainsErrorStringAtHighThreshold (input only; not the test's scenario: rule.setConfig(org.zaproxy.zap.utils.ZapXmlConfiguration@72378bfd))",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/javascript\r\nContent-Length: 21\r\n\r\n",
+    "response_body": "Internal Server Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.shouldNotAlertIfJSResponseContainsErrorStringAtMediumThreshold",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java shouldNotAlertIfJSResponseContainsErrorStringAtMediumThreshold (input only; not the test's scenario: rule.setConfig(org.zaproxy.zap.utils.ZapXmlConfiguration@147c00c7))",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/javascript\r\nContent-Length: 21\r\n\r\n",
+    "response_body": "Internal Server Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10023-InformationDisclosureDebugErrorsScanRuleUnitTest.shouldAlertIfJSResponseContainsErrorStringAtLowThreshold",
+  "source": "InformationDisclosureDebugErrorsScanRuleUnitTest.java shouldAlertIfJSResponseContainsErrorStringAtLowThreshold (input only; not the test's scenario: rule.setConfig(org.zaproxy.zap.utils.ZapXmlConfiguration@104972a0))",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/javascript\r\nContent-Length: 21\r\n\r\n",
+    "response_body": "Internal Server Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

@@ -13,6 +13,7 @@ from sast import FIXTURES, GIT, git_repo
 
 MIN_FILES = {
     "bash": 2,
+    "c": 2,
     "csharp": 9,
     "go": 10,
     "javascript": 19,

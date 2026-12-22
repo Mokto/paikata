@@ -1,0 +1,44 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/p/q?b=2&a=1">l</a>
+<a href="/p/q?a=1&b=2">l</a>
+<a href="/p/q?a=1&b=2&a=1">l</a>
+<a href="/p/q?a=1&b=2#frag">l</a>
+<a href="/p/q?utm_source=x&a=1&b=2">l</a>
+<a href="/p/q?UTM_medium=y&a=1">l</a>
+<a href="/p/q?jsessionid=abc">l</a>
+<a href="/p/q?PHPSESSID=abc&k=v">l</a>
+<a href="/p/q?csrf_token=1&k=v">l</a>
+<a href="/p/q?my_token=1">l</a>
+<a href="/p/q?e=">l</a>
+<a href="/p/q?=v">l</a>
+<a href="/p/q?&&k2=v2&">l</a>
+<a href="/p/q?k=a%20b">l</a>
+<a href="/p/q?k=a b">l</a>
+<a href="/p/q?k=%7E">l</a>
+<a href="/p/%7Etilde">l</a>
+<a href="/p/a b">l</a>
+<a href="/p/x/../y">l</a>
+<a href="/p/./z">l</a>
+<a href="/p//double//slash">l</a>
+<a href="HTTP://127.0.0.1:8081/p/UPPER">l</a>
+<a href="http://127.0.0.1:8081/p/../../escape">l</a>
+<a href="/p/q?k=v;w">l</a>
+<a href="/p/semi;jsessionid=1">l</a>
+<a href="/p/hash#">l</a>
+<a href="/p/q?z=1&y=2&x">l</a>
+<a href="/p/q?a=%41">l</a>
+<a href="/p/ünï">l</a>
+<a href="/p/q?k=ü">l</a>
+<a href="/p/q?k=a+b">l</a>
+<a href="/p/brace{x}">l</a>
+<a href="/p/pipe|x">l</a>
+<a href="/p/pct%zz">l</a>
+<a href="/p/q?k=%zz">l</a>
+<a href="http://127.0.0.1:8081/p/empty-query?">l</a>
+<a href="/p/caps.HTML">l</a>
+<a href="/p/q?K=1">l</a>
+<a href="/p/q?k=1">l</a>
+</body></html>

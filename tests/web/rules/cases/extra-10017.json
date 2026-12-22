@@ -1,0 +1,439 @@
+[
+ {
+  "name": "extra-10017-other-domain",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-0.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\"></script><script src=\"https://cdn.example:8443/b.js?x=1\" type=\"text/javascript\">x</script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-protocol-relative",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-1.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"//evil.example/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-relative",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-2.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"/a.js\"></script><script src=\"./a.js\"></script><script src=\"../a.js\"></script><script src=\"a.js\"></script><script src=\"evil.example/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-same-host-case",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-3.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://C17-3.EXAMPLE/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-same-host-other-port",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-4.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"https://c17-4.example:8443/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-integrity",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-5.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\" integrity=\"sha384-x\"></script><script src=\"http://evil.example/b.js\" integrity=\"  \"></script><script src=\"http://evil.example/c.js\" integrity></script><script src=\"http://evil.example/d.js\" integrity=\"\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-invalid-uri",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-6.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil example/a.js\"></script><script src=\"http://evil.example/a b.js\"></script><script src=\"http://evil.example/%zz.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-no-host",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-7.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"javascript:alert(1)\"></script><script src=\"data:text/javascript,1\"></script><script src=\"http:///a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-escaped-host",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-8.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://ev%69l.example/a.js\"></script><script src=\"http://%zz/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-ipv6-userinfo",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-9.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://[::1]/a.js\"></script><script src=\"http://u:p@evil.example/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-valueless-src",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-10.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src></script><script SRC=\"http://EVIL.example/A.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-entity-src",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-11.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js?a=1&amp;b=2\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-comment",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-12.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<!-- <script src=\"http://evil.example/a.js\"></script> --><p>x</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-unclosed",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-13.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-self-closing",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-14.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\"/><p>x",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-not-200",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-15.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-xhtml-ctype",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-16.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/xhtml+xml\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-not-html",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-17.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-empty-body",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-18.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-unicode-host",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-19.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://évil.example/a.js\"></script><script src=\"http://EVİL.example/a.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-whitespace-src",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-20.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\" http://evil.example/a.js \"></script><script src=\"\thttp://evil.example/b.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-braces",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c17-21.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/{0}.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10017-page-host-upper",
+  "source": "crafted for rule 10017",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://C17-22.EXAMPLE/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://evil.example/a.js\"></script><script src=\"http://c17-22.example/b.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

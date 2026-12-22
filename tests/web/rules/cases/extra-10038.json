@@ -1,0 +1,477 @@
+[
+ {
+  "name": "extra-10038-redirect302",
+  "source": "crafted for rule 10038: redirect302",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://redirect302.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-redirect399",
+  "source": "crafted for rule 10038: redirect399",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://redirect399.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 399 Odd\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-client404",
+  "source": "crafted for rule 10038: client404",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://client404.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-server500",
+  "source": "crafted for rule 10038: server500",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://server500.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Error\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-status100",
+  "source": "crafted for rule 10038: status100",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://status100.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 100 Continue\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-empty-body",
+  "source": "crafted for rule 10038: empty-body",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://empty-body.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-plain",
+  "source": "crafted for rule 10038: plain",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://plain.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-no-ctype",
+  "source": "crafted for rule 10038: no-ctype",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://no-ctype.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-xhtml",
+  "source": "crafted for rule 10038: xhtml",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://xhtml.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-csp-empty",
+  "source": "crafted for rule 10038: csp-empty",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://csp-empty.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-csp-upper",
+  "source": "crafted for rule 10038: csp-upper",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://csp-upper.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCONTENT-SECURITY-POLICY: default-src *\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-obs-x",
+  "source": "crafted for rule 10038: obs-x",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://obs-x.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Content-Security-Policy: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-obs-webkit",
+  "source": "crafted for rule 10038: obs-webkit",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://obs-webkit.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'\r\nx-webkit-csp: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-obs-both",
+  "source": "crafted for rule 10038: obs-both",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://obs-both.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Content-Security-Policy: a\r\nX-WebKit-CSP: b\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-ro-only",
+  "source": "crafted for rule 10038: ro-only",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ro-only.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy-Report-Only: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-ro-and-csp",
+  "source": "crafted for rule 10038: ro-and-csp",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ro-and-csp.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'\r\nContent-Security-Policy-Report-Only: default-src 'self'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-all-three",
+  "source": "crafted for rule 10038: all-three",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://all-three.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-WebKit-CSP: b\r\nContent-Security-Policy-Report-Only: x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-ro-redirect",
+  "source": "crafted for rule 10038: ro-redirect",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ro-redirect.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved\r\nContent-Type: text/html\r\nContent-Security-Policy-Report-Only: x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-meta-csp",
+  "source": "crafted for rule 10038: meta-csp",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-csp.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-meta-csp-upper",
+  "source": "crafted for rule 10038: meta-csp-upper",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-csp-upper.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<META HTTP-EQUIV=\"CONTENT-SECURITY-POLICY\" CONTENT=\"x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-meta-csp-ro",
+  "source": "crafted for rule 10038: meta-csp-ro",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-csp-ro.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"Content-Security-Policy-Report-Only\" content=\"x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-meta-csp-late",
+  "source": "crafted for rule 10038: meta-csp-late",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-csp-late.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta name=\"x\"><meta http-equiv=\"refresh\" content=\"1\"><p><meta http-equiv=content-security-policy content=x>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-meta-comment",
+  "source": "crafted for rule 10038: meta-comment",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-comment.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<!-- <meta http-equiv=\"content-security-policy\" content=\"x\"> -->",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-meta-noequiv",
+  "source": "crafted for rule 10038: meta-noequiv",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-noequiv.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta content-security-policy=\"x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10038-meta-obs",
+  "source": "crafted for rule 10038: meta-obs",
+  "rules": [
+   10038
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-obs.b1-10038.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Content-Security-Policy: a\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-security-policy\" content=\"x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

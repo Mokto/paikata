@@ -1,0 +1,249 @@
+[
+ {
+  "name": "rule-10036-crafted-absent",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-one",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2.4.41 (Ubuntu)\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-two",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2.4.41 (Ubuntu)\r\nServer: nginx\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-lowercase",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nserver: nginx\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-empty",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: \r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-error-status",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2.4.41 (Ubuntu)\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-server-0",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-server-1",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-server-2",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Microsoft-IIS/10.0\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-server-3",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: cloudflare\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-server-4",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Jetty(9.4.z-SNAPSHOT)\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-server-5",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: gws\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10036-crafted-server-6",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerHeaderInfoLeakScanRule.java",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: openresty/1.19.3.1\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ }
+]

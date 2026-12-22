@@ -1,0 +1,268 @@
+[
+ {
+  "name": "extra-10036-version",
+  "source": "crafted for rule 10036: version",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://version.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/2.4.1 (Unix)\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-noversion",
+  "source": "crafted for rule 10036: noversion",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://noversion.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-empty",
+  "source": "crafted for rule 10036: empty",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://empty.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-multi",
+  "source": "crafted for rule 10036: multi",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://multi.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: nginx\r\nserver: Apache/2\r\nSERVER: IIS 10\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-lone-cr",
+  "source": "crafted for rule 10036: lone-cr",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://lone-cr.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache\r/2.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-ls",
+  "source": "crafted for rule 10036: ls",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ls.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache /2.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-nel",
+  "source": "crafted for rule 10036: nel",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nel.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/2.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-arabic-digit",
+  "source": "crafted for rule 10036: arabic-digit",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://arabic-digit.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/٣\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-fullwidth-digit",
+  "source": "crafted for rule 10036: fullwidth-digit",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://fullwidth-digit.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/２\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-digit-only",
+  "source": "crafted for rule 10036: digit-only",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://digit-only.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: 7\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-404",
+  "source": "crafted for rule 10036: 404",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://404.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nServer: Apache/2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-redirect",
+  "source": "crafted for rule 10036: redirect",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://redirect.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nServer: Apache/2\r\nLocation: /\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-astral",
+  "source": "crafted for rule 10036: astral",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://astral.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: 😀 1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10036-server-like",
+  "source": "crafted for rule 10036: server-like",
+  "rules": [
+   10036
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://server-like.b1-10036.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServers: Apache/2\r\nX-Server: 1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

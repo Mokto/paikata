@@ -1,0 +1,5 @@
+HTTP/1.1 302 Found
+Content-Type: text/html
+Location: /rd/target-html
+
+<html><body><a href="/rd/from-redirect-body">x</a></body></html>

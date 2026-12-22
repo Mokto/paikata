@@ -1,0 +1,12 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><head>
+<meta http-equiv="refresh" content="0;URL=/mt/one">
+<meta http-equiv="REFRESH" content="0; url = '/mt/two'">
+<meta http-equiv="refresh" content='0;url="/mt/three"'>
+<meta http-equiv="refresh" content="5">
+<meta http-equiv="refresh" content="0;url=/mt/four;x">
+<meta http-equiv="Content-Type" content="text/html; url=/mt/not-equiv">
+<meta content="0;url=/mt/no-equiv">
+</head><body></body></html>

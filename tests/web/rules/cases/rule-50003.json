@@ -1,0 +1,30 @@
+[
+ {
+  "name": "rule-50003-crafted-plain",
+  "source": "zap core StatsPassiveScanner.java",
+  "rules": [
+   50003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/x HTTP/1.1\r\nHost: www.example.com\r\nUser-Agent: ZAP/2.17.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: ZAP\r\n\r\n",
+    "response_body": "<html>ZAP 2.17.0</html>"
+   }
+  ]
+ }
+]

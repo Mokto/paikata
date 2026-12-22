@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/d3">next</a>
+<a href="/d2-leaf">leaf</a>
+</body></html>

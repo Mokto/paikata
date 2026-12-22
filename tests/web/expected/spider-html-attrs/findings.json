@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "fingerprint": "02c4e763cd0ae2ea5afb65131f60727ad75c682f4e225d5bfa6572dd47b26cb2",
+      "issue_id": "1fd896c414f507a55ad0ecc8edb5c7f48ee7fd1ca24c3bdcba6a50161a1b6fe5",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "CSP: Failure to Define Directive with No Fallback",
+      "severity": "MEDIUM",
+      "detail": "https://www.zaproxy.org/docs/alerts/10055-13/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-13/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10055-13"
+    },
+    {
+      "fingerprint": "0ccf268a87a8ed66ffe90105e74543cc6d48f2ca6c4a32fd6bb0037ca003e2b0",
+      "issue_id": "54d94cb9b46a363ff598b1d2fbca1eaed54fc051f805429f6df74c0e500e7238",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "CSP: Meta Policy Invalid Directive",
+      "severity": "MEDIUM",
+      "detail": "https://www.zaproxy.org/docs/alerts/10055-11/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-11/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10055-11"
+    },
+    {
+      "fingerprint": "23e8cc5c26c0f9dc8db6caf003de7852ebb9306ce313c2c160b8deac8d96c7e0",
+      "issue_id": "fbd13b92aa46a22961fe200b54c9766f2621702c47328ef1c4ab6c12fab4b99f",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "Missing Anti-clickjacking Header",
+      "severity": "MEDIUM",
+      "detail": "https://www.zaproxy.org/docs/alerts/10020-1/",
+      "remediation": "Set a Content-Security-Policy frame-ancestors directive and verify legitimate embeds.",
+      "tool": "zap",
+      "rule_id": "10020-1"
+    },
+    {
+      "fingerprint": "565ae8d5b5da0e16df7e0e1761576fccafb5a2e28a4b4e4693d38dbde505714e",
+      "issue_id": "51d5b1a3eae66ee53ec1a07f775c1d4a89e8c4bbec76fadee5ef9c89f6dfdb86",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "CSP: Notices",
+      "severity": "LOW",
+      "detail": "https://www.zaproxy.org/docs/alerts/10055-3/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-3/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10055-3"
+    },
+    {
+      "fingerprint": "6400d8df3f09baa400df0ecdf5dc54a12de15f477586d55fa78894ff03ff946f",
+      "issue_id": "689376b8cea218ca4e27507324acb26e8b101bb88649d9752fc8baf0b6b758e7",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "X-Content-Type-Options Header Missing",
+      "severity": "LOW",
+      "detail": "https://www.zaproxy.org/docs/alerts/10021/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10021/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10021"
+    },
+    {
+      "fingerprint": "0078ba4ddf3831b13f4f9554e71bb72f79a118ade868fbe5786a8b1eec03c269",
+      "issue_id": "88d3d7dc6f2b23daf4dd900041d19309c676f0001df9d840f948d9f2b8887ae7",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "Modern Web Application",
+      "severity": "UNKNOWN",
+      "detail": "https://www.zaproxy.org/docs/alerts/10109/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10109/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10109"
+    }
+  ],
+  "failed_scopes": [],
+  "diagnostics": []
+}

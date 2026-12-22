@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<!doctype html>
+<title>Local fixture</title>
+<a href="/help.html?example=discard">Help</a>

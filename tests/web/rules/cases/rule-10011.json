@@ -1,0 +1,173 @@
+[
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.httpNoSecureFlag",
+  "source": "CookieSecureFlagScanRuleUnitTest.java httpNoSecureFlag",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: test=123; Path=/;\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.httpsNoSecureFlag",
+  "source": "CookieSecureFlagScanRuleUnitTest.java httpsNoSecureFlag",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: test=123; Path=/;\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.httpsSecureFlag",
+  "source": "CookieSecureFlagScanRuleUnitTest.java httpsSecureFlag",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: test=123; Path=/; Secure;\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.secondCookieNoSecureFlag",
+  "source": "CookieSecureFlagScanRuleUnitTest.java secondCookieNoSecureFlag",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: hasatt=test123; Path=/; Secure; HttpOnly\r\nSet-Cookie: test=123; Path=/;\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.shouldNotAlertOnDelete",
+  "source": "CookieSecureFlagScanRuleUnitTest.java shouldNotAlertOnDelete",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: test=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.shouldNotAlertOnDeleteHyphenatedDate",
+  "source": "CookieSecureFlagScanRuleUnitTest.java shouldNotAlertOnDeleteHyphenatedDate",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: test=\"\"; expires=Thu, 01-Jan-1970 00:00:00 GMT; Path=/; HttpOnly\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.shouldAlertWhenFutureExpiry",
+  "source": "CookieSecureFlagScanRuleUnitTest.java shouldAlertWhenFutureExpiry",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: test=\"\"; expires=Tue, 21 Dec 2027 16:31:30 GMT; Path=/; HttpOnly\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.shouldAlertWhenFutureExpiryHyphenatedDate",
+  "source": "CookieSecureFlagScanRuleUnitTest.java shouldAlertWhenFutureExpiryHyphenatedDate",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: test=\"\"; expires=Tue, 21-Dec-2027 16:31:30 Z; Path=/; HttpOnly\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10011-CookieSecureFlagScanRuleUnitTest.secondCookieNoSecureAttributeFirstExpired",
+  "source": "CookieSecureFlagScanRuleUnitTest.java secondCookieNoSecureAttributeFirstExpired",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nSet-Cookie: hasatt=test123; expires=Thu, 01-Jan-1970 00:00:00 GMT; Path=/; secure\r\nSet-Cookie: test=123; Path=/;\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

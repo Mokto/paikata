@@ -1,0 +1,154 @@
+[
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldNotRaiseAlertWithNonHtmlContentType",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldNotRaiseAlertWithNonHtmlContentType",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: application/foo\r\n\r\n",
+    "response_body": "content that would normally raise <a> an alert",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldRaiseAlertWithHashHref",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldRaiseAlertWithHashHref",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"#\">Link</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldNotRaiseAlertWithFragmentHref",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldNotRaiseAlertWithFragmentHref",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"#blah\">Link</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldRaiseAlertWithSelfTarget",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldRaiseAlertWithSelfTarget",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"link\" target=\"_self\">Link</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldRaiseAlertWithEmptyHref",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldRaiseAlertWithEmptyHref",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"\">Link</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldRaiseAlertWithScriptsInBodyButNoLinks",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldRaiseAlertWithScriptsInBodyButNoLinks",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"/script.js\"></script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldRaiseAlertWithScriptsInHeadButNoLinks",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldRaiseAlertWithScriptsInHeadButNoLinks",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head><script src=\"/script.js\"></script></head><body></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10109-ModernAppDetectionScanRuleUnitTest.shouldRaiseAlertWithNoScript",
+  "source": "ModernAppDetectionScanRuleUnitTest.java shouldRaiseAlertWithNoScript",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head><script src=\"/script.js\"></script></head><body><a href=\"link\">link</a><noscript>You need to enable JavaScript to run this app.</noscript></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

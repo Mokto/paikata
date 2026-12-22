@@ -1,0 +1,363 @@
+[
+ {
+  "name": "extra-10034-0-vuln-e",
+  "source": "crafted for 10034: vuln-e",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-0.example.com/ HTTP/1.1\r\nHost: x10034-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2.2.15 (CentOS) mod_ssl/2.2.15 OpenSSL/1.0.1e-fips\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-1-vuln-e-plain",
+  "source": "crafted for 10034: vuln-e-plain",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-1.example.com/ HTTP/1.1\r\nHost: x10034-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2.4.7 (Ubuntu) OpenSSL/1.0.1e PHP/5.5\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-2-vuln-exact",
+  "source": "crafted for 10034: vuln-exact",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-2.example.com/ HTTP/1.1\r\nHost: x10034-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache OpenSSL/1.0.1\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-3-vuln-upper",
+  "source": "crafted for 10034: vuln-upper",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-3.example.com/ HTTP/1.1\r\nHost: x10034-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nSERVER: nginx openssl/1.0.1F\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-4-vuln-beta",
+  "source": "crafted for 10034: vuln-beta",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-4.example.com/ HTTP/1.1\r\nHost: x10034-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nserver: x OpenSSL/1.0.1-beta1\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-5-vuln-102-beta",
+  "source": "crafted for 10034: vuln-102-beta",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-5.example.com/ HTTP/1.1\r\nHost: x10034-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: x OpenSSL/1.0.2-BETA\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-6-fixed-g",
+  "source": "crafted for 10034: fixed-g",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-6.example.com/ HTTP/1.1\r\nHost: x10034-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache OpenSSL/1.0.1g\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-7-later-102k",
+  "source": "crafted for 10034: later-102k",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-7.example.com/ HTTP/1.1\r\nHost: x10034-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache OpenSSL/1.0.2k\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-8-two-in-one-line",
+  "source": "crafted for 10034: two-in-one-line",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-8.example.com/ HTTP/1.1\r\nHost: x10034-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache OpenSSL/1.0.2k OpenSSL/1.0.1e\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-9-two-servers",
+  "source": "crafted for 10034: two-servers",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-9.example.com/ HTTP/1.1\r\nHost: x10034-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache OpenSSL/1.0.2k\r\nServer: Other OpenSSL/1.0.1c\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-10-x-server",
+  "source": "crafted for 10034: x-server",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-10.example.com/ HTTP/1.1\r\nHost: x10034-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Server: OpenSSL/1.0.1d\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-11-other-header-then-server",
+  "source": "crafted for 10034: other-header-then-server",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-11.example.com/ HTTP/1.1\r\nHost: x10034-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Info: OpenSSL/1.0.1a\r\nServer: Apache\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-12-server-colon-in-value",
+  "source": "crafted for 10034: server-colon-in-value",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-12.example.com/ HTTP/1.1\r\nHost: x10034-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered: Server:OpenSSL/1.0.1b\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-13-no-version-letters",
+  "source": "crafted for 10034: no-version-letters",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-13.example.com/ HTTP/1.1\r\nHost: x10034-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: OpenSSL/1.0.\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-14-dash-suffix",
+  "source": "crafted for 10034: dash-suffix",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-14.example.com/ HTTP/1.1\r\nHost: x10034-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: OpenSSL/1.0.1-\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-15-long-s",
+  "source": "crafted for 10034: long-s",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-15.example.com/ HTTP/1.1\r\nHost: x10034-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: x\r\nX-A: ſerver: OpenSSL/1.0.1e\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-16-kelvin-version",
+  "source": "crafted for 10034: kelvin-version",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-16.example.com/ HTTP/1.1\r\nHost: x10034-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: OpenSSL/1.0.1K\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-17-no-server",
+  "source": "crafted for 10034: no-server",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-17.example.com/ HTTP/1.1\r\nHost: x10034-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-A: b\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10034-18-status-404",
+  "source": "crafted for 10034: status-404",
+  "rules": [
+   10034
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10034-18.example.com/ HTTP/1.1\r\nHost: x10034-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\nServer: OpenSSL/1.0.1e\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ }
+]

@@ -1,0 +1,477 @@
+[
+ {
+  "name": "extra-10052-valid",
+  "source": "crafted for rule 10052: valid",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://valid.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: eyJ2ZXJzaW9uIjoiNC4wIiwicm93cyI6W119\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-valid-php",
+  "source": "crafted for rule 10052: valid-php",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://valid-php.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromePhp-Data: eyJ2ZXJzaW9uIjoiNC4wIiwicm93cyI6W119\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-both-order",
+  "source": "crafted for rule 10052: both-order",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://both-order.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromePhp-Data: eyJ2ZXJzaW9uIjoiNC4wIiwicm93cyI6W119\r\nX-ChromeLogger-Data: Zm9v\r\nx-chromelogger-data: YmFy\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-empty",
+  "source": "crafted for rule 10052: empty",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://empty.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: \r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-nopad2",
+  "source": "crafted for rule 10052: nopad2",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nopad2.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm8\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-nopad1",
+  "source": "crafted for rule 10052: nopad1",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nopad1.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zg\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-dangling",
+  "source": "crafted for rule 10052: dangling",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dangling.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm9vY\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-ok1",
+  "source": "crafted for rule 10052: pad-ok1",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-ok1.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zg==\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-ok2",
+  "source": "crafted for rule 10052: pad-ok2",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-ok2.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm8=\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-missing",
+  "source": "crafted for rule 10052: pad-missing",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-missing.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zg=\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-extra",
+  "source": "crafted for rule 10052: pad-extra",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-extra.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm8==\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-only",
+  "source": "crafted for rule 10052: pad-only",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-only.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: =\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-after-unit",
+  "source": "crafted for rule 10052: pad-after-unit",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-after-unit.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm9v=\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-x",
+  "source": "crafted for rule 10052: pad-x",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-x.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Z=\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-trailing",
+  "source": "crafted for rule 10052: pad-trailing",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-trailing.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zg==Zg==\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-pad-char-after",
+  "source": "crafted for rule 10052: pad-char-after",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://pad-char-after.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm8=a\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-illegal",
+  "source": "crafted for rule 10052: illegal",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://illegal.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm9v!\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-urlsafe",
+  "source": "crafted for rule 10052: urlsafe",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://urlsafe.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: -_-_\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-space",
+  "source": "crafted for rule 10052: space",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://space.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm9v YmFy\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-nonascii",
+  "source": "crafted for rule 10052: nonascii",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nonascii.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zm9vé\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-noncanonical",
+  "source": "crafted for rule 10052: noncanonical",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://noncanonical.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: Zh==\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-bad-utf8",
+  "source": "crafted for rule 10052: bad-utf8",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://bad-utf8.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: //7DKOKC8J+Y\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-nul",
+  "source": "crafted for rule 10052: nul",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nul.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: YQBi\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-crlf-decoded",
+  "source": "crafted for rule 10052: crlf-decoded",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://crlf-decoded.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: bGluZTENCmxpbmUy\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10052-404",
+  "source": "crafted for rule 10052: 404",
+  "rules": [
+   10052
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://404.b1-10052.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-ChromeLogger-Data: eyJ2ZXJzaW9uIjoiNC4wIiwicm93cyI6W119\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

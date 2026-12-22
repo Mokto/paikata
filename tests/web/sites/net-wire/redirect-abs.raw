@@ -1,0 +1,4 @@
+HTTP/1.1 301 Moved
+Location: http://127.0.0.1:8082/redirect
+Content-Length: 0
+

@@ -1,0 +1,458 @@
+[
+ {
+  "name": "extra-10029-get",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-0.example/p?place=poison&x=1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: value=poison; SameSite=Strict\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-post-form",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c29-1.example/p HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "f=formval&g=b",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=formval|b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-post-form-ci",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c29-2.example/p HTTP/1.1\r\nContent-Type:   Application/X-WWW-Form-Urlencoded; charset=UTF-8\r\n\r\n",
+    "request_body": "f=formval2",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=formval2\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-post-not-form",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c29-3.example/p HTTP/1.1\r\nContent-Type: text/plain\r\n\r\n",
+    "request_body": "f=formval3",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=formval3\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-put",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "PUT http://c29-4.example/p?q=putval HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: putval=1\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-short-value",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-5.example/p?q=a&r=bb HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=a; b=bb\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-decoded-utf8",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-6.example/p?q=%C3%A9t%C3%A9 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=UTF-8\r\nSet-Cookie: c=%C3%A9t%C3%A9; Path=/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-decoded-latin1",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-7.example/p?q=%C3%A9t%C3%A9 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: c=%C3%A9t%C3%A9\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-decoded-cp1252",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-8.example/p?q=x%E2%82%AC HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=windows-1252\r\nSet-Cookie: c=x%80\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-decoded-utf16",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-9.example/p?q=xy HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=UTF-16BE\r\nSet-Cookie: c=%00x%00y\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-bad-charset",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-10.example/p?q=ab%20c HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=nonexistent-cs\r\nSet-Cookie: c=ab+c\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-illegal-charset",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-11.example/p?q=abc HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=@@@\r\nSet-Cookie: c=abc\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-malformed-escape",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-12.example/p?q=abc HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: c=abc%zz\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-malformed-escape-second",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-13.example/p?q=abc HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: c=abc\r\nSet-Cookie: d=%4\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-plus-space",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-14.example/p?q=a+b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: c=a+b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-multi-cookies",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-15.example/p?q=v1&r=v2 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=v1\r\nSet-Cookie: b=x|v2\r\nSet-Cookie: c=v1=v2\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-empty-cookie",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-16.example/p?q=xx HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: \r\nSet-Cookie: =xx=\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-empty-parts",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-17.example/p?q=xx HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: ;;xx;;\r\nSet-Cookie: |||\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-no-params",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-18.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-no-cookie",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-19.example/p?q=xx HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-both-form-url",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c29-20.example/p?u=same HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "f=same",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=same\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-braces",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-21.example/p?q=%7B0%7D HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a={0}\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-quote",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-22.example/p?q=it's HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nSet-Cookie: a=it's\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10029-not-200",
+  "source": "crafted for rule 10029",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c29-23.example/p?q=val HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\nSet-Cookie: a=val\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

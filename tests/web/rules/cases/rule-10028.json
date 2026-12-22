@@ -1,0 +1,249 @@
+[
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotRedirect",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsNotRedirect",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectButHasNoLocationHeader",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectButHasNoLocationHeader",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectHasEmptyLocationHeader",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectHasEmptyLocationHeader",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=http://evil.com HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: \r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderNoParam",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderNoParam",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: http://evil.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderEmptyParam",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderEmptyParam",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place= HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: http://evil.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderIrrelevantParam",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderIrrelevantParam",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: http://evil.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldRaiseAlertIfResponseIsRedirectHasLocationHeaderBasedOnParam",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldRaiseAlertIfResponseIsRedirectHasLocationHeaderBasedOnParam",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=http://evil.com HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: http://evil.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldRaiseAlertIfResponseIsTempRedirectHasLocationHeaderBasedOnParam",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldRaiseAlertIfResponseIsTempRedirectHasLocationHeaderBasedOnParam",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=http://evil.com HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 302\r\nlocation: http://evil.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldRaiseAlertIfResponseIsTempRedirectHasLocationHeaderBasedOnGetParamDuringPost",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldRaiseAlertIfResponseIsTempRedirectHasLocationHeaderBasedOnGetParamDuringPost",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://example.com/i.php?place=evil.com HTTP/1.0\r\n\r\n",
+    "request_body": "name=jane",
+    "response_header": "HTTP/1.0 302\r\nlocation: http://evil.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfLocationHeaderIsBasedOnGetParamButValueIsSameAsOriginDuringPost",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfLocationHeaderIsBasedOnGetParamButValueIsSameAsOriginDuringPost",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://evil.com/i.php?place=evil.com HTTP/1.0\r\n\r\n",
+    "request_body": "name=jane",
+    "response_header": "HTTP/1.0 302\r\nlocation: http://evil.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderBasedOnParamButSameAsOrigin",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectHasLocationHeaderBasedOnParamButSameAsOrigin",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=http://example.com HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: http://example.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectAndParamIsOnlyMatchingProtocolOfLocationHeader",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectAndParamIsOnlyMatchingProtocolOfLocationHeader",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=http HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: http://evil.com/xyz\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10028-UserControlledOpenRedirectScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirectHasRelativeLocationHeader",
+  "source": "UserControlledOpenRedirectScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsRedirectHasRelativeLocationHeader",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=/images HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 301\r\nlocation: /images\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

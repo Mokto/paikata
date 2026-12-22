@@ -1,0 +1,21 @@
+{"method": "GET", "target": "/", "headers": [["host", "127.0.0.1:8081"], ["user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/robots.txt", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/sitemap.xml", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/t-a", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/sub/", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-http", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-bold", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-atext", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-amp&x=1", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-title", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-h1", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-h2", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-h3", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-h4", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-h6?q=1", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-li", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-bq", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/t-sub-dot", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/sub/"]], "body": ""}
+{"method": "GET", "target": "/t-sub-up", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/sub/"]], "body": ""}
+{"method": "GET", "target": "/t-sub-abs", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/sub/"]], "body": ""}

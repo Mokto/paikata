@@ -1,0 +1,15 @@
+HTTP/1.1 200 OK
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+<url><loc>http://127.0.0.1:8081/s/one</loc><lastmod>2024-01-01</lastmod>
+<xhtml:link rel="alternate" hreflang="de" href="http://127.0.0.1:8081/s/de"/></url>
+<url><loc>/s/relative</loc></url>
+<url><loc>
+  http://127.0.0.1:8081/s/spaced
+</loc></url>
+<url><loc>http://127.0.0.1:8081/s/amp?a=1&amp;b=2</loc></url>
+<url><loc><![CDATA[http://127.0.0.1:8081/s/cdata]]></loc></url>
+<other HREF="/s/upper-href"/>
+</urlset>

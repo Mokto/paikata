@@ -1,0 +1,479 @@
+[
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertIfResponseCodeIsInternalServerErrorLow",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertIfResponseCodeIsInternalServerErrorLow (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertIfResponseCodeIsInternalServerErrorMed",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertIfResponseCodeIsInternalServerErrorMed (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeIsInternalServerErrorHigh",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertIfResponseCodeIsInternalServerErrorHigh (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeIsNotFound",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertIfResponseCodeIsNotFound (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeOkAndEmptyBody",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertIfResponseCodeOkAndEmptyBody (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeOkAndNoEvidenceDetected",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertIfResponseCodeOkAndNoEvidenceDetected (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "<html><div>here a body with no evidence</div></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndStringEvidenceDetected",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndStringEvidenceDetected (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "<html><div>Microsoft OLE DB Provider for ODBC Drivers</div></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndEvidenceDetectedWithMatcher",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndEvidenceDetectedWithMatcher (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "<html><div>Line 1024: Incorrect syntax near 'login'</div></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndCustomPayloadDetected",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndCustomPayloadDetected (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "<html><div>customPayloadString</div></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndCustomPayloadNotDetected",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndCustomPayloadNotDetected (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "<html><div>customPayloadString</div></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndFilePayloadDetected",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndFilePayloadDetected (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "<html><div>Microsoft OLE DB Provider for ODBC Drivers</div></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertOnBinaryResponse",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertOnBinaryResponse (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": {
+     "base64": "Oua0io9E/E1pY3Jvc29mdCBPTEUgREIgUHJvdmlkZXIgZm9yIE9EQkMgRHJpdmVycw=="
+    },
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeWebAssemblyWhenFilePayloadPresent",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeWebAssemblyWhenFilePayloadPresent (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\ncontent-type: application/wasm\r\n\r\n",
+    "response_body": "Microsoft OLE DB Provider for ODBC Drivers",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[0]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\ncontent-type: text/javascript\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[1]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\ncontent-type: text/css\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[2]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test.js HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[3]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: mocked/configured environment: setUpZap override: test data files)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test.css HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[0]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\ncontent-type: text/javascript\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[1]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\ncontent-type: text/css\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[2]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test.js HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[3]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test.css HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[0]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\ncontent-type: text/javascript\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[1]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\ncontent-type: text/css\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[2]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test.js HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90022-ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[3]",
+  "source": "ApplicationErrorScanRuleUnitTest.java shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow ['org.parosproxy.paros.network.HttpMessage@'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90022
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test.css HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200\r\n\r\n",
+    "response_body": "Error",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

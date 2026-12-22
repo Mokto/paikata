@@ -1,0 +1,1068 @@
+[
+ {
+  "name": "extra-10111-csrf-one",
+  "source": "crafted for rule 10111: csrf-one",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf1.a10111.example/login HTTP/1.1\r\nHost: csrf1.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='csrf_token' value='tok123'><input name='user'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "POST https://csrf1.a10111.example/login HTTP/1.1\r\nHost: csrf1.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&csrf_token=tok123",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-many",
+  "source": "crafted for rule 10111: csrf-many",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf2.a10111.example/login HTTP/1.1\r\nHost: csrf2.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input id='_csrf' value='zz'><input name='anticsrf' value='p'><input name='CSRFToken' value='tok%2Bx'><input name='x_token' value='Q'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://csrf2.a10111.example/other HTTP/1.1\r\nHost: csrf2.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='OWASP_CSRFTOKEN' value='q'><input name='authenticity_token' value='x y'><input name='_csrfToken' value='\u00e9'><input name='csrfmiddlewaretoken' value='abc123def456'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "POST https://csrf2.a10111.example/signin HTTP/1.1\r\nHost: csrf2.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&t=zz,p,tok%252Bx,Q,q,x+y,%C3%A9,abc123def456",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-nine",
+  "source": "crafted for rule 10111: csrf-nine",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf3.a10111.example/login HTTP/1.1\r\nHost: csrf3.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='csrf_token0' value='v0'><input name='csrf_token1' value='v1'><input name='csrf_token2' value='v2'><input name='csrf_token3' value='v3'><input name='csrf_token4' value='v4'><input name='csrf_token5' value='v5'><input name='csrf_token6' value='v6'><input name='csrf_token7' value='v7'><input name='csrf_token8' value='v8'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "POST https://csrf3.a10111.example/login HTTP/1.1\r\nHost: csrf3.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&v=v0v1v2v3v4v5v6v7v8",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-same-message",
+  "source": "crafted for rule 10111: csrf-same-message",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://csrf4.a10111.example/login HTTP/1.1\r\nHost: csrf4.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=self1",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='self1'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-replaced-name",
+  "source": "crafted for rule 10111: csrf-replaced-name",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf5.a10111.example/a HTTP/1.1\r\nHost: csrf5.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='same'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://csrf5.a10111.example/b HTTP/1.1\r\nHost: csrf5.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='anoncsrf' value='same'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "POST https://csrf5.a10111.example/login HTTP/1.1\r\nHost: csrf5.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=same",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-id-wins",
+  "source": "crafted for rule 10111: csrf-id-wins",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf6.a10111.example/a HTTP/1.1\r\nHost: csrf6.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input id='csrf_token' name='_csrf' value='v1'><input id='other' name='CSRF' value='v2'><input id='_token' value='v3'><input name='_csrf'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "POST https://csrf6.a10111.example/login HTTP/1.1\r\nHost: csrf6.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=v1v2v3",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-outside-form",
+  "source": "crafted for rule 10111: csrf-outside-form",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf7.a10111.example/a HTTP/1.1\r\nHost: csrf7.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><input name='_csrf' value='out1'><FORM><INPUT NAME='_CSRF' VALUE='in1'></FORM></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "POST https://csrf7.a10111.example/login HTTP/1.1\r\nHost: csrf7.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=out1in1",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-in-url-only",
+  "source": "crafted for rule 10111: csrf-in-url-only",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf8.a10111.example/a HTTP/1.1\r\nHost: csrf8.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='urlv'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://csrf8.a10111.example/login?user=a&pwd=b&c=urlv HTTP/1.1\r\nHost: csrf8.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-charref",
+  "source": "crafted for rule 10111: csrf-charref",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf9.a10111.example/a HTTP/1.1\r\nHost: csrf9.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='a&amp;b&#x41;'></form></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "POST https://csrf9.a10111.example/login HTTP/1.1\r\nHost: csrf9.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=a%26bA",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-type1-and-10",
+  "source": "crafted for rule 10111: csrf-type1-and-10",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf10.a10111.example/a HTTP/1.1\r\nHost: csrf10.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='t1v'></form></body></html>",
+    "from_target_host": true,
+    "type": 1,
+    "tree": null
+   },
+   {
+    "request_header": "GET https://csrf10.a10111.example/b HTTP/1.1\r\nHost: csrf10.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='t11v'></form></body></html>",
+    "from_target_host": true,
+    "type": 10,
+    "tree": null
+   },
+   {
+    "request_header": "POST https://csrf10.a10111.example/login HTTP/1.1\r\nHost: csrf10.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=t1vt11v",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 10,
+    "tree": null
+   },
+   {
+    "request_header": "POST https://csrf10.a10111.example/login2 HTTP/1.1\r\nHost: csrf10.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=t1vt11v",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 1,
+    "tree": null
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-type11-not-registered",
+  "source": "crafted for rule 10111: csrf-type11-not-registered",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf12.a10111.example/b HTTP/1.1\r\nHost: csrf12.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='t11v'></form></body></html>",
+    "from_target_host": true,
+    "type": 11,
+    "tree": null
+   },
+   {
+    "request_header": "POST https://csrf12.a10111.example/login HTTP/1.1\r\nHost: csrf12.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=t1vt11v",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-csrf-type24",
+  "source": "crafted for rule 10111: csrf-type24",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf11.a10111.example/a HTTP/1.1\r\nHost: csrf11.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><form action='/login' method='post'><input name='_csrf' value='t24v'></form></body></html>",
+    "from_target_host": true,
+    "type": 24,
+    "tree": null
+   },
+   {
+    "request_header": "POST https://csrf11.a10111.example/login HTTP/1.1\r\nHost: csrf11.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=a&pwd=b&c=t24v",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-nested-array-in-object",
+  "source": "crafted for rule 10111: json-nested-array-in-object",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json1.a10111.example/login HTTP/1.1\r\nHost: json1.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"creds\":[{\"user\":\"a\",\"pwd\":\"b\"}],\"x\":{\"user\":\"c\"},\"pass\":\"d\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-top-array-strings",
+  "source": "crafted for rule 10111: json-top-array-strings",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json2.a10111.example/login HTTP/1.1\r\nHost: json2.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "[\"user\",\"pwd\",{\"email\":\"e\",\"p\":\"f\"},[{\"u\":\"g\",\"password\":\"h\"}]]",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-duplicate-key",
+  "source": "crafted for rule 10111: json-duplicate-key",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json3.a10111.example/login HTTP/1.1\r\nHost: json3.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"user\":\"a\",\"pwd\":\"b\",\"user\":\"c\",\"username\":\"d\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-class-key",
+  "source": "crafted for rule 10111: json-class-key",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json4.a10111.example/login HTTP/1.1\r\nHost: json4.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"class\":\"x\",\"user\":\"a\",\"metaClass\":\"y\",\"declaringClass\":\"z\",\"pwd\":\"b\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-spaces-numbers",
+  "source": "crafted for rule 10111: json-spaces-numbers",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json5.a10111.example/login HTTP/1.1\r\nHost: json5.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": " \r\n{ \"user\" : \"a\" , \"pwd\" :\"true\", \"n\": -0.5e-3, \"b\": false, \"z\": null } ",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-trailing-text",
+  "source": "crafted for rule 10111: json-trailing-text",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json6.a10111.example/login HTTP/1.1\r\nHost: json6.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"user\":\"a\",\"pwd\":\"b\"} x {\"y\":\"z\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-not-object",
+  "source": "crafted for rule 10111: json-not-object",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json7.a10111.example/login HTTP/1.1\r\nHost: json7.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "\"user\"",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-vnd-type",
+  "source": "crafted for rule 10111: json-vnd-type",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json8.a10111.example/login HTTP/1.1\r\nHost: json8.a10111.example\r\nContent-Type: application/vnd.api+json; charset=utf-8\r\n\r\n",
+    "request_body": "{\"email\":\"a\",\"pass\":\"b\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-text-plain",
+  "source": "crafted for rule 10111: json-text-plain",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json9.a10111.example/login HTTP/1.1\r\nHost: json9.a10111.example\r\nContent-Type: text/plain\r\n\r\n",
+    "request_body": "{\"email\":\"a\",\"pass\":\"b\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-escapes",
+  "source": "crafted for rule 10111: json-escapes",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json10.a10111.example/login HTTP/1.1\r\nHost: json10.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"us\\u0065r\":\"a\\tb\\/c\\\"d\",\"pwd\":\"\\u00e9\\q\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-unclosed-end",
+  "source": "crafted for rule 10111: json-unclosed-end",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json11.a10111.example/login HTTP/1.1\r\nHost: json11.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"user\":\"a\",\"pwd\":\"b\"} x",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-form-type-with-json",
+  "source": "crafted for rule 10111: json-form-type-with-json",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json12.a10111.example/login HTTP/1.1\r\nHost: json12.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "{\"user\":\"a\",\"pwd\":\"b\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-empty-object",
+  "source": "crafted for rule 10111: json-empty-object",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json13.a10111.example/login HTTP/1.1\r\nHost: json13.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-deep-path",
+  "source": "crafted for rule 10111: json-deep-path",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json14.a10111.example/login HTTP/1.1\r\nHost: json14.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "[[{\"a\":{\"b\":{\"login_id\":\"x\"}},\"secret\":{\"passcode\":\"y\"}}]]",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-json-dot-keys-sort",
+  "source": "crafted for rule 10111: json-dot-keys-sort",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://json15.a10111.example/login HTTP/1.1\r\nHost: json15.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"b\":{\"user\":\"1\"},\"a\":{\"user\":\"2\"},\"pwd\":\"3\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-exact-before-element",
+  "source": "crafted for rule 10111: exact-before-element",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p1.a10111.example/x?username=a&user=b&passwd=c&pwd=d HTTP/1.1\r\nHost: p1.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-case-insensitive-exact",
+  "source": "crafted for rule 10111: case-insensitive-exact",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p2.a10111.example/x?EMAIL=a&PwD=b HTTP/1.1\r\nHost: p2.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-long-s",
+  "source": "crafted for rule 10111: long-s",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p3.a10111.example/x?u%C5%BFer=a&pa%C5%BF%C5%BF=b&p%C5%BFd=c HTTP/1.1\r\nHost: p3.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-same-param",
+  "source": "crafted for rule 10111: same-param",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p4.a10111.example/x?userpass=a HTTP/1.1\r\nHost: p4.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-element-order",
+  "source": "crafted for rule 10111: element-order",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p5.a10111.example/x?myLogin=a&acct=b&zpass=c&apwd=d HTTP/1.1\r\nHost: p5.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-registration-url",
+  "source": "crafted for rule 10111: registration-url",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p6.a10111.example/Sign-Up?user=a&p=b HTTP/1.1\r\nHost: p6.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-login-upper",
+  "source": "crafted for rule 10111: login-upper",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p7.a10111.example/LOGIN?u=a&p=b HTTP/1.1\r\nHost: p7.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-indicator-in-host",
+  "source": "crafted for rule 10111: indicator-in-host",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://signin.p8.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: signin.p8.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-referer-empty",
+  "source": "crafted for rule 10111: referer-empty",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://p9.a10111.example/x HTTP/1.1\r\nHost: p9.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\nReferer: \r\n\r\n",
+    "request_body": "u=a&p=b",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-referer-two",
+  "source": "crafted for rule 10111: referer-two",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://p10.a10111.example/x HTTP/1.1\r\nHost: p10.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\nReferer: https://r1.example/\r\nReferer: https://r2.example/\r\n\r\n",
+    "request_body": "u=a&p=b",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-post-with-url-params",
+  "source": "crafted for rule 10111: post-with-url-params",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://p11.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: p11.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "z=1",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-post-empty-form-url-params",
+  "source": "crafted for rule 10111: post-empty-form-url-params",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://p12.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: p12.a10111.example\r\nContent-Type: text/plain\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-put-json",
+  "source": "crafted for rule 10111: put-json",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "PUT https://p13.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: p13.a10111.example\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"user\":\"c\",\"pwd\":\"d\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-post-lowercase-method",
+  "source": "crafted for rule 10111: post-lowercase-method",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "post https://p14.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: p14.a10111.example\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "user=c&pwd=d",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-js-path",
+  "source": "crafted for rule 10111: js-path",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p15.a10111.example/app.JS?u=a&p=b HTTP/1.1\r\nHost: p15.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-image-response",
+  "source": "crafted for rule 10111: image-response",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p16.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: p16.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\n",
+    "response_body": "x",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-css-request-path",
+  "source": "crafted for rule 10111: css-request-path",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p17.a10111.example/x.css?u=a&p=b HTTP/1.1\r\nHost: p17.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-font-path",
+  "source": "crafted for rule 10111: font-path",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p18.a10111.example/x.woff2?u=a&p=b HTTP/1.1\r\nHost: p18.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-not-found",
+  "source": "crafted for rule 10111: not-found",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p19.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: p19.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-encoded-values",
+  "source": "crafted for rule 10111: encoded-values",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST https://p20.a10111.example/x HTTP/1.1\r\nHost: p20.a10111.example\r\nContent-Type: application/x-www-form-urlencoded; charset=UTF-8\r\n\r\n",
+    "request_body": "u=a%20b+c&p=%E2%82%AC",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-user-value-newline",
+  "source": "crafted for rule 10111: user-value-newline",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p21.a10111.example/x?u=a%0Ab&p=c HTTP/1.1\r\nHost: p21.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10111-no-response-content-type",
+  "source": "crafted for rule 10111: no-response-content-type",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p22.a10111.example/x?u=a&p=b HTTP/1.1\r\nHost: p22.a10111.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

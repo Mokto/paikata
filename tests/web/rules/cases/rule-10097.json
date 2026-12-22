@@ -1,0 +1,173 @@
+[
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenResponseContainsUpperMd5Hash",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldRaiseAlertWhenResponseContainsUpperMd5Hash (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "{\"hash\": \"DD6433D07B73FC14A2A4D03C5A8FAA90\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenImageResponse",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldNotRaiseAlertWhenImageResponse (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: image/jpeg\r\n\r\n",
+    "response_body": "{\"hash\": \"DD6433D07B73FC14A2A4D03C5A8FAA90\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenResponseContainsLowerMd5Hash",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldRaiseAlertWhenResponseContainsLowerMd5Hash (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "{\"hash\": \"cc03e747a6afbbcbf8be7668acfebee5\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenResponseContainsCookieWithMd5Hash",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldRaiseAlertWhenResponseContainsCookieWithMd5Hash (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\nset-cookie: userid=cc03e747a6afbbcbf8be7668acfebee5\r\n\r\n",
+    "response_body": "{\"hash\": \"\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenJavascriptResponseContainsHashAtLowThreshold",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldRaiseAlertWhenJavascriptResponseContainsHashAtLowThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\ncontent-type: text/javascript\r\n\r\n",
+    "response_body": "{\"hash\": \"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFEE37\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenJavascriptResponseContainsHashAtNonLowThreshold[0]",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldNotRaiseAlertWhenJavascriptResponseContainsHashAtNonLowThreshold ['MEDIUM'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/javascript\r\n\r\n",
+    "response_body": "{\"hash\": \"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFEE37\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenJavascriptResponseContainsHashAtNonLowThreshold[1]",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldNotRaiseAlertWhenJavascriptResponseContainsHashAtNonLowThreshold ['HIGH'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/javascript\r\n\r\n",
+    "response_body": "{\"hash\": \"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFEE37\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenResponseContainsNonMd5Hash",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldNotRaiseAlertWhenResponseContainsNonMd5Hash (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "{\"hash\": \"mm6433d07b73fc14a2a4d03c5a8faa90\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10097-HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenResponseContainsObviousJsessionid",
+  "source": "HashDisclosureScanRuleUnitTest.java shouldNotRaiseAlertWhenResponseContainsObviousJsessionid (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10097
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\nset-cookie: jsessionid=dd6433d07b73fc14a2a4d03c5a8faa90\r\n\r\n",
+    "response_body": "{\"hash\": \"\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

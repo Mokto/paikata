@@ -1,0 +1,230 @@
+[
+ {
+  "name": "rule-90030-crafted-query",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service?wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-query-upper",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service?WSDL HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=utf-8\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-extension",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service.wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-media-type",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/wsdl+xml\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-media-type-padded",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type:  application/wsdl+xml \r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-html",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service?wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-empty",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service?wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": ""
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-binary",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service.wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-plain",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/a.txt HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-no-content-type",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/service.wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-not-found",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/x.wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90030-crafted-server-error",
+  "source": "zap-extensions soap-v32 addOns/soap/src/main/java/org/zaproxy/zap/extension/soap/WSDLFilePassiveScanRule.java",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/x.wsdl HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"></definitions>"
+   }
+  ]
+ }
+]

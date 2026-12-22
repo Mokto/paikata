@@ -1,0 +1,192 @@
+[
+ {
+  "name": "rule-10019-ContentTypeMissingScanRuleUnitTest.shouldNotAlertIfResponseBodyIsEmpty",
+  "source": "ContentTypeMissingScanRuleUnitTest.java shouldNotAlertIfResponseBodyIsEmpty",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nCache-Control: no-cache, no-store, must-revalidate\r\nContent-Length: 13\r\ncontent-type: \r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-ContentTypeMissingScanRuleUnitTest.shoudNotAlertIfContentTypePresentInResponse",
+  "source": "ContentTypeMissingScanRuleUnitTest.java shoudNotAlertIfContentTypePresentInResponse",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nCache-Control: no-cache, no-store, must-revalidate\r\nContent-Length: 13\r\ncontent-type: text/html;charset=ISO-8859-1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-ContentTypeMissingScanRuleUnitTest.shouldAlertIfContentTypePresentButEmptyInResponse",
+  "source": "ContentTypeMissingScanRuleUnitTest.java shouldAlertIfContentTypePresentButEmptyInResponse",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nCache-Control: no-cache, no-store, must-revalidate\r\nContent-Length: 13\r\ncontent-type: \r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-ContentTypeMissingScanRuleUnitTest.shouldAlertIfContentTypeNotPresentInResponse",
+  "source": "ContentTypeMissingScanRuleUnitTest.java shouldAlertIfContentTypeNotPresentInResponse",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nCache-Control: no-cache, no-store, must-revalidate\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-crafted-variant-0",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ContentTypeMissingScanRule.java",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-crafted-variant-1",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ContentTypeMissingScanRule.java",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": ""
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-crafted-variant-2",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ContentTypeMissingScanRule.java",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: \r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-crafted-variant-3",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ContentTypeMissingScanRule.java",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-crafted-variant-4",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ContentTypeMissingScanRule.java",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Type: \r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "rule-10019-crafted-variant-5",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ContentTypeMissingScanRule.java",
+  "rules": [
+   10019
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: \r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ }
+]

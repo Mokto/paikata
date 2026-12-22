@@ -1,0 +1,97 @@
+[
+ {
+  "name": "rule-10098-CrossDomainMisconfigurationScanRuleUnitTest.shouldNotRaiseAlertIfCorsAllowOriginHeaderIsMissing",
+  "source": "CrossDomainMisconfigurationScanRuleUnitTest.java shouldNotRaiseAlertIfCorsAllowOriginHeaderIsMissing",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10098-CrossDomainMisconfigurationScanRuleUnitTest.shouldNotRaiseAlertIfCorsAllowOriginHeaderIsEmpty",
+  "source": "CrossDomainMisconfigurationScanRuleUnitTest.java shouldNotRaiseAlertIfCorsAllowOriginHeaderIsEmpty",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\naccess-control-allow-origin: \r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10098-CrossDomainMisconfigurationScanRuleUnitTest.shouldNotRaiseAlertIfCorsAllowOriginHeaderContainsUnrecognisedValue",
+  "source": "CrossDomainMisconfigurationScanRuleUnitTest.java shouldNotRaiseAlertIfCorsAllowOriginHeaderContainsUnrecognisedValue",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\naccess-control-allow-origin: UnrecognisedValue\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10098-CrossDomainMisconfigurationScanRuleUnitTest.shouldRaiseAlertIfCorsAllowOriginHeaderIsTooPermissive",
+  "source": "CrossDomainMisconfigurationScanRuleUnitTest.java shouldRaiseAlertIfCorsAllowOriginHeaderIsTooPermissive",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\naccess-control-allow-origin: *\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10098-CrossDomainMisconfigurationScanRuleUnitTest.shouldRaiseAlertIfCorsAllowOriginHeaderWithDifferentCaseIsTooPermissive",
+  "source": "CrossDomainMisconfigurationScanRuleUnitTest.java shouldRaiseAlertIfCorsAllowOriginHeaderWithDifferentCaseIsTooPermissive",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nACCESS-CONTROL-ALLOW-ORIGIN: *\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

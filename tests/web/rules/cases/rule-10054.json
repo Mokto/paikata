@@ -1,0 +1,306 @@
+[
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertWhenNoSameSiteAttribute",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertWhenNoSameSiteAttribute",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldNotAlertWhenNoCookie",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldNotAlertWhenNoCookie",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertGivenNoneSameSiteAttribute[0]",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertGivenNoneSameSiteAttribute ['none']",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=none\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertGivenNoneSameSiteAttribute[1]",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertGivenNoneSameSiteAttribute ['None']",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=None\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertGivenNoneSameSiteAttribute[2]",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertGivenNoneSameSiteAttribute ['nonE']",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=nonE\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldNotAlertOnNoneSameSiteAttributeHighThreshold",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldNotAlertOnNoneSameSiteAttributeHighThreshold (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=none\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldNotAlertOnLaxSameSiteAttribute",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldNotAlertOnLaxSameSiteAttribute",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=Lax\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldNotAlertOnStrictSameSiteAttribute",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldNotAlertOnStrictSameSiteAttribute",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=strICt\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertOnceWhenSecondCookieNoSameSiteAttribute",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertOnceWhenSecondCookieNoSameSiteAttribute",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=lax\r\nset-cookie: test=123; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertWhenBadValSameSiteAttribute",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertWhenBadValSameSiteAttribute",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=badVal\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertWhenNoValSameSiteAttribute",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertWhenNoValSameSiteAttribute",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertWhenEmptyValSameSiteAttribute",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertWhenEmptyValSameSiteAttribute",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=123; Path=/; SameSite=\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldNotAlertOnDelete",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldNotAlertOnDelete",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldNotAlertOnDeleteHyphenatedDate",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldNotAlertOnDeleteHyphenatedDate",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=\"\"; expires=Thu, 01-Jan-1970 00:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertWhenFutureExpiry",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertWhenFutureExpiry",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: test=\"\"; expires=Tue, 21 Dec 2027 16:31:29 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10054-CookieSameSiteScanRuleUnitTest.shouldAlertOnceWhenSecondCookieNoSameSiteAttributeFirstExpired",
+  "source": "CookieSameSiteScanRuleUnitTest.java shouldAlertOnceWhenSecondCookieNoSameSiteAttributeFirstExpired",
+  "rules": [
+   10054
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\nset-cookie: hasatt=test123; expires=Thu, 01-Jan-1970 00:00:00 GMT; Path=/\r\nset-cookie: test=123; Path=/;\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+Set-Cookie: first=updated
+Set-Cookie: deep=9
+
+<html><body>ax</body></html>

@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+Content-Encoding: gzip
+
+<html><body><a href="/gz-bad-child">c</a></body></html>

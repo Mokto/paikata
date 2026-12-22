@@ -95,7 +95,6 @@ case "${0##*/}:$1" in
                 fi ;;
         esac
         result=malware ;;
-    zap.sh:*) /bin/cat "$FIXTURES/web.json" > report.json; exit 0 ;;
     curl:*)
         case "$last" in
             */products/python/) result=eol ;;

@@ -1,0 +1,541 @@
+[
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreSimpleGet",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreSimpleGet",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: DENY\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldAlertOnGetWithAuthParams",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldAlertOnGetWithAuthParams",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/?username=test&password=pass123 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreRegistrationUrl",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreRegistrationUrl",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/register/?username=test&password=pass123 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreRequestWithNoUsername",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreRequestWithNoUsername",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/register/?blah=test&password=test HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreRequestWithNoPassword",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreRequestWithNoPassword",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/register/?username=test&title=unknown HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldAlertOnPostWithFormAuthParams",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldAlertOnPostWithFormAuthParams",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: application/x-www-form-urlencoded\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldAlertWithCsrfTokensOnPostWithFormAuthParams",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldAlertWithCsrfTokensOnPostWithFormAuthParams (input only; not the test's scenario: mocked/configured environment: mock(ExtensionAntiCSRF.class, withSettings().strictness(Strictness.LENIENT)))",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: application/x-www-form-urlencoded\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldAlertOnPostWithJsonAuthParams",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldAlertOnPostWithJsonAuthParams",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: application/json\r\ncontent-length: 46\r\n\r\n",
+    "request_body": "{\"email\":\"test@test.com\",\"password\":\"test123\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldAlertOnPostWithJsonArrayAuthParams",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldAlertOnPostWithJsonArrayAuthParams",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: application/json\r\ncontent-length: 48\r\n\r\n",
+    "request_body": "[{\"email\":\"test@test.com\",\"password\":\"test123\"}]",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldAlertOnPostWithDeeperJsonAuthParams",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldAlertOnPostWithDeeperJsonAuthParams",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: application/json\r\ncontent-length: 75\r\n\r\n",
+    "request_body": "{\"authentication\":{\"test\":{ \"email\":\"test@test.com\",\"password\":\"test123\"}}}",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreInvalidJson",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreInvalidJson",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: application/json\r\ncontent-length: 45\r\n\r\n",
+    "request_body": "{\"email\":\"test@test.com\",\"password\":\"test123\"",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[0]",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreUnknownOrUnwantedContentTypes ['Blah']",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: Blah\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[1]",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreUnknownOrUnwantedContentTypes ['text/css']",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: text/css\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[2]",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreUnknownOrUnwantedContentTypes ['text/javascript']",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: text/javascript\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[3]",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreUnknownOrUnwantedContentTypes ['image/png']",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: image/png\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[4]",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreUnknownOrUnwantedContentTypes ['image/svg+xml']",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: image/svg+xml\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[5]",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldIgnoreUnknownOrUnwantedContentTypes ['font/ttf']",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: font/ttf\r\nreferer: http://www.example.com/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldSetUpPostBasedAuth",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldSetUpPostBasedAuth (input only; not the test's scenario: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(clist))",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\ncontent-type: application/x-www-form-urlencoded\r\nreferer: http://www.example.com/redirect/\r\ncontent-length: 22\r\n\r\n",
+    "request_body": "user=test2&pwd=pass123",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-AuthenticationDetectionScanRuleUnitTest.shouldSetUpJsonBasedAuth",
+  "source": "AuthenticationDetectionScanRuleUnitTest.java shouldSetUpJsonBasedAuth (input only; not the test's scenario: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(clist))",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://www.example.com/login/ HTTP/1.1\r\nreferer: http://www.example.com/redirect/\r\ncontent-type: application/json\r\ncontent-length: 75\r\n\r\n",
+    "request_body": "{\"authentication\":{\"test\":{ \"email\":\"test@test.com\",\"password\":\"test123\"}}}",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-crafted-form-login-flow",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/AuthenticationDetectionScanRule.java",
+  "rules": [
+   10111
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://www.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><form method=\"post\" action=\"/login\"><input name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "username=alice&password=secret",
+    "response_header": "HTTP/1.1 302 Found\r\nSet-Cookie: SESSIONID=abc123def456; Path=/; HttpOnly\r\nLocation: /home\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/home HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body>Welcome alice <a href=/logout>Logout</a></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/profile HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\",\"email\":\"alice@example.com\"}"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-crafted-json-login-flow",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/AuthenticationDetectionScanRule.java",
+  "rules": [
+   10111
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://www.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/api/login HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"email\":\"alice@example.com\",\"password\":\"secret\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"token\":\"eyJhbGciOiJIUzI1NiJ9.e30.sig\"}"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/me HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\"}"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/me HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\"}"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-crafted-basic-auth",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/AuthenticationDetectionScanRule.java",
+  "rules": [
+   10111
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://www.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/admin HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Basic YWxpY2U6c2VjcmV0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html>admin alice</html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/admin HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Basic YWxpY2U6c2VjcmV0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html>admin alice</html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10111-crafted-form-login-flow-no-context",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/AuthenticationDetectionScanRule.java",
+  "rules": [
+   10111
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><form method=\"post\" action=\"/login\"><input name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "username=alice&password=secret",
+    "response_header": "HTTP/1.1 302 Found\r\nSet-Cookie: SESSIONID=abc123def456; Path=/; HttpOnly\r\nLocation: /home\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/home HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body>Welcome alice <a href=/logout>Logout</a></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/profile HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\",\"email\":\"alice@example.com\"}"
+   }
+  ]
+ }
+]

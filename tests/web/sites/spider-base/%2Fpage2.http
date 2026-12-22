@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<p>after base: /p2-inline</p>
+<a href="p2-rel">r</a>
+</body></html>

@@ -1,0 +1,591 @@
+[
+ {
+  "name": "extra-10050-none",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-0.example.com/p HTTP/1.1\r\nHost: c10050-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-hit",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-1.example.com/p HTTP/1.1\r\nHost: c10050-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: HIT\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-hit-from",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-2.example.com/p HTTP/1.1\r\nHost: c10050-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: HIT from cache.local\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-hit-lower",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-3.example.com/p HTTP/1.1\r\nHost: c10050-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nx-cache: hit from a b c d\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-miss",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-4.example.com/p HTTP/1.1\r\nHost: c10050-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: MISS from cache.local\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-miss-hit",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-5.example.com/p HTTP/1.1\r\nHost: c10050-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: MISS from a, HIT from b\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-miss-hit-2spaces",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-6.example.com/p HTTP/1.1\r\nHost: c10050-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: MISS from a,  HIT from b\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-miss-hit-nospace",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-7.example.com/p HTTP/1.1\r\nHost: c10050-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: MISS,HIT\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-leading-comma",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-8.example.com/p HTTP/1.1\r\nHost: c10050-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: ,HIT\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-only-comma",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-9.example.com/p HTTP/1.1\r\nHost: c10050-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: ,\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-10.example.com/p HTTP/1.1\r\nHost: c10050-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: \r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-hits",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-11.example.com/p HTTP/1.1\r\nHost: c10050-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: HITS\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-hit-tab",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-12.example.com/p HTTP/1.1\r\nHost: c10050-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: HIT\tfrom\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-dotless-i",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-13.example.com/p HTTP/1.1\r\nHost: c10050-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: hıt\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-two-headers",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-14.example.com/p HTTP/1.1\r\nHost: c10050-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: MISS\r\nX-Cache: Hit, HIT x\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-hit-and-age",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-15.example.com/p HTTP/1.1\r\nHost: c10050-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: HIT\r\nAge: 5\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-miss-and-age",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-16.example.com/p HTTP/1.1\r\nHost: c10050-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Cache: MISS\r\nAge: 5\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-0",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-17.example.com/p HTTP/1.1\r\nHost: c10050-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: 0\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-neg",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-18.example.com/p HTTP/1.1\r\nHost: c10050-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: -1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-neg0",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-19.example.com/p HTTP/1.1\r\nHost: c10050-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: -0\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-plus",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-20.example.com/p HTTP/1.1\r\nHost: c10050-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: +7\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-text",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-21.example.com/p HTTP/1.1\r\nHost: c10050-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: abc\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-float",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-22.example.com/p HTTP/1.1\r\nHost: c10050-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: 1.5\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-big",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-23.example.com/p HTTP/1.1\r\nHost: c10050-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: 9223372036854775807\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-overflow",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-24.example.com/p HTTP/1.1\r\nHost: c10050-24.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: 9223372036854775808\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-arabic",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-25.example.com/p HTTP/1.1\r\nHost: c10050-25.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: ١٢\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-fullwidth",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-26.example.com/p HTTP/1.1\r\nHost: c10050-26.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: １２\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-multi",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-27.example.com/p HTTP/1.1\r\nHost: c10050-27.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: x\r\nAge: -3\r\nAge: 12\r\nAge: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-28.example.com/p HTTP/1.1\r\nHost: c10050-28.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAge: \r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-age-404",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-29.example.com/p HTTP/1.1\r\nHost: c10050-29.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nAge: 3\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10050-hit-500",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10050
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10050-30.example.com/p HTTP/1.1\r\nHost: c10050-30.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Err\r\nContent-Type: text/html\r\nX-Cache: HIT\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

@@ -1,0 +1,116 @@
+[
+ {
+  "name": "rule-10021-XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsPresent",
+  "source": "XContentTypeOptionScanRuleUnitTest.java xContentTypeOptionsPresent",
+  "rules": [
+   10021
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Content-Type-Options: nosniff\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10021-XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsAbsent",
+  "source": "XContentTypeOptionScanRuleUnitTest.java xContentTypeOptionsAbsent",
+  "rules": [
+   10021
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10021-XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsBad",
+  "source": "XContentTypeOptionScanRuleUnitTest.java xContentTypeOptionsBad",
+  "rules": [
+   10021
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Content-Type-Options: sniff\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10021-XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsAbsentRedirectLow",
+  "source": "XContentTypeOptionScanRuleUnitTest.java xContentTypeOptionsAbsentRedirectLow (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10021
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nServer: Apache-Coyote/1.1\r\nLocation: http://www.example.org/test2\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10021-XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsAbsentRedirectMed",
+  "source": "XContentTypeOptionScanRuleUnitTest.java xContentTypeOptionsAbsentRedirectMed",
+  "rules": [
+   10021
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nServer: Apache-Coyote/1.1\r\nLocation: http://www.example.org/test2\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10021-XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsAbsentRedirectHigh",
+  "source": "XContentTypeOptionScanRuleUnitTest.java xContentTypeOptionsAbsentRedirectHigh (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10021
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nServer: Apache-Coyote/1.1\r\nLocation: http://www.example.org/test2\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

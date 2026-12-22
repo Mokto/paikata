@@ -1,0 +1,493 @@
+[
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldRaiseAlertWithRiskOfMostSevereVulnerabilityListingAllVulnerabilities",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldRaiseAlertWithRiskOfMostSevereVulnerabilityListingAllVulnerabilities (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldListCvesOfSameSeverityOnOneLine",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldListCvesOfSameSeverityOnOneLine (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldRaiseMediumRiskAlertWhenMostSevereVulnerabilityIsMedium",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldRaiseMediumRiskAlertWhenMostSevereVulnerabilityIsMedium (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.4\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldRaiseLowConfidenceAlertWhenAllMatchesAreAssumed",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldRaiseLowConfidenceAlertWhenAllMatchesAreAssumed (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/5.6.40\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldRaiseLowConfidenceAlertWhenVersionIsIncomplete",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldRaiseLowConfidenceAlertWhenVersionIsIncomplete (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldNotFailOnHugeVersionNumbers",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldNotFailOnHugeVersionNumbers (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/99999999999999999999.1.1 PHP/999999.999999.999999\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldNotRaiseAlertWhenVersionHasNoKnownVulnerabilities",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldNotRaiseAlertWhenVersionHasNoKnownVulnerabilities (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.3.0\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldNotRaiseAlertWhenPhpTechIsNotEnabled",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldNotRaiseAlertWhenPhpTechIsNotEnabled (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldRaiseAlertWhenTechSetIsNotAvailable",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldRaiseAlertWhenTechSetIsNotAvailable (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldNotRaiseAlertWhenNoVersionDisclosed",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldNotRaiseAlertWhenNoVersionDisclosed (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: ASP.NET\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldRaiseOneAlertPerSiteTechnologyAndVersion",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldRaiseOneAlertPerSiteTechnologyAndVersion (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://www.example.com/b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://www.example.com/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://other.example.org/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://www.example.com/legacy HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/5.6.40\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldAlertAgainAfterClear",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldAlertAgainAfterClear (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/8.1.2\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-ServerSideVersionScanRuleUnitTest.shouldHaveNoKnownVulnerabilitiesWhenFileMissing",
+  "source": "ServerSideVersionScanRuleUnitTest.java shouldHaveNoKnownVulnerabilitiesWhenFileMissing (input only; not the test's scenario: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve(\"vulnerabilities.json\"), PROBLEMS)))",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Powered-By: PHP/5.3.3\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-0",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: PHP/7.4.3\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-1",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2.4.41 (Ubuntu) PHP/8.1.2\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-2",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: Apache/2.4.41 PHP/7.4.3\r\nX-Powered-By: PHP/7.4.3\r\nX-Powered-By: PHP/8.1.0\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-3",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: PHP/5.2.17\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-4",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: PHP\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-5",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: php/5.6.40-0+deb8u12\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-6",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nServer: nginx\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-7",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: PHP/8.3.0RC1\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-headers-8",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: PHP/7\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-20020-crafted-same-version-twice",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ServerSideVersionScanRule.java",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/a HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: PHP/5.2.17\r\n\r\n",
+    "response_body": "x"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/b HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Powered-By: PHP/5.2.17\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ }
+]

@@ -1,0 +1,308 @@
+[
+ {
+  "name": "extra-10096-0-body",
+  "source": "crafted for 10096: body",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-0.example.com/ HTTP/1.1\r\nHost: x10096-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 20\r\n\r\n",
+    "response_body": "<p>ts=1700000000</p>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-1-headers",
+  "source": "crafted for 10096: headers",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-1.example.com/ HTTP/1.1\r\nHost: x10096-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Time: 1700000001\r\nX-Other: a 1800000000 b\r\nSet-Cookie: a=1999999999\r\nContent-Length: 4\r\n\r\n",
+    "response_body": "none"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-2-ignored-headers",
+  "source": "crafted for 10096: ignored-headers",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-2.example.com/ HTTP/1.1\r\nHost: x10096-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nETag: 1700000002\r\ncache-control: max-age=1700000003\r\nx-rate-limit-reset: 1700000004\r\nNEL: 1700000005\r\nKeep-Alive: 1700000006\r\nAge: 1700000007\r\nReport-To: 1700000008\r\nExpect-CT: 1700000009\r\nRateLimit-Reset: 1700000010\r\nX-RateLimit-Reset: 1700000011\r\nStrict-Transport-Security: 1700000012\r\nX-Kept: 1700000013\r\nContent-Length: 4\r\n\r\n",
+    "response_body": "none"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-3-font-path",
+  "source": "crafted for 10096: font-path",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-3.example.com/f.WOFF2 HTTP/1.1\r\nHost: x10096-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 10\r\n\r\n",
+    "response_body": "1700000000"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-4-font-ctype",
+  "source": "crafted for 10096: font-ctype",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-4.example.com/ HTTP/1.1\r\nHost: x10096-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: font/woff\r\nContent-Length: 10\r\n\r\n",
+    "response_body": "1700000000"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-5-js",
+  "source": "crafted for 10096: js",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-5.example.com/a.js HTTP/1.1\r\nHost: x10096-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 17\r\n\r\n",
+    "response_body": "var t=1700000000;"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-6-bounds",
+  "source": "crafted for 10096: bounds",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-6.example.com/ HTTP/1.1\r\nHost: x10096-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 100\r\n\r\n",
+    "response_body": "1700000000% 1700000001a a1700000002 _1700000003 é1700000004 x-1700000005-y 17000000061 (1700000007)"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-7-nsm",
+  "source": "crafted for 10096: nsm",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-7.example.com/ HTTP/1.1\r\nHost: x10096-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "é1700000000 / ́1700000001 / ²1700000002 / ١1700000003 / 𝐀1700000004 / 😀1700000005 / 1700000006́ / 1700000007𝐀"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-8-range",
+  "source": "crafted for 10096: range",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-8.example.com/ HTTP/1.1\r\nHost: x10096-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 98\r\n\r\n",
+    "response_body": "1000000000 1400000000 1999999999 2100000000 2147483647 2200000000 2299999999 2300000000 0999999999"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-9-many",
+  "source": "crafted for 10096: many",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-9.example.com/ HTTP/1.1\r\nHost: x10096-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 87\r\n\r\n",
+    "response_body": "1700000000 1700000001 1700000002 1700000003 1700000004 1700000005 1700000006 1700000007"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-10-duplicate",
+  "source": "crafted for 10096: duplicate",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-10.example.com/ HTTP/1.1\r\nHost: x10096-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 32\r\n\r\n",
+    "response_body": "1700000000 1700000000 1700000000"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-11-404",
+  "source": "crafted for 10096: 404",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-11.example.com/ HTTP/1.1\r\nHost: x10096-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 10\r\n\r\n",
+    "response_body": "1700000000"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-12-dates",
+  "source": "crafted for 10096: dates",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-12.example.com/ HTTP/1.1\r\nHost: x10096-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 54\r\n\r\n",
+    "response_body": "1735689599 1735689600 1709251199 1709251200 1600000000"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-13-utf16-index",
+  "source": "crafted for 10096: utf16-index",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-13.example.com/ HTTP/1.1\r\nHost: x10096-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 33\r\n\r\n",
+    "response_body": "😀😀 1700000000 İ 1700000001"
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-14-image",
+  "source": "crafted for 10096: image",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-14.example.com/ HTTP/1.1\r\nHost: x10096-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 15\r\n\r\n",
+    "response_body": {
+     "base64": "iVBORyAxNzAwMDAwMDAw"
+    }
+   }
+  ]
+ },
+ {
+  "name": "extra-10096-15-empty-header-value",
+  "source": "crafted for 10096: empty-header-value",
+  "rules": [
+   10096
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10096-15.example.com/ HTTP/1.1\r\nHost: x10096-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-T:1700000000\r\nX-U :  1700000001  \r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   }
+  ]
+ }
+]

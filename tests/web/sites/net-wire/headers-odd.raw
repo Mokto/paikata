@@ -1,0 +1,16 @@
+HTTP/1.1 200 OK
+X-Fold: first
+  second
+	third
+NoColonHere
+Bad Name: v
+X-Empty:
+x-tab:	v	
+X-Latin: café
+Set-Cookie: a=1
+Set-Cookie: b=2
+X-Colon: a:b
+:empty-name
+Content-Length: 2
+
+ok

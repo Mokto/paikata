@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "fingerprint": "ae0fbdd7de1c6b8835bd31fb60da3042fdb554f3694164da9f5bc664c32ab602",
+      "issue_id": "4978edeb3a0633bdfc3ccf8d63bde241b4c5d1f187d889fce81d8c6981298f8f",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "Absence of Anti-CSRF Tokens",
+      "severity": "MEDIUM",
+      "detail": "https://www.zaproxy.org/docs/alerts/10202/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10202/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10202"
+    },
+    {
+      "fingerprint": "86deb920e475f78f9682052c05bdd86fcd1cce0167a43dd06e02ac2d8c301ce2",
+      "issue_id": "e8620cf322fd7ac9d1178e08fc354d2b2b1bcdc13b33c3ab005d15204a317cd3",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "Content Security Policy (CSP) Header Not Set",
+      "severity": "MEDIUM",
+      "detail": "https://www.zaproxy.org/docs/alerts/10038-1/",
+      "remediation": "Define a Content Security Policy, test it in report-only mode and enforce it after review.",
+      "tool": "zap",
+      "rule_id": "10038-1"
+    },
+    {
+      "fingerprint": "23e8cc5c26c0f9dc8db6caf003de7852ebb9306ce313c2c160b8deac8d96c7e0",
+      "issue_id": "fbd13b92aa46a22961fe200b54c9766f2621702c47328ef1c4ab6c12fab4b99f",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "Missing Anti-clickjacking Header",
+      "severity": "MEDIUM",
+      "detail": "https://www.zaproxy.org/docs/alerts/10020-1/",
+      "remediation": "Set a Content-Security-Policy frame-ancestors directive and verify legitimate embeds.",
+      "tool": "zap",
+      "rule_id": "10020-1"
+    },
+    {
+      "fingerprint": "6400d8df3f09baa400df0ecdf5dc54a12de15f477586d55fa78894ff03ff946f",
+      "issue_id": "689376b8cea218ca4e27507324acb26e8b101bb88649d9752fc8baf0b6b758e7",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "X-Content-Type-Options Header Missing",
+      "severity": "LOW",
+      "detail": "https://www.zaproxy.org/docs/alerts/10021/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10021/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10021"
+    }
+  ],
+  "failed_scopes": [],
+  "diagnostics": []
+}

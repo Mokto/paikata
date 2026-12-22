@@ -1,0 +1,344 @@
+[
+ {
+  "name": "extra-10043-onclick",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-0.example/p?q=Foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"x=foo;y\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-upper-attr",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-1.example/p?q=bar HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<body ONLOAD=\"init:BAR\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-not-event",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-2.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onfocusin=\"foo\" title=\"foo\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-multi-pieces",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-3.example/p?q=v&r=w HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<div onmouseover=\"v,v;w=v\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-no-trim",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-4.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"x = foo ; y\">x</a><a onerror=\"foo \">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-empty-param",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-5.example/p?q=&r HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"a;;b\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-valueless-npe",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-6.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"foo\">x</a><body onload><a onblur=\"foo\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-valueless-no-params-value",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-7.example/p?q= HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<body onload>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-entity",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-8.example/p?q=a%26b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"x=a&amp;b\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-case-insensitive",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-9.example/p?q=%C3%9F HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"x=SS;ẞ\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-dotted-i",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-10.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a İonclick=\"foo\">x</a><a onclickİ=\"foo\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-comment",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-11.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<!-- <a onclick=\"foo\"> --><a onunload=\"foo\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-form-post",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c43-12.example/p HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "f=postv",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onsubmit=\"go:postv\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-xhtml",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-13.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/xhtml+xml; charset=utf-8\r\n\r\n",
+    "response_body": "<a onclick=\"foo\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-not-html",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-14.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/xml\r\n\r\n",
+    "response_body": "<a onclick=\"foo\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-no-params",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-15.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"foo\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-not-200",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-16.example/p?q=foo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"foo\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10043-braces",
+  "source": "crafted for rule 10043",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c43-17.example/p?q=%7B1%7D HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a onclick=\"{1}\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

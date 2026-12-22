@@ -1,0 +1,211 @@
+[
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotStatusOk",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsNotStatusOk",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 406\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotHtmlNorXml",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsNotHtmlNorXml",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name= HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfResponseCharsetIsEmpty",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfResponseCharsetIsEmpty",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?cs=utf-8 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html; charset=\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldRaiseAlertIfRequestParamsAppearAsCharsetValue",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldRaiseAlertIfRequestParamsAppearAsCharsetValue",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?cs=utf-8 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html; charset=utf-8\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfResponseMetaCharsetIsEmpty",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfResponseMetaCharsetIsEmpty",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?cs=utf-8 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><META http-equiv=\"Content-Type\" content=\"text/html; charset=\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfResponseMetaIsNotContentType",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfResponseMetaIsNotContentType",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?cs=utf-8 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><META http-equiv=\"info\" content=\"Someinfo\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldRaiseAlertIfRequestParamAppearAsMetaCharsetValue",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldRaiseAlertIfRequestParamAppearAsMetaCharsetValue",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?cs=utf-8 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><META http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldNotRaiseAlertIfXmlResponseCharsetIsEmpty",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldNotRaiseAlertIfXmlResponseCharsetIsEmpty",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?cs=utf-8 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/xml\r\n\r\n",
+    "response_body": "<?xml version='1.0' encoding=?>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10030-UserControlledCharsetScanRuleUnitTest.shouldRaiseAlertIfRequestParamsAppearAsXmlCharsetValue",
+  "source": "UserControlledCharsetScanRuleUnitTest.java shouldRaiseAlertIfRequestParamsAppearAsXmlCharsetValue",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?cs=utf-8 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/xml\r\n\r\n",
+    "response_body": "<?xml version='1.0' encoding='utf-8'?>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

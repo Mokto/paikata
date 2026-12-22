@@ -888,7 +888,7 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         if languages and not ignore.exists():
             if js_targets:
                 native.update(rule["id"] for rule in javascript)
-                formats = {"bash", "dockerfile", "json", "terraform", "yaml"}
+                formats = {"bash", "c", "cpp", "dockerfile", "json", "terraform", "yaml"}
                 native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
             if languages == {"go"}:
                 native.update(r["id"] for r in rules if "go" in r["languages"])

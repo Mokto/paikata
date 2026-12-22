@@ -18,34 +18,15 @@ fi
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
-for tool in curl git openssl python python3 javac jlink jimage jpackage rmiregistry; do
+for tool in curl git openssl python python3 java javac zap.sh; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
-jre=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)
-for file in bin/jpackage bin/rmiregistry lib/ct.sym lib/libattach.so lib/libdt_socket.so \
-    lib/libj2pcsc.so lib/libj2pkcs11.so lib/libjaas.so lib/libjdwp.so lib/libsaproc.so \
-    lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so; do
-    if [ -e "$jre/$file" ]; then echo "unexpected JDK file: $file" >&2; exit 1; fi
+for dir in /usr/lib/jvm /zap; do
+    if [ -e "$dir" ]; then echo "unexpected $dir in runtime image" >&2; exit 1; fi
 done
 python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
 if want parity; then
-    java -Xshare:off --validate-modules
-    java -Xshare:off -Duser.language=fr -Duser.country=FR -XshowSettings:locale -version 2> locales
-    grep -Fq 'français (France)' locales
-    java --list-modules | cut -d@ -f1 | sort > modules
-    sed -n 's/^MODULES="\(.*\)"$/\1/p' "$jre/release" | tr ' ' '\n' | sort | cmp - modules
-    test "$(wc -l < modules)" -eq 25
-    for module in java.compiler java.instrument java.management java.rmi java.sql.rowset \
-        jdk.charsets jdk.crypto.ec jdk.localedata jdk.management jdk.net; do
-        grep -Fxq "$module" modules
-    done
-    java -Xshare:off -Duser.language=en -XshowSettings:security:providers -version 2> providers
-    for provider in SunEC SunJSSE SunJCE; do
-        grep -Fq "Provider name: $provider" providers
-    done
-    java -Xshare:on -version
-    java -XX:-UseCompressedOops -Xshare:on -version
     test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy
     trivy --version | grep -Fx 'Version: 0.77.0'
     paikata-trivy metadata | cmp - /usr/share/paikata/trivy-rules.json
@@ -190,7 +171,7 @@ python3 /tests/coverage.py --worker
 python3 /tests/rust_panel.py
 python3 /tests/rust_history.py
 python3 /tests/sast.py --worker
-python3 /tests/native_execution.py bash csharp go javascript perl rust
+python3 /tests/native_execution.py bash c csharp go javascript perl rust
 python3 /tests/native_execution.py --file-coverage
 python3 /tests/worker.py
 python3 /tests/evidence.py
@@ -208,36 +189,23 @@ fi
 SH
 
 if [ "$shard" = all ] || [ "$shard" = parity ]; then
-    web_imports() {
-        ./tests/docker-test.sh -i --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev -v "$PWD/fixtures/json/web.json:/report.json:ro" \
-            "$@" "$image" - <<'PY'
-import hashlib
+    ./tests/docker-test.sh -i --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
+        --tmpfs /tmp:rw,noexec,nosuid,nodev -v "$PWD/fixtures/json/web.json:/report.json:ro" \
+        "$image" - <<'PY'
 import json
-import os
 import subprocess
 from pathlib import Path
 
-masked = 'NO_JVM' in os.environ
-if masked:
-    assert not Path('/usr/bin/java').exists() and not Path('/zap/zap.sh').exists()
 origin = 'http://127.0.0.1:8081'
 out = Path('/tmp/import')
-for path, count, failed in [('/report.json', 2, []), ('/missing.json', 0, ['web:' + origin])]:
+for path, count, failed in [('/report.json', 3, []), ('/missing.json', 0, ['web:' + origin])]:
     subprocess.run(['/usr/local/bin/paikata', 'web', origin, '--zap-report', path, '--out', out],
-                   env={'PATH': '/nonexistent'} if masked else None, check=True, timeout=15)
-    data = (out / 'findings.json').read_bytes()
-    sarif = (out / 'findings.sarif').read_bytes()
-    report = json.loads(data)
-    run = json.loads(sarif)['runs'][0]
+                   env={'PATH': '/nonexistent'}, check=True, timeout=15)
+    report = json.loads((out / 'findings.json').read_bytes())
+    run = json.loads((out / 'findings.sarif').read_bytes())['runs'][0]
     assert report['failed_scopes'] == run['properties']['failed_scopes'] == failed
     assert len(report['findings']) == len(run['results']) == count
-    print(hashlib.sha256(data).hexdigest(), hashlib.sha256(sarif).hexdigest())
 PY
-    }
-    web_imports > "$reference/imports"
-    web_imports -e NO_JVM=1 --tmpfs /zap --tmpfs /usr/lib/jvm > "$reference/imports-no-jvm"
-    cmp "$reference/imports" "$reference/imports-no-jvm"
     ./tests/docker-test.sh --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
         --tmpfs /tmp:rw,noexec,nosuid,nodev --tmpfs /usr/local/lib/paikata \
         -v "$PWD/tests:/tests:ro" "$image" /tests/evidence.py --missing-evp
