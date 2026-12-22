@@ -25,6 +25,7 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
     let mut bytes = 8 << 20;
     // Classifying a file the decoder declined needs no parse budget, only its own read budget.
     let mut spare = 8 << 20;
+    let mut large = 64 << 20;
     let mut events = 250_000;
     let mut documents: usize = 8192;
     let mut pending = Vec::new();
@@ -32,13 +33,13 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
     let mut terraform_inputs = 0;
     let verify = std::env::var_os("PAIKATA_PSA_BIN").is_none();
     for (index, path) in paths.iter().enumerate() {
-        let read = |bytes: &mut u64| -> Option<String> {
+        let read = |bytes: &mut u64, limit: u64| -> Option<Vec<u8>> {
             let file = Path::new(&ctx.input).join(path);
             if file.canonicalize().ok()? != file {
                 return None;
             }
             let (file, size) = crate::file_size(&file).ok()?;
-            if size > (*bytes).min(1 << 20) {
+            if size > (*bytes).min(limit) {
                 return None;
             }
             *bytes -= size;
@@ -46,25 +47,43 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             if file.take(size + 1).read_to_end(&mut input).ok()? as u64 != size {
                 return None;
             }
-            String::from_utf8(input).ok()
+            Some(input)
         };
         data.inert.push(false);
         if super::terraform_input(path) {
             terraform_inputs += 1;
-            if let Some(text) = read(&mut bytes) {
+            if let Some(text) = read(&mut bytes, 1 << 20).and_then(|b| String::from_utf8(b).ok()) {
                 terraform.insert(path.clone(), text);
             }
             data.files.push(None);
             continue;
         }
         let parsing = bytes > 0 && documents > 0 && events > 0 && Instant::now() < deadline;
-        let text = if parsing {
-            read(&mut bytes)
-        } else {
-            read(&mut spare)
-        };
+        let mut input = read(if parsing { &mut bytes } else { &mut spare }, 1 << 20);
+        if input.is_none() && path.ends_with(".json") {
+            input = read(&mut large, 16 << 20);
+        }
+        let text = input.and_then(|input| {
+            // yaml.v3 also reads UTF-16 with a byte order mark.
+            let utf16 = input.starts_with(b"\xff\xfe") || input.starts_with(b"\xfe\xff");
+            let small = input.len() <= 1 << 20;
+            let text = String::from_utf8(input);
+            let valid = text.is_ok();
+            let text = text.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+            if !manifest(path) {
+                valid.then_some(text)
+            } else if path.ends_with(".json") {
+                // An empty file is as inert as one without the keys, and holds no memory.
+                (!utf16 && !json_keys(&text))
+                    .then(String::new)
+                    .or_else(|| (valid && small).then_some(text))
+            } else {
+                (valid || !utf16 && !detectable(|word| text.contains(word) || hidden(&text)))
+                    .then_some(text)
+            }
+        });
         let docs = (|| {
-            let text = text.as_deref().filter(|_| parsing)?;
+            let text = text.as_deref().filter(|t| parsing && !t.is_empty())?;
             if !manifest(path) {
                 let commands = super::docker::parse(path, text)?;
                 documents = documents.checked_sub(commands.len())?;
@@ -221,20 +240,44 @@ fn classify(path: &str, text: &str) -> (bool, bool) {
     let has = |word: &str| match (complete, exact) {
         (true, true) => keys.iter().any(|k| k == word),
         (true, false) => scalars.iter().any(|s| s.contains(word)),
-        // A key's text is literal unless a double-quoted escape or a tag such as `!!binary`
-        // produces it. Neither works on a comment line; libyaml also breaks lines at NEL, LS and PS.
-        _ => {
-            text.contains(word)
-                || text
-                    .split(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
-                    .any(|l| {
-                        !l.trim_start_matches([' ', '\t']).starts_with('#')
-                            && l.contains(['\\', '!'])
-                    })
-        }
+        _ => text.contains(word) || hidden(text),
     };
-    let possible = has("apiVersion") && has("kind") && has("metadata") || has("Resources");
-    (!possible, false)
+    (!detectable(has), false)
+}
+
+/// Whether Trivy's Kubernetes or CloudFormation detector could match a YAML file with these keys.
+fn detectable(has: impl Fn(&str) -> bool) -> bool {
+    has("apiVersion") && has("kind") && has("metadata") || has("Resources")
+}
+
+/// Whether a YAML key could hold letters its text doesn't show. Only a numeric escape, an escaped
+/// line break in double quotes or a binary tag does that, never on a comment line. libyaml also
+/// breaks lines at NEL, LS and PS.
+fn hidden(text: &str) -> bool {
+    text.contains("%TAG")
+        || text
+            .split(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
+            .any(|l| {
+                !l.trim_start_matches([' ', '\t']).starts_with('#')
+                    && (l.ends_with('\\')
+                        || ["\\x", "\\u", "\\U", "!!b", "!!%", "!<"]
+                            .iter()
+                            .any(|s| l.contains(s)))
+            })
+}
+
+/// Whether a JSON file could hold a key that one of Trivy's detectors or the manifest review needs.
+/// Only a `\u` escape can hide a letter or `$`. Go also matches some keys with Unicode case folding,
+/// which takes `ſ` for `s` and the Kelvin sign for `k`.
+fn json_keys(text: &str) -> bool {
+    static KEYS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?i)"(?:resources|apiVersion|terraform_version|\$schema)"|\\u(?:00[2-7]|017f|212a)"#,
+        )
+        .unwrap()
+    });
+    // The review reads JSON as YAML, whose keys need no quotes.
+    KEYS.is_match(text) || text.contains("apiVersion") && text.contains("kind")
 }
 
 /// Whether Paikata's Go manifest review provably finds nothing in a declined YAML or JSON file.
@@ -1304,6 +1347,45 @@ fn declined_files_are_classified_conservatively() {
         yaml("# Keep it private!\na: <% x %>\n  b: [\n"),
         (true, false)
     );
+    // Local tags, escapes that spell no letter and `!` elsewhere can't either.
+    for text in [
+        "quality: !ruby/range 80..99\n",
+        "file: !ENV 'a-${B}'\nbody: !binary |-\n  YQ==\n",
+        "a: <%= !ENV['B'].match?(/\\A\\d/) %>\n  b: [\n",
+        "a: \"\\n\\t\\\"\"\n  b: [\n",
+    ] {
+        assert_eq!(yaml(text), (true, false), "{text}");
+    }
+    for text in [
+        "\"\\u0061piVersion\": [\n",
+        "\"api\\\n  Version\": [\n",
+        "? !<tag:yaml.org,2002:binary> YQ==\n: [\n",
+        "? !!%62inary YQ==\n: [\n",
+        "%TAG !e! tag:yaml.org,2002:\n---\n? !e!binary YQ==\n: [\n",
+    ] {
+        assert_eq!(yaml(text), (false, false), "{text}");
+    }
+    for text in [
+        r#"{"models": [1,]}"#,
+        r#"{"title": "resources of apiVersion", "a": "the $schema"}"#,
+        r#"{"title": "a \u2014 \u00e9 \u000a"}"#,
+        r#"{"kind": "X", "metadata": {}, "format_version": 1, "schema": "\\d"}"#,
+    ] {
+        assert!(!json_keys(text), "{text}");
+    }
+    for text in [
+        r#"{"apiVersion": 1}"#,
+        r#"{"re\u017fources": 1}"#,
+        "{\"RE\u{17f}OURCES\": 1}",
+        r#"{"$SCHEMA": 1}"#,
+        r#"{"terraform_version": 1}"#,
+        r#"{"\u0061": 1}"#,
+        r#"{"\u0024SCHEMA": 1}"#,
+        "{apiVersion: v1, kind: Pod}",
+        r#"{"\u212Aind": 1}"#,
+    ] {
+        assert!(json_keys(text), "{text}");
+    }
     let tagged = "? !!binary YXBpVmVyc2lvbg==\n: v1\n? !!binary a2luZA==\n: X\n? !!binary bWV0YWRhdGE=\n: {}\n  b: [\n";
     assert_eq!(yaml(tagged), (false, false));
     assert_eq!(yaml(&format!("# c\u{2028}{tagged}")), (false, false));

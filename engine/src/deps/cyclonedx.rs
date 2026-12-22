@@ -326,7 +326,13 @@ pub(crate) fn same_json_tokens(bom: &Value, input: &[u8]) -> bool {
 }
 
 impl Saved {
-    pub(crate) fn decode(bom: &Value, bytes: &[u8]) -> Option<Self> {
+    /// The error names the part of the inventory that needs Trivy, for the fallback metric.
+    pub(crate) fn decode(bom: &Value, bytes: &[u8]) -> Result<Self, &'static str> {
+        let mut part = "inventory";
+        Self::read(bom, bytes, &mut part).ok_or(part)
+    }
+
+    fn read(bom: &Value, bytes: &[u8], part: &mut &'static str) -> Option<Self> {
         if bom["specVersion"] != "1.7"
             || bom["version"] != 1
             || bom["bomFormat"] != "CycloneDX"
@@ -362,6 +368,7 @@ impl Saved {
         if components.len() + flat.len() > 50_512 || links.len() > components.len() + 1 {
             return None;
         }
+        *part = "supplemental";
         // Trivy skips a package without a version, and these carry no licence: unresolved ranges
         // and unpinned requirements that OSV's lookup reports as gaps.
         let (unversioned, flat): (Vec<_>, Vec<_>) =
@@ -387,6 +394,7 @@ impl Saved {
                 return None;
             }
         }
+        *part = "graph";
         let mut edges = BTreeMap::new();
         let mut budget = 100_000usize;
         for link in links {
@@ -429,7 +437,9 @@ impl Saved {
         for app in apps {
             let id = app.as_str()?;
             let c = remaining.remove(id)?;
+            *part = "manifest";
             let (target, kind) = manifest(c)?;
+            *part = "graph";
             let mut queue: Vec<_> = edges.remove(id)?.iter().collect();
             let mut seen = BTreeSet::new();
             let mut packages = BTreeMap::new();
@@ -440,7 +450,10 @@ impl Saved {
                 }
                 // A reference reached from two manifests has no unambiguous owner.
                 libraries = libraries.checked_sub(1)?;
-                let pkg = read_library(remaining.remove(key)?, kind, target)?;
+                let library = remaining.remove(key)?;
+                *part = "package";
+                let pkg = read_library(library, kind, target)?;
+                *part = "graph";
                 let coordinate = (
                     pkg.metadata.get("Name")?.as_str()?.to_owned(),
                     pkg.metadata
@@ -470,6 +483,7 @@ impl Saved {
             }
             rows.insert(target, row(target, kind, packages.into_values().collect()));
         }
+        *part = "supplemental";
         let mut flat_results = Vec::new();
         let (crates, flat): (Vec<&Value>, Vec<&Value>) = flat.into_iter().partition(|c| {
             c["purl"]
@@ -576,7 +590,12 @@ impl Saved {
                 }
             }
         }
-        if !remaining.is_empty() || !edges.is_empty() || !exact_json(bom, bytes) {
+        *part = "graph";
+        if !remaining.is_empty() || !edges.is_empty() {
+            return None;
+        }
+        *part = "inventory";
+        if !exact_json(bom, bytes) {
             return None;
         }
         flat_results.extend(rows.into_values());
@@ -1076,13 +1095,47 @@ fn saved_inventory_requires_consistent_coordinates_and_one_owner_per_reference()
     };
     let mut bom = source.cyclonedx().unwrap();
     bom["metadata"]["tools"]["components"][0]["name"] = json!("another writer");
-    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).ok();
     assert_eq!(decode(&bom).unwrap().0.len(), 2);
+    let part = |edit: &dyn Fn(&mut Value)| {
+        let mut bom = bom.clone();
+        edit(&mut bom);
+        Saved::decode(&bom, &serde_json::to_vec_pretty(&bom).unwrap()).err()
+    };
+    let first = |kind: &str| {
+        let components = bom["components"].as_array().unwrap();
+        components.iter().position(|c| c["type"] == kind).unwrap()
+    };
+    let (lock, library) = (first("application"), first("library"));
+    assert_eq!(part(&|b| b["version"] = json!(2)), Some("inventory"));
+    assert_eq!(
+        part(&|b| b["components"][lock]["properties"] = json!([])),
+        Some("manifest")
+    );
+    assert_eq!(
+        part(&|b| b["components"][library]["version"] = json!("1.2.4")),
+        Some("package")
+    );
+    assert_eq!(
+        part(&|b| {
+            let id = b["components"][lock]["bom-ref"].clone();
+            let links = b["dependencies"].as_array_mut().unwrap();
+            links.retain(|link| link["ref"] != id);
+        }),
+        Some("graph")
+    );
+    assert_eq!(
+        part(&|b| {
+            let flat = json!({"type":"library","name":"a","version":"1","purl":"pkg:golang/a@1"});
+            b["components"].as_array_mut().unwrap().push(flat);
+        }),
+        Some("supplemental")
+    );
     let duplicate =
         serde_json::to_string_pretty(&bom)
             .unwrap()
             .replacen('{', "{\"components\":[],", 1);
-    assert!(Saved::decode(&bom, duplicate.as_bytes()).is_none());
+    assert!(Saved::decode(&bom, duplicate.as_bytes()).is_err());
     let index = bom["components"]
         .as_array()
         .unwrap()
@@ -1179,7 +1232,7 @@ fn dangling_dependency_keys_are_dropped_as_trivy_does() {
     );
     assert_eq!(edges["pkg:npm/wrap-ansi@7.0.0"], json!([]));
     assert!(!edges.contains_key("pkg:npm/only-alias@1.0.0"));
-    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).ok();
     let saved = decode(&bom).unwrap();
     let packages = saved.0[0].packages.as_ref().unwrap();
     assert_eq!(packages.len(), 3);
@@ -1230,7 +1283,9 @@ fn unversioned_components_and_manifest_gaps_are_left_to_osv() {
         },
     };
     let decode = |b: &Value| {
-        Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).map(|saved| saved.0.len())
+        Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap())
+            .ok()
+            .map(|saved| saved.0.len())
     };
     let gap = json!({"name":osv::GAP,"value":"unresolved_dependency"});
     let unversioned = [
@@ -1308,7 +1363,7 @@ fn flat_components_require_a_matching_file_trivy_does_not_read() {
     }
     .cyclonedx()
     .unwrap();
-    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).ok();
     let key = osv::Package::new("npm", "@demo/flat", "1.2.3").unwrap();
     let prop = |file: &str| json!({"name":osv::EXTRA,"value":json!([key,file]).to_string()});
     bom["components"] = json!([osv::component(&key).unwrap()]);
@@ -1386,7 +1441,7 @@ fn rechecks_keep_trivy_ids_for_uppercase_names_and_peer_sets() {
         }
         .cyclonedx()
         .unwrap();
-        Saved::decode(&bom, &serde_json::to_vec_pretty(&bom).unwrap())
+        Saved::decode(&bom, &serde_json::to_vec_pretty(&bom).unwrap()).ok()
     };
     let pkg = |name: &str, version: &str, id: &str| {
         let mut pkg = native::package("npm", name, version, Some("direct"), vec![]).unwrap();

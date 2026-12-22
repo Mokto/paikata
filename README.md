@@ -308,7 +308,7 @@ configuration helper, with fixed reason names:
 | `check` | `reason` |
 | --- | --- |
 | `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (an unsupported licence name or expression), `advisories` (native matching failed) |
-| `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories`, `supplemental` (packages only OSV-Scanner found, with an ecosystem or version native matching doesn't cover) |
+| `recheck` | `online`, `advisories`, `supplemental` (packages only OSV-Scanner found, with an ecosystem or version native matching doesn't cover); for a saved inventory also `inventory` (another generator's or an edited file), `manifest` (a lock type native matching doesn't read), `package` (a version, licence or property it doesn't cover) and `graph` (missing or shared references) |
 | `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
@@ -1231,11 +1231,13 @@ accepts on `FROM`, `COPY`, `ADD`, `RUN` and `HEALTHCHECK CMD` and their parse-ti
 from `ARG` defaults before the first `FROM`, stage aliases, users, ports,
 working directories, copies, instruction counts, package-manager commands
 and credential names and commands. Policies that read shell words use a
-tokenizer that matches mvdan.cc/sh, Trivy's parser, for simple commands
-joined by `&&`, `||`, `;`, `|` or `&`, with quotes, redirects, assignments,
-`export` and `$NAME` or `${NAME}`. Nested commands, subshells, compound
-statements, comments and other expansions use Trivy, but only when the text
-names a package manager, because otherwise no such policy can match.
+reader that finds the same commands as mvdan.cc/sh, Trivy's parser. It covers
+lists, pipelines, subshells, `if`, `for`, `while` and `case`, nested commands
+in `$( )` or backquotes, redirects, assignments, `export`, comments and the
+common `${ }` forms. Functions, arrays, `[[ ]]`, extended patterns, process
+substitution and array or indirect expansions use Trivy, but only when the text
+names a package manager, because otherwise no such policy can match. See the
+[parser comparison](tests/stateless.md#configuration-files-on-unseen-repositories).
 Heredocs, a custom `escape` directive, `ONBUILD`, quoted flags,
 `HEALTHCHECK` durations other than plain `ns` to `h` terms, inline ignore
 rules (any text with `trivy:` or `tfsec:`; Trivy matches those prefixes
@@ -1346,7 +1348,8 @@ original tree excluding only those files. If any document or instruction
 needs Trivy, the entire file goes to Trivy. Helm charts and detected Ansible
 projects stay together. The native path is bounded to 8,192 YAML documents,
 Dockerfile instructions and Terraform resources combined, 1 MiB per file,
-8 MiB total and 64 containers per Pod. Unsafe exclusions, oversized
+8 MiB total and 64 containers per Pod. JSON up to 16 MiB per file and 64 MiB
+total can still be shown inert. Unsafe exclusions, oversized
 skip lists and cached policy bundles can send the whole tree to Trivy.
 
 Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
@@ -1357,9 +1360,12 @@ Terraform plan document. The detectors need keys such as `apiVersion`, `kind`
 and `metadata`, or `Resources`. In YAML, Rust looks for them in every scalar
 of the whole stream, so a key Trivy finds in a `---`-separated part, behind
 an escape or through a merge can't be missed, while comments don't count;
-tags or YAML Rust can't parse fall back to the raw text, where a key
-must appear literally unless a line other than a comment holds an escape or
-a tag, such as `!!binary`. ERB templates are typical. JSON is parsed and
+tags, invalid UTF-8 or YAML Rust can't parse fall back to the raw text, where a
+key must appear literally unless a line other than a comment holds a numeric
+escape, an escaped line break or a tag that could mean `!!binary`. ERB
+templates and custom tags such as `!ENV` are typical. A JSON file is inert when
+its text holds none of the detectors' keys in quotes, nor an escape that could
+spell one, whether or not it is valid. Otherwise it is parsed and
 matched the way Go's `encoding/json` does, including case-insensitive
 struct fields. An ARM parameters file or template without resources is inert
 too: the Azure checks evaluate resources only. JSON with comments is invalid
@@ -1371,7 +1377,10 @@ by name or BuildKit rejects an unknown instruction, such as a template's
 See [classifying declined files](tests/small-jobs.md#declined-files-without-the-go-decoder).
 A tree of inert and native files needs no `trivy config` run. Extensionless and `.ini` files feed only
 Ansible, and Helm templates, `NOTES.txt` and `.helmignore` only charts, so
-they are inert without an Ansible project marker or a `Chart.yaml`.
+they are inert without an Ansible project marker or a `Chart.yaml`. Trivy
+looks for charts in `.tgz` and `.tar.gz` archives; Rust unpacks up to 32 MiB of
+them per scan and leaves the tree to Trivy only if one contains the name
+`Chart.yaml` or can't be read. Trivy ignores plain `.tar` files.
 A YAML file whose first document is a list containing a `hosts` key, a merge
 key or an alias could be a playbook that pulls neighbouring files into a
 project. Rust rules this out only when the first document starts with
