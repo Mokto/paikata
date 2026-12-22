@@ -13,6 +13,7 @@ use std::{
     time::Instant,
 };
 
+mod c;
 mod docker;
 mod hcl;
 mod matcher;
@@ -25,6 +26,20 @@ pub(super) const BASH: &[&str] = &[
     "shell-world-writable-permissions",
     "shell-ssh-host-key-disabled",
     "shell-insecure-temp-file",
+];
+pub(super) const C: &[&str] = &[
+    "c-command-injection",
+    "c-format-string",
+    "c-gets",
+    "c-unbounded-copy",
+    "c-insecure-temp-file",
+    "c-access-check-race",
+    "c-insecure-random",
+    "c-weak-hash",
+    "c-weak-cipher",
+    "c-tls-verification-disabled",
+    "c-legacy-tls",
+    "c-world-writable-permissions",
 ];
 pub(super) const DOCKER: &[&str] = &[
     "docker-mutable-base",
@@ -78,7 +93,7 @@ pub(super) const YAML: &[&str] = &[
 ];
 
 static STATE: LazyLock<State> = LazyLock::new(State::default);
-pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 5]> = LazyLock::new(|| formats(&STATE));
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 6]> = LazyLock::new(|| formats(&STATE));
 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
@@ -94,19 +109,20 @@ pub(crate) struct Format<'a> {
     state: &'a State,
 }
 
-pub(super) fn formats(state: &State) -> [Format<'_>; 5] {
+pub(super) fn formats(state: &State) -> [Format<'_>; 6] {
     use Language::*;
-    [Bash, Docker, Json, Terraform, Yaml].map(|language| Format { language, state })
+    [Bash, C, Docker, Json, Terraform, Yaml].map(|language| Format { language, state })
 }
 
 pub(super) fn owns(policies: &[&str]) -> bool {
-    [BASH, DOCKER, JSON, TERRAFORM, YAML].contains(&policies)
+    [BASH, C, DOCKER, JSON, TERRAFORM, YAML].contains(&policies)
 }
 
 fn rules(language: Language) -> &'static [Rule] {
     use Language::*;
-    static ALL: [LazyLock<Vec<Rule>>; 5] = [
+    static ALL: [LazyLock<Vec<Rule>>; 6] = [
         LazyLock::new(|| load(BASH, Bash)),
+        LazyLock::new(|| load(self::C, Language::C)),
         LazyLock::new(|| load(DOCKER, Docker)),
         LazyLock::new(|| load(JSON, Json)),
         LazyLock::new(|| load(TERRAFORM, Terraform)),
@@ -128,6 +144,7 @@ impl Provider for Format<'_> {
     fn policies(&self) -> &'static [&'static str] {
         match self.language {
             Language::Bash => BASH,
+            Language::C => C,
             Language::Docker => DOCKER,
             Language::Json => JSON,
             Language::Terraform => TERRAFORM,
@@ -140,6 +157,10 @@ impl Provider for Format<'_> {
         let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
         match self.language {
             Language::Bash => matches!(ext, "sh" | "bash") || self.state.scripts.contains(path),
+            Language::C => matches!(
+                ext,
+                "c" | "h" | "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx"
+            ),
             Language::Docker => {
                 matches!(name, "Dockerfile" | "dockerfile")
                     || matches!(ext, "Dockerfile" | "dockerfile")
@@ -173,6 +194,7 @@ impl Provider for Format<'_> {
                 Ok(root) => (vec![root], None),
                 Err(at) => (Vec::new(), Some(at)),
             },
+            Language::C => one(c::parse(&src, deadline)?),
             Language::Docker => one(docker::parse(&src, false)?),
             Language::Bash => one(script(&src, deadline)?),
             Language::Terraform => {
@@ -392,7 +414,7 @@ fn formats_match_recorded_opengrep_results() {
         assert!(failed || error.is_none(), "{name}: {src}");
         files += 1;
     }
-    assert!(files > 399);
+    assert!(files > 1099);
 }
 
 /// Opengrep misses these, or reads the lines after them as part of the same instruction.
@@ -478,4 +500,50 @@ fn joined_lines_and_hostile_input_stay_complete() {
         )
         .is_none()
     );
+    // Uses of a variable repeat the string it holds, and branches copy every variable.
+    let long = format!(
+        "void f() {{ char *a = \"{}\"; {} }}",
+        "x".repeat(400_000),
+        "g(a);".repeat(90_000)
+    );
+    assert!(run("a.c", &long).is_none());
+    let nested = format!(
+        "void f() {{ {}x{}; }}",
+        "(".repeat(200_000),
+        ")".repeat(200_000)
+    );
+    assert!(run("a.c", &nested).is_none());
+    let vars: String = (0..15_000).map(|i| format!("char *v{i} = \"\";")).collect();
+    let start = Instant::now();
+    run(
+        "a.c",
+        &format!("void f() {{ {vars} {} }}", "if (z) { g(); }".repeat(25_000)),
+    );
+    assert!(start.elapsed().as_secs() < 20);
+}
+
+/// Opengrep leaves these C files incomplete, though it reads every call that a policy names.
+#[test]
+fn c_errors_are_gaps_only_around_policy_calls() {
+    let rule = "c-gets";
+    for (src, error) in [
+        ("EXPORT int f(char *b) {\n  gets(b);\n}\n", None),
+        ("int WINAPI f(_In_ int i) {\n  gets(b);\n}\n", None),
+    ] {
+        let at = src.find("gets").unwrap();
+        assert_eq!(
+            found("a.c", src),
+            (vec![(rule, at, at + 7)], error),
+            "{src}"
+        );
+    }
+    for src in [
+        "void f(void) {\n  gets(b;\n}\n",
+        "void f(void) {\n  gets(b);\n  return 0 0;\n}\n",
+        "static int a[] = { 1, 2\n\nvoid f(void)\n{\n    gets(b);\n}\n",
+        "void f(void) {\n  M(gets(b))\n  int x;\n}\n",
+        "EXPORT(\nvoid f(void) { if (access(p, 1) { open(p, 1); } }\n",
+    ] {
+        assert!(found("a.c", src).1.is_some(), "{src}");
+    }
 }

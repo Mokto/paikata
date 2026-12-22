@@ -164,6 +164,8 @@ COPY engine/src/parsers/ruby.LICENSE /usr/share/doc/prism/copyright
 COPY engine/src/parsers/php.LICENSE /usr/share/doc/mago/copyright
 COPY engine/src/parsers/scala.LICENSE /usr/share/doc/tree-sitter-scala/copyright
 COPY engine/src/scanners/opengrep/formats/bash.LICENSE /usr/share/doc/tree-sitter-bash/copyright
+COPY engine/src/scanners/opengrep/formats/c.LICENSE /usr/share/doc/tree-sitter-c/copyright
+COPY engine/src/scanners/opengrep/formats/cpp.LICENSE /usr/share/doc/tree-sitter-cpp/copyright
 COPY engine/src/scanners/opengrep/formats/hcl.LICENSE /usr/share/doc/tree-sitter-hcl/copyright
 COPY engine/src/scanners/opengrep/formats/fancy-regex.LICENSE /usr/share/doc/fancy-regex/copyright
 COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
