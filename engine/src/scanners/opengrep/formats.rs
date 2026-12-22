@@ -2,7 +2,7 @@
 //! from `rules.yaml` and never leave a file to Opengrep.
 use super::{MAX_BYTES, MAX_DATA_BYTES, RULES, policies};
 use crate::scanners::providers::{Match, Provider, Tool};
-use matcher::{Language, Rule, search};
+use matcher::{Flows, Language, Rule, search};
 use regex::{Captures, Regex};
 use std::{
     borrow::Cow,
@@ -19,6 +19,7 @@ mod hcl;
 mod jvm;
 mod matcher;
 mod shell;
+mod taint;
 
 pub(super) const BASH: &[&str] = &[
     "shell-tls-verification-disabled",
@@ -62,6 +63,12 @@ pub(super) const JAVA: &[&str] = &[
     "java-android-webview-mixed-content",
     "java-unsafe-deserialization",
     "java-xml-external-entities",
+    "java-sql-injection",
+    "java-command-injection",
+    "java-path-traversal",
+    "java-ssrf",
+    "java-open-redirect",
+    "java-reflected-xss",
     JVM[0],
     JVM[1],
     JVM[2],
@@ -79,6 +86,12 @@ pub(super) const KOTLIN: &[&str] = &[
     "kotlin-cookie-insecure",
     "kotlin-android-webview-debug",
     "kotlin-android-webview-mixed-content",
+    "kotlin-sql-injection",
+    "kotlin-command-injection",
+    "kotlin-path-traversal",
+    "kotlin-ssrf",
+    "kotlin-open-redirect",
+    "kotlin-reflected-xss",
     JVM[0],
     JVM[1],
     JVM[2],
@@ -176,6 +189,43 @@ fn rules(language: Language) -> &'static [Rule] {
     &ALL[language as usize]
 }
 
+fn flows(language: Language) -> &'static Flows {
+    static JAVA: LazyLock<Flows> = LazyLock::new(|| load(self::JAVA, Language::Java));
+    static KOTLIN: LazyLock<Flows> = LazyLock::new(|| load(self::KOTLIN, Language::Kotlin));
+    fn load(ids: &'static [&'static str], language: Language) -> Flows {
+        let text = policies(RULES, |id| ids.contains(&id));
+        matcher::flows(&text, language).expect("embedded policies compile")
+    }
+    match language {
+        Language::Java => &JAVA,
+        _ => &KOTLIN,
+    }
+}
+
+/// The sinks that untrusted values reach.
+fn follow(
+    language: Language,
+    src: &str,
+    root: &matcher::Node,
+    program: &jvm::program::Program,
+    deadline: Instant,
+) -> Option<Vec<(usize, usize, &'static str)>> {
+    let flows = flows(language);
+    let marks = matcher::marks(flows, language, src, root)?;
+    if marks.sinks.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::new();
+    for (start, end, mask) in taint::run(program, &marks, deadline)? {
+        for (i, flow) in flows.list.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                out.push((start, end, &flow.id[..]))
+            }
+        }
+    }
+    Some(out)
+}
+
 fn load(ids: &'static [&'static str], language: Language) -> Vec<Rule> {
     let text = policies(RULES, |id| ids.contains(&id));
     matcher::rules(&text, language).expect("embedded policies compile")
@@ -234,6 +284,7 @@ impl Provider for Format<'_> {
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
         let src = text(src);
         let rel = path.to_str()?;
+        let mut followed = Vec::new();
         let (roots, error) = match self.language {
             Language::Yaml => match matcher::yaml(&src, false) {
                 Ok(roots) => (roots, None),
@@ -244,7 +295,11 @@ impl Provider for Format<'_> {
                 Err(at) => (Vec::new(), Some(at)),
             },
             Language::C => one(c::parse(&src, deadline)?),
-            Language::Java | Language::Kotlin => one(jvm::parse(&src, self.language, deadline)?),
+            Language::Java | Language::Kotlin => {
+                let (root, error, program) = jvm::parse(&src, self.language, deadline)?;
+                followed = follow(self.language, &src, &root, &program, deadline)?;
+                (vec![root], error)
+            }
             Language::Docker => one(docker::parse(&src, false)?),
             Language::Bash => one(script(&src, deadline)?),
             Language::Terraform => {
@@ -260,7 +315,8 @@ impl Provider for Format<'_> {
                 one((parsed.0, parsed.1.filter(|_| src.contains("resource"))))
             }
         };
-        let found = search(rules(self.language), self.language, rel, &src, &roots)?;
+        let mut found = search(rules(self.language), self.language, rel, &src, &roots)?;
+        found.extend(followed);
         let lines: Vec<_> = memchr::memchr_iter(b'\n', src.as_bytes()).collect();
         let position = |at: usize| {
             let line = lines.partition_point(|end| *end < at);
@@ -464,7 +520,7 @@ fn formats_match_recorded_opengrep_results() {
         assert!(failed || error.is_none(), "{name}: {src}");
         files += 1;
     }
-    assert!(files > 1799);
+    assert!(files > 3800);
 }
 
 /// Opengrep misses these, or reads the lines after them as part of the same instruction.
@@ -614,6 +670,60 @@ fn hostile_jvm_input_stays_bounded() {
         ] {
             run("a.java", &java(&body));
         }
+        // Untrusted values through calls, lambdas and loops that multiply the ways to follow them.
+        let source = "String x = request.getParameter(\"a\");";
+        let calls = |i: usize| -> String {
+            let call = |j| format!("s{j} = f{j}(s{i}, x); r.exec(s{j});");
+            (0..40).filter(|j| *j != i).map(call).collect()
+        };
+        let all: String = (0..40)
+            .map(|i| {
+                format!(
+                    "String f{i}(String a, String b) {{ {source} {} }}",
+                    calls(i)
+                )
+            })
+            .collect();
+        run("a.java", &format!("class A {{ {all} }}"));
+        for (open, close, n) in [
+            ("x.map(y -> { r.exec(x); x += y; ", "});", 200),
+            ("try { x = g(x); ", "} catch (E e) { r.exec(x); }", 300),
+            ("for (;;) { x += y; y = x; ", "}", 300),
+            ("if (al.contains(x)) { r.exec(x); ", "}", 300),
+        ] {
+            let body = format!("{source}{}{}", open.repeat(n), close.repeat(n));
+            run("a.java", &java(&body));
+        }
+        for body in [
+            "x = x + y; r.exec(x);".repeat(10_000),
+            format!("r.exec(x{});", ".append(x)".repeat(900)),
+            format!("r.exec(x{});", " + x".repeat(1900)),
+            (0..4_000)
+                .map(|i| format!("String v{i} = x; r.exec(v{i});"))
+                .collect(),
+            // Values that hold themselves double in size.
+            (0..4_000)
+                .map(|i| format!("x.a{i}.b = x; if (z) {{ r.exec(x.a{i}); }}"))
+                .collect(),
+            "x.a = y; y.b = x;".repeat(2_000),
+            format!(
+                "{vars}{}",
+                "if (z) { v1 = x; } else { v2 = x; }".repeat(5_000)
+            ),
+            format!(
+                "{vars}{}{}",
+                "try { v1 = g(x);".repeat(300),
+                "} catch (E e) { v2 = x; }".repeat(300)
+            ),
+        ] {
+            run("a.java", &java(&format!("{source}{body}")));
+        }
+        let twice = "X g(X a) { X b = new X(); b.c = a; b.d = a; return b; }";
+        let body = format!("{source}{}", "x = g(x);".repeat(500));
+        run(
+            "a.java",
+            &format!("class A {{ {twice} void f() {{ {body} }} }}"),
+        );
     };
     // Half of what a scan gives its threads.
     std::thread::Builder::new()

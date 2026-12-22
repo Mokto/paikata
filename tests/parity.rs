@@ -481,12 +481,12 @@ fn recorded_findings_survive_job_boundaries() {
 
     fs::remove_file(root.join("opengrep")).unwrap();
     assert_eq!(replay(root, "native", &["scan", "checkout"], &[]), scan);
-    // Only Java needs the missing tool; the workflow's native matches stay.
-    let java = root.join("checkout/Main.java");
-    fs::write(&java, "class Main {}").unwrap();
+    // Only the large file needs the missing tool; the workflow's native matches stay.
+    let large = root.join("checkout/large.py");
+    fs::write(&large, "#".repeat(1_000_001)).unwrap();
     let partial = replay(root, "partial", &["scan", "checkout"], &["sast:fixture"]);
     assert_eq!(partial, scan);
-    fs::remove_file(java).unwrap();
+    fs::remove_file(large).unwrap();
 
     let inventory = replay(root, "inventory", &["sbom", "checkout"], &[]);
     assert!(inventory.is_empty());

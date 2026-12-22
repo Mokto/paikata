@@ -1937,7 +1937,6 @@ fn native_policies_come_from_the_embedded_rules() {
         assert_eq!(listed, ids.iter().copied().collect(), "{language}");
         formats.extend(ids);
     }
-    // The taint policies for Java and Kotlin still run in Opengrep.
     for (language, ids) in [("java", formats::JAVA), ("kotlin", formats::KOTLIN)] {
         let listed: BTreeSet<_> = RULES
             .split("\n  - id: ")
@@ -1945,7 +1944,6 @@ fn native_policies_come_from_the_embedded_rules() {
                 [language, JVM]
                     .iter()
                     .any(|l| r.contains(&format!("\n    languages: [{l}]\n")))
-                    && !r.contains("\n    mode: taint\n")
             })
             .filter_map(|r| r.lines().next())
             .collect();
@@ -1964,7 +1962,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "2d38c9b25615b33a5b0442031d01b783fddeac73b2edf3416cf30ab43f4a55bf",
+        digest, "74456198cc2d7e1a18f7f784075f68653b04e4d9d43df7157d29c1789c9ffab5",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(

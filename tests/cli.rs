@@ -163,14 +163,14 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
         serde_json::from_str(include_str!("../fixtures/json/sast.json")).unwrap();
     partial["errors"] = serde_json::json!([{"message":"SENSITIVE"}]);
     partial["results"] = serde_json::json!([]);
-    // The workflow is matched natively; only Java runs the stub.
+    // The workflow is matched natively; only the large file runs the stub.
     let repo = dir.path().join("repo");
     let copied = Command::new("cp")
         .args(["-R", "fixtures/repo"])
         .arg(&repo)
         .status();
     assert!(copied.unwrap().success());
-    fs::write(repo.join("Main.java"), "class Main {}").unwrap();
+    fs::write(repo.join("large.py"), "#".repeat(1_000_001)).unwrap();
     fs::write(
         &stub,
         format!("#!/bin/sh\necho SENSITIVE >&2\nprintf '%s' '{partial}'\n"),
