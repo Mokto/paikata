@@ -239,6 +239,14 @@ pub(super) fn choices(names: &Value) -> Option<Vec<License<'_>>> {
             "Business Source License 1.1" | "Business-Source-License-1.1" if names.len() == 1 => {
                 Some("Business-Source-License-1.1")
             }
+            "MIT/X11" | "MIT-X11" if names.len() == 1 => Some("MIT-X11"),
+            "SIL OPEN FONT LICENSE" | "SIL-OPEN-FONT-LICENSE" if names.len() == 1 => {
+                Some("SIL-OPEN-FONT-LICENSE")
+            }
+            // `EUPL-1.1+` isn't an SPDX ID, so Trivy writes the expression as a name.
+            "(MIT OR EUPL-1.1+)" | "MIT OR EUPL-1.1+" if names.len() == 1 => {
+                Some("MIT OR EUPL-1.1+")
+            }
             _ => None,
         };
         // npm's pointer to a licence file. Trivy writes its spaces as hyphens.
@@ -273,6 +281,27 @@ pub(super) fn choices(names: &Value) -> Option<Vec<License<'_>>> {
         });
     }
     Some(choices)
+}
+
+#[test]
+fn unrecognized_names_match_trivy() {
+    for (name, saved) in [
+        ("MIT/X11", "MIT-X11"),
+        ("SIL OPEN FONT LICENSE", "SIL-OPEN-FONT-LICENSE"),
+        ("(MIT OR EUPL-1.1+)", "MIT OR EUPL-1.1+"),
+    ] {
+        for name in [name, saved] {
+            let names = json!([name]);
+            let license = choices(&names).unwrap().pop().unwrap();
+            assert_eq!(license.name, name);
+            assert_eq!(license.choice, json!({"license":{"name":saved}}));
+            assert_eq!(
+                (license.category, license.severity),
+                ("unknown", Severity::Unknown)
+            );
+            assert!(choices(&json!([name, "MIT"])).is_none());
+        }
+    }
 }
 
 #[test]

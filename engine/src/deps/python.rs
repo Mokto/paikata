@@ -12,6 +12,9 @@ struct Lock {
     revision: Option<u32>,
     requires_python: Option<String>,
     metadata: Option<Table>,
+    resolution_markers: Option<serde::de::IgnoredAny>,
+    options: Option<serde::de::IgnoredAny>,
+    manifest: Option<Table>,
     package: Vec<Entry>,
 }
 
@@ -38,10 +41,12 @@ struct Entry {
 }
 
 fn uv_edge(edge: &Table, ids: &BTreeMap<&str, usize>) -> Option<usize> {
-    if edge
-        .keys()
-        .any(|k| !matches!(k.as_str(), "name" | "marker" | "extra"))
-    {
+    if edge.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "name" | "marker" | "extra" | "version" | "source"
+        )
+    }) {
         return None;
     }
     ids.get(edge.get("name")?.as_str()?).copied()
@@ -150,20 +155,28 @@ pub(super) fn parse(
     uv: bool,
     manifest: Option<&str>,
     limit: usize,
-) -> Option<(Vec<Package>, bool)> {
+) -> Option<(Vec<Package>, bool, bool)> {
     let lock: Lock = toml::from_str(text).ok()?;
     let entries = lock.package;
     if entries.is_empty() || entries.len() > limit {
         return None;
     }
     if uv {
-        if lock.version != Some(1)
-            || lock.metadata.is_some()
-            || lock.revision.is_some_and(|r| r > 3)
+        if lock.version != Some(1) || lock.metadata.is_some() {
+            return None;
+        }
+        // The members of a workspace have a role of their own.
+        if lock
+            .manifest
+            .as_ref()
+            .is_some_and(|m| m.contains_key("members"))
         {
             return None;
         }
     } else if lock.version.is_some()
+        || lock.resolution_markers.is_some()
+        || lock.options.is_some()
+        || lock.manifest.is_some()
         || lock.revision.is_some()
         || lock.requires_python.is_some()
         || lock
@@ -174,7 +187,12 @@ pub(super) fn parse(
     {
         return None;
     }
+    let mut shared = lock.revision.is_none_or(|r| r <= 3)
+        && lock.resolution_markers.is_none()
+        && lock.options.is_none()
+        && lock.manifest.is_none();
     let mut ids = BTreeMap::new();
+    let mut versions = BTreeSet::new();
     let mut root = None;
     let mut editable = false;
     for (i, p) in entries.iter().enumerate() {
@@ -183,9 +201,16 @@ pub(super) fn parse(
             || pypi::normalize(&p.name) != p.name
             || p.name.starts_with('-')
             || p.name.ends_with('-')
-            || ids.insert(p.name.as_str(), i).is_some()
+            || !versions.insert((&p.name, &p.version))
         {
             return None;
+        }
+        // uv can lock several versions of a package. Trivy resolves every edge to the last one.
+        if ids.insert(p.name.as_str(), i).is_some() {
+            if !uv {
+                return None;
+            }
+            shared = false;
         }
         if uv {
             if p.optional.is_some()
@@ -194,9 +219,12 @@ pub(super) fn parse(
                 || p.python_versions.is_some()
                 || !p.groups.is_empty()
                 || p.category.is_some()
-                || p.extra
-                    .keys()
-                    .any(|k| !matches!(k.as_str(), "metadata" | "sdist" | "wheels"))
+                || p.extra.keys().any(|k| {
+                    !matches!(
+                        k.as_str(),
+                        "metadata" | "sdist" | "wheels" | "resolution-markers"
+                    )
+                })
             {
                 return None;
             }
@@ -205,8 +233,9 @@ pub(super) fn parse(
                 return None;
             }
             match src.iter().next()? {
-                (key, Value::String(url))
-                    if key == "registry" && url == "https://pypi.org/simple" => {}
+                (key, Value::String(url)) if key == "registry" && url.starts_with("https://") => {
+                    shared &= url == "https://pypi.org/simple";
+                }
                 (key, Value::String(dir))
                     if matches!(key.as_str(), "editable" | "virtual")
                         && dir == "."
@@ -258,7 +287,9 @@ pub(super) fn parse(
         remaining = remaining.checked_sub(edges.len())?;
         graph.push(edges);
     }
+    // Trivy decides roles by name, so every version of a package shares the last one's.
     let production = native::walk(&graph, todo);
+    let last = |i: usize| ids[entries[i].name.as_str()];
     for (i, p) in entries.iter().enumerate() {
         for edge in p.dev_dependencies.values().flatten() {
             remaining = remaining.checked_sub(1)?;
@@ -276,7 +307,7 @@ pub(super) fn parse(
     for (i, p) in entries.iter().enumerate() {
         let role = if Some(i) == root {
             Some("root")
-        } else if direct.contains(&i) {
+        } else if direct.contains(&last(i)) {
             Some("direct")
         } else if uv || manifest.is_some() {
             Some("indirect")
@@ -289,7 +320,7 @@ pub(super) fn parse(
             .collect();
         deps.sort_unstable();
         let mut pkg = package(&p.name, &p.version, role, deps)?;
-        if (role.is_some() && !production.contains(&i))
+        if (role.is_some() && !production.contains(&last(i)))
             || p.category.as_deref() == Some("dev")
             || (!p.groups.is_empty() && !p.groups.iter().any(|g| g == "main"))
         {
@@ -298,7 +329,7 @@ pub(super) fn parse(
         packages.push(pkg);
     }
     native::sort(&mut packages);
-    Some((packages, editable))
+    Some((packages, editable, shared))
 }
 
 pub(super) fn package(
@@ -335,7 +366,7 @@ foo-bar = "^2"
     assert!(
         project("[project]\ndependencies = ['client']\n[tool.poetry]\ndependencies = 1").is_none()
     );
-    let (rows, _) = parse_lock(lock).unwrap();
+    let (rows, ..) = parse_lock(lock).unwrap();
     assert_eq!(rows[0].relationship.as_deref(), Some("direct"));
     assert_eq!(rows[0].metadata["DependsOn"], json!(["foo-bar@2.2.1"]));
     assert_eq!(rows[1].relationship.as_deref(), Some("indirect"));
@@ -372,14 +403,32 @@ version = "2.0"
 source = { registry = "https://pypi.org/simple" }
 "#;
     for (kind, include) in [("virtual", false), ("editable", true)] {
-        let (rows, editable) = parse(&lock.replace("virtual", kind), true, None, 2).unwrap();
+        let (rows, editable, _) = parse(&lock.replace("virtual", kind), true, None, 2).unwrap();
         assert_eq!(editable, include);
         assert_eq!(rows[0].metadata["DependsOn"], json!(["dep@2.0"]));
         assert_eq!(rows[1].relationship.as_deref(), Some("direct"));
         assert_eq!(rows[1].metadata["Dev"], true);
     }
+    // Trivy gives every version of a package the role and edges of its name's last one.
+    let copies = lock.replace(
+        "version = 1\n",
+        "version = 1\nrevision = 5\nresolution-markers = ['a']\n",
+    ) + "[[package]]\nname = \"dep\"\nversion = \"3.0\"\nresolution-markers = ['a']\nsource = { registry = \"https://example.org\" }\n";
+    let (rows, _, shared) = parse(&copies, true, None, 3).unwrap();
+    assert!(!shared);
+    assert_eq!(rows[0].metadata["DependsOn"], json!(["dep@3.0"]));
+    assert!(
+        rows[1..]
+            .iter()
+            .all(|p| p.relationship.as_deref() == Some("direct"))
+    );
     for bad in [
-        lock.replace("pypi.org", "example.invalid"),
+        lock.to_owned() + &lock[lock.rfind("[[package]]").unwrap()..],
+        lock.replace(
+            "version = 1\n",
+            "version = 1\nmanifest = { members = ['app'] }\n",
+        ),
+        lock.replace("https://pypi.org", "file://example.invalid"),
         lock.replace("name = \"dep\"", "name = \"app\""),
         lock.replace("virtual", "directory"),
         lock.replace("name=\"dep\"", "name=\"unknown\""),

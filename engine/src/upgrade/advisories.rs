@@ -62,6 +62,7 @@ pub(crate) fn key(release: &Release) -> Option<String> {
         "swift" if !name.contains([':', '@']) && !name.ends_with(".git") => {
             Some(format!("swift::{name}"))
         }
+        "cocoapods" if name.split('/').all(plain) => Some(format!("cocoapods::{name}")),
         // Trivy reads `seal-` gems from Seal Security's bucket.
         "gem" if plain(name) && !lower.starts_with("seal-") => Some(format!("rubygems::{lower}")),
         "pypi" if plain(name) => {
@@ -256,7 +257,7 @@ pub(crate) fn load<'a>(
     lookup(&mut db, &keys, details)
 }
 
-const PREFIXES: [&str; 11] = [
+const PREFIXES: [&str; 12] = [
     "go::",
     "npm::",
     "pip::",
@@ -268,6 +269,7 @@ const PREFIXES: [&str; 11] = [
     "pub::",
     "erlang::",
     "swift::",
+    "cocoapods::",
 ];
 
 fn lookup(db: &mut bolt::Database, keys: &BTreeSet<String>, details: bool) -> Option<Lookup> {

@@ -74,13 +74,14 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         {
             return None;
         }
-        let version = state.string("version")?;
+        let mut version = state.string("version")?;
         if version.is_empty() {
             // Trivy records the branch instead, and leaves out a pin with neither.
-            if !state.string("branch")?.is_empty() {
-                return None;
+            version = state.string("branch")?;
+            if version.is_empty() {
+                continue;
             }
-            continue;
+            native::plain(&version).then_some(())?;
         }
         let mut pkg = native::package("swift", name, &version, None, vec![])?;
         let span = text.substr_range(raw.get())?;
@@ -121,11 +122,13 @@ fn package_resolved_keeps_repository_names_and_locations() {
         "pkg:swift/github.com/apple/swift-nio@2.86.0"
     );
     assert_eq!(data["Locations"], json!([{"StartLine":4,"EndLine":9}]));
+    let branch = v3.replace("\"version\" : \"2.86.0\"", "\"branch\" : \"main\"");
+    assert_eq!(parse(&branch, 2).unwrap()[0].metadata["Version"], "main");
     let v1 = r#"{"object":{"pins":[{"package":"A","repositoryURL":"https://example.com/a/A/",
         "state":{"branch":null,"revision":"b","version":"1.0"}}]},"version":1}"#;
     assert_eq!(parse(v1, 1).unwrap()[0].metadata["Name"], "example.com/a/A");
     for invalid in [
-        v3.replace("\"version\" : \"2.86.0\"", "\"branch\" : \"main\""),
+        v3.replace("\"version\" : \"2.86.0\"", "\"branch\" : \"a/b\""),
         v3.replace("https://github.com/apple", "git@github.com:apple"),
         v3.replace("example/unversioned", "apple/swift-nio"),
         v3.replace("\"originHash\"", "\"Version\""),

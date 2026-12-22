@@ -12,6 +12,7 @@ pub(crate) use cyclonedx::{Saved, property, same_json_tokens, uuid};
 mod bun;
 mod bundler;
 mod cargo;
+mod cocoapods;
 mod composer;
 mod dart;
 mod license;
@@ -165,6 +166,13 @@ pub(crate) fn flat<'a>(
     ctx: &Context,
     packages: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
 ) -> Option<Vec<Finding>> {
+    take_findings(ctx, &mut matched(ctx, packages)?, "deps", true).ok()
+}
+
+fn matched<'a>(
+    ctx: &Context,
+    packages: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
+) -> Option<Vec<Row>> {
     if !ctx.cli.cached_databases() || crate::upgrade::advisories::custom_settings() {
         return None;
     }
@@ -172,7 +180,7 @@ pub(crate) fn flat<'a>(
     let deadline =
         std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
     native::detect(ctx, &mut rows, deadline)?;
-    take_findings(ctx, &mut rows, "deps", true).ok()
+    Some(rows)
 }
 
 /// Paths that cannot change dependency, license, lifecycle or remediation results. Unknown names can.
@@ -566,6 +574,16 @@ fn alias_advisories(
     renamed: &[(usize, String, String)],
 ) -> Result<Vec<Vulnerability>> {
     let components: BTreeSet<_> = renamed.iter().map(|(_, n, v)| (n, v)).collect();
+    let flat = components
+        .iter()
+        .map(|(n, v)| ("npm", n.as_str(), v.as_str()));
+    if let Some(rows) = matched(ctx, flat) {
+        return Ok(rows
+            .into_iter()
+            .flat_map(|r| r.vulnerabilities.unwrap_or_default())
+            .collect());
+    }
+    ctx.cli.fallback("recheck", "supplemental");
     let components: Vec<_> = components
         .into_iter()
         .map(|(name, version)| {

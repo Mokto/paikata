@@ -48,8 +48,21 @@ fn jsonc(text: &str) -> Option<String> {
 
 pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
     let text = jsonc(text)?;
+    native::distinct(&text)?;
     let Object(lock) = serde_json::from_str(&text).ok()?;
-    if lock.len() != 3 || lock.get("lockfileVersion")?.get() != "1" {
+    if lock.get("lockfileVersion")?.get() != "1"
+        || lock.iter().any(|(key, value)| match *key {
+            "lockfileVersion" | "workspaces" | "packages" => false,
+            "configVersion" => !matches!(value.get(), "0" | "1"),
+            // Trivy ignores these; OSV-Scanner always reads a Bun lock itself.
+            "overrides"
+            | "trustedDependencies"
+            | "patchedDependencies"
+            | "catalog"
+            | "catalogs" => false,
+            _ => true,
+        })
+    {
         return None;
     }
     let Object(workspaces) = serde_json::from_str(lock.get("workspaces")?.get()).ok()?;
@@ -111,7 +124,11 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         let mut deps = BTreeMap::new();
         for (field, value) in info {
             match field {
-                "os" | "cpu" if value.get().starts_with('"') => {}
+                "os" | "cpu" | "bin" if value.get().starts_with('"') => {}
+                "bundled" if matches!(value.get(), "true" | "false") => {}
+                "optionalPeers" => {
+                    serde_json::from_str::<Vec<String>>(value.get()).ok()?;
+                }
                 "dependencies" => deps = strings(value)?,
                 "optionalDependencies" | "peerDependencies" | "bin" => {
                     strings(value)?;

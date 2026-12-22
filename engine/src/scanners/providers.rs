@@ -21,6 +21,7 @@ pub(crate) fn dependency_manifests(
     let mut dirs = vec![(root.to_owned(), false)];
     let mut files = Vec::new();
     let mut installed = false;
+    let mut licensed = false;
     let mut share_osv = true;
     let mut remaining = 100_000usize;
     while let Some((dir, in_install)) = dirs.pop() {
@@ -52,24 +53,43 @@ pub(crate) fn dependency_manifests(
                 if rel.components().count() > 64 {
                     return Err("limit");
                 }
-                if matches!(name, "site-packages" | "dist-packages")
-                    || matches!(name, "proc" | "sys" | "dev") && rel == Path::new(name)
-                {
+                if matches!(name, "site-packages" | "dist-packages") {
                     return Err("installed");
+                }
+                // Trivy skips these at the root; OSV-Scanner doesn't.
+                if matches!(name, "proc" | "sys" | "dev") && rel == Path::new(name) {
+                    share_osv = false;
+                    continue;
                 }
                 let inside = in_install || matches!(name, "node_modules" | "vendor");
                 installed |= inside;
                 dirs.push((path, inside));
                 continue;
             }
+            // Neither reference tool follows a link or reads a special file.
             if !kind.is_file() {
-                return Err("link");
+                continue;
             }
-            if in_install
-                && !matches!(name, ".keep" | ".gitkeep" | "README")
-                && !name.ends_with(".js")
-            {
-                return Err("installed");
+            if in_install {
+                // Trivy ignores these there, or reads them only for their licences.
+                if matches!(
+                    name,
+                    "package.json"
+                        | "package-lock.json"
+                        | "pnpm-lock.yaml"
+                        | "yarn.lock"
+                        | "bun.lock"
+                        | "composer.json"
+                        | "composer.lock"
+                ) {
+                    return Err("installed");
+                }
+                let lower = name.to_ascii_lowercase();
+                licensed |= [
+                    "licens", "licenc", "unlicens", "unlicenc", "copying", "readme", "notice",
+                ]
+                .iter()
+                .any(|prefix| lower.starts_with(prefix));
             }
             if matches!(
                 name,
@@ -93,6 +113,7 @@ pub(crate) fn dependency_manifests(
                     | "Cargo.lock"
                     | "Package.resolved"
                     | "mix.lock"
+                    | "Podfile.lock"
                     | "go.mod"
                     | "go.sum"
                     | "package-lock.json"
@@ -116,7 +137,7 @@ pub(crate) fn dependency_manifests(
     files.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
     let yarn = files.iter().any(|file| file.ends_with("yarn.lock"));
     // Go can classify a vendored README as a licence; Yarn also inspects installed licence files.
-    if installed && (yarn || files.iter().any(|file| file.ends_with("go.mod"))) {
+    if licensed && (yarn || files.iter().any(|file| file.ends_with("go.mod"))) {
         return Err("installed");
     }
     share_osv &= !installed;
@@ -142,15 +163,8 @@ pub(crate) fn dependency_manifests(
             _ => true,
         };
         if !paired {
-            // The Yarn reader rejects workspace declarations, including globs outside the lock directory.
-            if (yarn
-                && file.ends_with("package.json")
-                && files.iter().any(|lock| {
-                    lock.ends_with("yarn.lock")
-                        && lock.parent().is_some_and(|dir| file.starts_with(dir))
-                }))
-                || read_by_reference(file.to_str().ok_or("unreadable")?)
-            {
+            // Trivy reads other `package.json` files only for Yarn workspaces, which the reader rejects.
+            if read_by_reference(file.to_str().ok_or("unreadable")?) {
                 return Err("unpaired_manifest");
             }
             share_osv = false;
@@ -194,7 +208,6 @@ fn read_by_reference(rel: &str) -> bool {
                 | "Project.toml"
                 | "Pipfile.lock"
                 | "pdm.lock"
-                | "Podfile.lock"
                 | "environment.yml"
                 | "environment.yaml"
                 | "build.sbt.lock"
@@ -207,9 +220,6 @@ fn read_by_reference(rel: &str) -> bool {
             "gradle.lockfile",
             ".deps.json",
             "packages.props",
-            ".csproj",
-            ".vbproj",
-            ".fsproj",
             ".pom",
             ".egg",
             ".rpm",
@@ -238,6 +248,9 @@ fn read_by_osv(name: &str) -> bool {
             | "osv-scanner-custom.json"
             | "verification-metadata.xml"
     ) || (lower.ends_with(".txt") && lower.contains("requirements"))
+        || [".csproj", ".vbproj", ".fsproj"]
+            .iter()
+            .any(|s| lower.ends_with(s))
 }
 
 /// An external scanner whose policies providers take over.

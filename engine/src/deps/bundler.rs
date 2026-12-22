@@ -6,7 +6,6 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     let mut shared = true;
     let mut section = "";
     let mut specs = false;
-    let mut first = true;
     let mut entries = Vec::new();
     let mut direct = BTreeSet::new();
     let mut edges = 50_000usize;
@@ -24,17 +23,31 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         let indent = line.len() - body.len();
         match (section, indent) {
             (_, 0) => {
-                match body {
-                    "GEM" if first => first = false,
-                    "DEPENDENCIES" if !declared => declared = true,
-                    "PLATFORMS" | "CHECKSUMS" | "RUBY VERSION" | "BUNDLED WITH" => (),
+                section = match body {
+                    "GEM" => {
+                        shared &= entries.is_empty();
+                        "GEM"
+                    }
+                    // Trivy reads a gem from Git or a folder like any other.
+                    "GIT" | "PATH" => {
+                        shared = false;
+                        "GEM"
+                    }
+                    "DEPENDENCIES" if !declared => {
+                        declared = true;
+                        body
+                    }
+                    "PLATFORMS" | "CHECKSUMS" | "RUBY VERSION" | "BUNDLED WITH" => body,
                     _ => return None,
-                }
-                section = body;
+                };
+                specs = false;
             }
-            ("GEM", 2) if !specs && body == "remote: https://rubygems.org/" => (),
-            ("GEM", 2) if !specs && body == "remote: http://rubygems.org/" => shared = false,
             ("GEM", 2) if !specs && body == "specs:" => specs = true,
+            ("GEM", 2) if !specs => match body.split_once(": ")? {
+                ("remote", url) => shared &= url == "https://rubygems.org/",
+                ("revision" | "ref" | "branch" | "tag" | "glob" | "submodules", _) => {}
+                _ => return None,
+            },
             ("GEM", 4) if specs => {
                 let (name, raw) = body.strip_suffix(')')?.split_once(" (")?;
                 let version = raw.split_once('-').map_or(raw, |(v, _)| v);
@@ -48,25 +61,35 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
                 entries.last_mut()?.3.push(body.split_whitespace().next()?);
             }
             ("DEPENDENCIES", 2) => {
+                // Bundler marks a gem with its own source as `name!`, which Trivy doesn't recognize
+                // as a direct dependency.
                 let name = body.split_whitespace().next()?;
-                if direct.len() == limit || !native::plain(name) || !direct.insert(name) {
+                if direct.len() == limit
+                    || !native::plain(name.strip_suffix('!').unwrap_or(name))
+                    || !direct.insert(name)
+                {
                     return None;
                 }
             }
-            ("BUNDLED WITH", 3) => bundled_with = semver::Version::parse(body).is_ok(),
-            ("PLATFORMS" | "CHECKSUMS", 2) | ("RUBY VERSION", 3) => (),
+            ("BUNDLED WITH", 2 | 3) => bundled_with = semver::Version::parse(body).is_ok(),
+            ("PLATFORMS" | "CHECKSUMS", 2) | ("RUBY VERSION", 2 | 3) => (),
             _ => return None,
         }
     }
-    let mut locked = BTreeMap::new();
+    let mut locked = BTreeMap::<_, (_, _, Vec<_>)>::new();
+    let mut edges = BTreeMap::new();
     for (name, version, line, mut children) in entries {
         // Trivy preserves repeated dependency constraints as repeated CycloneDX edges.
         children.sort_unstable();
-        // Trivy retains the last platform's line; OSV reads every platform.
-        if let Some((old, _, deps)) = locked.insert(name, (version, line, children))
-            && (old != version || deps != locked[name].2)
-        {
-            return None;
+        // Of a gem's platforms, Trivy keeps the last version and line, and the last edges any
+        // copy of that version lists. OSV reads every platform.
+        if children.is_empty() {
+            children = edges.get(&(name, version)).cloned().unwrap_or_default();
+        } else {
+            edges.insert((name, version), children.clone());
+        }
+        if let Some((old, _, deps)) = locked.insert(name, (version, line, children)) {
+            shared &= old == version && deps == locked[name].2;
         }
     }
     if !declared || locked.is_empty() {
@@ -92,7 +115,12 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
                 shared &= bundled_with;
                 continue;
             }
-            graph[i].insert(*indices.get(child)?);
+            // Trivy leaves out a dependency the lock doesn't resolve.
+            let Some(&index) = indices.get(child) else {
+                shared = false;
+                continue;
+            };
+            graph[i].insert(index);
             deps.push(format!("{child}@{}", locked[child].0));
         }
         let (mut pkg, stable) = native::gem(name, version, Some(relation), deps)?;
@@ -136,14 +164,31 @@ fn platform_variants_must_agree_on_versions_and_edges() {
         assert!(!shared);
         assert_eq!(rows.len(), 2);
     }
+    // The last platform's version wins, and a copy without edges keeps the earlier one's.
+    let (rows, shared) = parse(&lock.replace("2.0.5-java", "2.0.6-java"), 3).unwrap();
+    assert!(!shared);
+    assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.6"]));
+    let copies = lock.replace("rack (2.0.5)", "app (1.0-java)\n    rack (2.0.5)");
+    let (rows, _) = parse(&copies, 4).unwrap();
+    assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.5"]));
+    let (rows, _) = parse(&lock.replace("rack (~>", "missing (~>"), 3).unwrap();
+    assert!(!rows[0].metadata.contains_key("DependsOn"));
+    let git = lock
+        .replace("  app\n", "  app!\n\nBUNDLED WITH\n  4.0.12\n")
+        .replace("GEM", "PATH\n  remote: .\n  specs:\n    own (0.1)\n\nGEM");
+    let (rows, shared) = parse(&git, 4).unwrap();
+    assert!(!shared);
+    // Trivy doesn't recognize `app!` as a direct dependency.
+    assert!(
+        rows.iter()
+            .all(|p| p.relationship.as_deref() == Some("indirect"))
+    );
+    assert_eq!(rows.len(), 3);
     for bad in [
-        lock.replace("2.0.5-java", "2.0.6-java"),
-        lock.replace("-java)", "-java)\n      app"),
-        lock.replace("rack (~>", "missing (~>"),
-        lock.replace("GEM", "GIT"),
-        lock.replace("GEM", "PATH"),
-        lock.replace("  specs:", "  revision: 0123\n  specs:"),
+        lock.replace("GEM", "PLUGIN SOURCE"),
+        lock.replace("  specs:", "  unknown: 0123\n  specs:"),
+        lock.replace("DEPENDENCIES", "DEPENDENCIES\n  app\n\nDEPENDENCIES"),
     ] {
-        assert!(parse(&bad, 3).is_none());
+        assert!(parse(&bad, 4).is_none());
     }
 }

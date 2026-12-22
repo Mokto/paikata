@@ -1,9 +1,5 @@
 use super::{Package, Row, Source, license, native, take_findings};
-use crate::{
-    Context, Finding,
-    scanners::osv,
-    upgrade::{self, advisories},
-};
+use crate::{Context, Finding, scanners::osv, upgrade::advisories};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -41,7 +37,7 @@ fn nameless(pkg: &Package) -> bool {
 fn library(kind: &str, pkg: &Package, purl: &str, id: &str) -> Option<Value> {
     let data = &pkg.metadata;
     let name = data.get("Name")?.as_str()?;
-    let lower = (kind == "npm").then(|| name.to_ascii_lowercase());
+    let lower = matches!(kind, "npm" | "yarn" | "pnpm").then(|| name.to_ascii_lowercase());
     let name = lower.as_deref().unwrap_or(name);
     let mut c = json!({"type":"library", "bom-ref":id, "purl":purl, "name":name});
     let split = match kind {
@@ -92,6 +88,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         }
         ("composer", None) => name.into(),
         ("swift", None) if name.contains('/') && name.split('/').all(native::plain) => name.into(),
+        ("cocoapods", None) if super::cocoapods::valid_name(name) => name.into(),
         ("gradle" | "pom", Some(group))
             if native::plain(group.as_str()?) && native::plain(name) =>
         {
@@ -121,7 +118,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
     let mut pkg = match kind {
         "poetry" | "uv" => super::python::package(&name, version, relation, vec![])?,
         "bundler" => native::gem(&name, version, None, vec![])?.0,
-        _ => native::package(upgrade::ecosystem(kind)?, &name, version, relation, vec![])?,
+        _ => native::package(native::ecosystem(kind)?, &name, version, relation, vec![])?,
     };
     if kind == "nuget" && target.ends_with("packages.config") {
         pkg.id = None;
@@ -239,6 +236,7 @@ fn manifest_kind(target: &str) -> Option<&'static str> {
         "uv.lock" => "uv",
         "Package.resolved" => "swift",
         "mix.lock" => "hex",
+        "Podfile.lock" => "cocoapods",
         _ => return None,
     })
 }
@@ -635,7 +633,7 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
     ) {
         return None;
     }
-    let eco = upgrade::ecosystem(kind)?;
+    let eco = native::ecosystem(kind)?;
     match kind {
         "gomod" if native::module_name(name) && !data.contains_key("Licenses") => match relation? {
             "root" if version.is_empty() && id == name => {}
@@ -651,7 +649,7 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
             } else {
                 id
             };
-            let lower = (kind == "npm").then(|| name.to_ascii_lowercase());
+            let lower = matches!(kind, "npm" | "yarn" | "pnpm").then(|| name.to_ascii_lowercase());
             if !super::node::valid_name(lower.as_deref().unwrap_or(name))
                 || (matches!(kind, "npm" | "pnpm")
                     && matches!(relation, Some("root" | "workspace")))
@@ -694,6 +692,8 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
             if name.contains('/')
                 && name.split('/').all(native::plain)
                 && id.rsplit_once('@')? == (name, version) => {}
+        "cocoapods"
+            if super::cocoapods::valid_name(name) && id.rsplit_once('@')? == (name, version) => {}
         _ => return None,
     }
     (url == native::package_url(eco, name, version)).then_some(url)
@@ -860,17 +860,10 @@ impl Source {
                 .any(|p| p.relationship.as_deref() == Some("root"));
             let mut top = Vec::new();
             for (pkg, id) in packages.iter().zip(refs) {
-                let direct = pkg.relationship.as_deref() == Some("direct");
-                let attached = if direct && !self.native {
+                let attached = if pkg.relationship.as_deref() == Some("direct") {
                     !has_root
                 } else {
-                    (direct
-                        && matches!(
-                            kind,
-                            "npm" | "pnpm" | "bun" | "poetry" | "composer" | "nuget" | "bundler"
-                        ))
-                        || (direct && kind == "cargo" && !has_root)
-                        || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
+                    !pkg.id.as_deref().is_some_and(|k| children.contains(k))
                 };
                 if attached {
                     top.push(id.clone());
@@ -1272,20 +1265,21 @@ fn saved_gem_prereleases_preserve_identity_without_becoming_stable_releases() {
         });
         read_library(&c, "bundler", "Gemfile.lock")
     };
-    for version in ["2.0.0.alpha", "5.2.0.beta2", "3.2.9.rc2"] {
+    for version in [
+        "2.0.0.alpha",
+        "5.2.0.beta2",
+        "3.2.9.rc2",
+        "5.2.beta2",
+        "5.2.0.dev",
+    ] {
         let pkg = read(version).unwrap();
         assert_eq!(pkg.metadata["Version"], version);
         assert_eq!(pkg.id.unwrap(), format!("demo@{version}"));
         let checked = native::package("gem", "demo", version, None, vec![]).unwrap();
         assert_eq!(checked.metadata["Version"], version);
     }
-    for version in [
-        "5.2.beta2",
-        "5.2.0.beta2.1",
-        "5.2.0.rcx",
-        "5.2.0.dev",
-        "5.2.0-rc2",
-    ] {
+    // `.sp1` can be a Seal Security build.
+    for version in ["5.2.0-rc2", "5.2.0.sp1"] {
         assert!(read(version).is_none(), "{version}");
     }
 }
@@ -1294,7 +1288,7 @@ fn saved_gem_prereleases_preserve_identity_without_becoming_stable_releases() {
 fn saved_packages_keep_forms_trivy_writes() {
     let read = |kind: &str, name: &str, version: Option<&str>, id: &str, licence: Option<&str>| {
         let purl = version.map_or(String::new(), |v| format!("@{}", v.replace('+', "%2B")));
-        let ecosystem = upgrade::ecosystem(kind).unwrap();
+        let ecosystem = native::ecosystem(kind).unwrap();
         let mut c = json!({
             "type":"library", "bom-ref":"a", "name":name,
             "purl":format!("pkg:{ecosystem}/{name}{purl}"),
