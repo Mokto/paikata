@@ -201,7 +201,6 @@ fn locked_edges_use_installed_versions_and_manifest_directness() {
     assert!(parse(lock, None, 2).is_none());
     for input in [
         lock.replace("demo/test", "demo/app"),
-        lock.replace("v2.1.0", "dev-main"),
         lock.replace("\"name\":", "\"Name\":\"x/y\",\"name\":"),
         lock.replace("\"^2\"", "false"),
         lock.replace("\"^2\"", "\"^2\",\"missing/dep\":\"*\""),

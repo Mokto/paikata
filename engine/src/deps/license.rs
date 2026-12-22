@@ -231,7 +231,8 @@ pub(super) fn choices(names: &Value) -> Option<Vec<License<'_>>> {
     for name in names {
         let name = name.as_str()?;
         let label = match name {
-            "UNLICENSED" | "Unlicensed" | "NOASSERTION" | "NONE" | "Proprietary" => Some(name),
+            "UNLICENSED" | "Unlicensed" | "NOASSERTION" | "NONE" | "Proprietary"
+            | "proprietary" => Some(name),
             "Business Source License 1.0" | "Business-Source-License-1.0" if names.len() == 1 => {
                 Some("Business-Source-License-1.0")
             }
@@ -240,6 +241,12 @@ pub(super) fn choices(names: &Value) -> Option<Vec<License<'_>>> {
             }
             _ => None,
         };
+        // npm's pointer to a licence file. Trivy writes its spaces as hyphens.
+        let pointer = name.replace(' ', "-");
+        let label = label.or_else(|| {
+            let file = pointer.strip_prefix("SEE-LICENSE-IN-")?;
+            super::native::plain(file).then_some(&*pointer)
+        });
         if let Some(label) = label {
             choices.push(License {
                 name,

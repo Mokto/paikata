@@ -2073,9 +2073,67 @@ paths for this tree. An earlier run against `3e59d74` matched all 210. `library`
 SARIF and normalized graphs in both source modes.
 
 Trivy remains the fallback. A saved inventory with a prerelease gem and
-licence evidence still runs `trivy sbom`. So do Seal Security builds,
-constraints outside the grammar and supplemental packages from ecosystems
-other than npm. See the [timings](small-jobs.md#installed-prerelease-timings).
+licence evidence still runs `trivy sbom`. So do Seal Security builds and
+constraints outside the grammar. Other ecosystems followed in
+[exact version matching](#exact-version-matching). See the
+[timings](small-jobs.md#installed-prerelease-timings).
+
+## Exact version matching
+
+On `70451c5`, a version the matcher declined, such as `1.0.0-beta01`, sent 11 of the 84
+scans on the two guiding panels and 31 of their saved rechecks to `trivy sbom`,
+counting packages only OSV-Scanner found. Every ecosystem now uses a
+[port](../engine/src/upgrade/advisories/exact.rs) of the comparer Trivy 0.77.0
+uses, and the earlier approximate matcher is gone.
+
+A Go program called Trivy's own comparers on all 33,189 distinct advisory
+entries in the offline database, with versions derived from each entry's
+bounds. Of 2,639,742 cases:
+
+| Ecosystem | Agreed | Declined | Version not read | Differed |
+| --- | ---: | ---: | ---: | ---: |
+| Maven | 915,637 | 0 | 0 | 0 |
+| Composer | 568,819 | 325 | 0 | 0 |
+| Go | 367,966 | 1 | 31,229 | 0 |
+| PyPI | 276,048 | 0 | 20,754 | 0 |
+| npm | 122,757 | 0 | 98,508 | 0 |
+| Cargo | 63,938 | 0 | 5,702 | 0 |
+| NuGet | 63,869 | 0 | 5,472 | 0 |
+| RubyGems | 62,934 | 2 | 23,846 | 0 |
+| Hex | 7,547 | 0 | 678 | 0 |
+| Swift | 3,253 | 0 | 0 | 0 |
+| Pub | 414 | 0 | 43 | 0 |
+
+Packages in the declined and unread columns stay on Trivy. The derived versions
+include malformed ones, so these shares don't describe real packages. Every case the
+earlier matcher answered is still answered. The database doesn't use Python
+wildcards, `~=` or `===`, or Maven bracket ranges, so the ports decline them.
+
+Jobs without a Trivy command, on the guiding panels and on a new
+[panel of 42](#fallbacks-on-unseen-repositories) that was first run on the
+finished code and guided none of it:
+
+| Mode | Two guiding panels (84) | Unseen panel (42) |
+| --- | ---: | ---: |
+| `sbom` | 40 → 42 | 18 → 19 |
+| `scan` | 30 → 39 | 18 → 19 |
+| Saved recheck | 49 → 78 | 24 → 35 |
+
+The gain on unseen repositories is in saved rechecks. Only one more scan is
+free of Trivy. On three others the second Trivy command is gone, but `trivy fs` still
+reads their packages. All 756 jobs matched `70451c5`, and forced Trivy, on JSON and SARIF.
+Complete scans stayed at 38 of 84 and 11 of 42.
+
+[check_recheck_gaps](ecosystems.py) found an error the panels missed: with
+packages from several ecosystems, native findings were grouped by ecosystem
+while Trivy sorts its results by target. The matcher now sorts them the same
+way. A saved inventory stays on Trivy when it has more than 12 results and
+several without a target, because Go's sort doesn't keep the order of equal
+targets there.
+
+The remaining rechecks on Trivy have a lock type the reader doesn't support, a
+missing or shared reference, or a package form it doesn't cover. See the
+[timings](small-jobs.md#exact-version-timings).
 
 ## Fallbacks on unseen repositories
 

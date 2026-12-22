@@ -128,20 +128,27 @@ fn flat_rows<'a>(packages: impl Iterator<Item = (&'a str, &'a str, &'a str)>) ->
             "npm" if node::valid_name(name) => ("npm", "Node.js", "node-pkg"),
             "maven" => ("maven", "Java", "jar"),
             "pypi" => ("pypi", "Python", "python-pkg"),
+            "gem" => ("gem", "Ruby", "gemspec"),
+            "cargo" => ("cargo", "", "cargo"),
             "composer" => ("composer", "", "composer"),
+            "hex" => ("hex", "", "hex"),
+            "nuget" => ("nuget", "", "nuget"),
+            "pub" => ("pub", "", "pub"),
+            // Trivy skips packages of a type it doesn't know.
+            "cran" | "hackage" | "opam" => continue,
             _ => return None,
         };
         if version.len() > 64 {
             return None;
         }
-        rows.entry(target)
-            .or_insert_with(|| (kind, Vec::new()))
-            .1
+        // Trivy sorts its results by target.
+        rows.entry((target, kind))
+            .or_insert_with(Vec::new)
             .push(native::package(eco, name, version, None, vec![])?);
     }
     Some(
         rows.into_iter()
-            .map(|(target, (kind, packages))| Row {
+            .map(|((target, kind), packages)| Row {
                 target: target.into(),
                 package_type: Some(kind.into()),
                 class: Some("lang-pkgs".into()),

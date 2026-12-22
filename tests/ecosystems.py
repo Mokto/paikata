@@ -473,9 +473,7 @@ snapshots:
                 env["TRIVY_BIN"] = "/usr/local/bin/trivy"
             subprocess.run(["paikata", "sbom", saved, "--offline", "--target", name, "--metrics", "--out", out],
                            env=env, timeout=120)
-            if not forced and name == "unpaired":
-                assert calls.read_text().splitlines() == ["sbom"]
-            elif not forced:
+            if not forced:
                 assert not calls.exists(), calls.read_text()
                 assert "reference_fallbacks{" not in (out / "metrics.prom").read_text()
             reports.append([(out / f).read_bytes() for f in ("findings.json", "findings.sarif")])
@@ -1211,11 +1209,17 @@ def check_native_cargo(root):
         "Cargo.lock", "other/Cargo.lock")
     path = root / "changed.cdx.json"
     path.write_text(json.dumps(bom, indent=2, sort_keys=True))
-    out = root / "changed"
-    subprocess.run(["paikata", "sbom", path, "--target", "workspace", "--offline", "--out", out],
-                   env={**os.environ, "MARKER": str(marker), "PATH": f"{guards}:{os.environ['PATH']}"},
-                   check=True, timeout=90)
-    assert marker.exists() and "deps:workspace" in json.loads((out / "findings.json").read_bytes())["failed_scopes"]
+    # Trivy ignores OSV's properties, so naming another lock changes only where OSV reports a crate.
+    outputs = []
+    for forced in (False, True):
+        out = root / f"changed-{forced}"
+        env = {**os.environ, "MARKER": str(marker), "PATH": f"{guards}:{os.environ['PATH']}"}
+        if forced:
+            env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN="/usr/local/bin/osv-scanner")
+        subprocess.run(["paikata", "sbom", path, "--target", "workspace", "--offline", "--out", out],
+                       env=env, check=True, timeout=90)
+        outputs.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
+    assert outputs[0] == outputs[1] and not marker.exists()
 
 
 def check_native_locks(root):
@@ -1247,10 +1251,17 @@ def check_native_locks(root):
                              '      ref: main\n      resolved-ref: "' + "1" * 40 + '"\n'
                              '      url: "https://github.com/example/fork.git"\n    source: git\n'
                              '    version: "1.0.0-beta.3"\n',
-        "android/gradle/libs.versions.toml": '[versions]\nlog4j = "2.14.1"\n[libraries]\n'
+        "android/gradle/libs.versions.toml": '[versions]\nlog4j = "2.14.1"\nguava = "29.0-jre"\n[libraries]\n'
                                              'log4j = { module = "org.apache.logging.log4j:log4j-core", '
-                                             'version.ref = "log4j" }\n',
+                                             'version.ref = "log4j" }\n'
+                                             'guava = { module = "com.google.guava:guava", version.ref = "guava" }\n',
+        "dotnet/App.csproj": '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                             '<PackageReference Include="SixLabors.ImageSharp" Version="3.1.3-beta1" />'
+                             '</ItemGroup></Project>\n',
+        "dotnet/packages.config": '<packages><package id="Serilog" version="2.12.0" /></packages>\n',
+        "go/go.mod": "module example.org/app\n\ngo 1.22\n\nrequire github.com/docker/docker v20.10.0+incompatible\n",
         "python/requirements-dev.txt": "jinja2==2.4.1\n",
+        "python/requirements.txt": "urllib3==1.26.0.post1\n",
     }
     for name, body in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1279,9 +1290,10 @@ def check_native_locks(root):
                 matched = {f["package"] for f in report["findings"]
                            for source in f.get("sources") or [f] if source["tool"] == "trivy"}
                 assert {"crossbeam-channel", "github.com/sparkle-project/Sparkle", "phoenix", "jinja2",
-                        "org.apache.logging.log4j:log4j-core"} <= matched, matched
+                        "org.apache.logging.log4j:log4j-core", "com.google.guava:guava", "sixlabors.imagesharp",
+                        "github.com/docker/docker", "urllib3"} <= matched, matched
             bom = None if mode == "recheck" else normalized_inventory(
-                out, forced, ("pkg:cargo/", "pkg:pypi/", "pkg:maven/"))
+                out, forced, ("pkg:cargo/", "pkg:pypi/", "pkg:maven/", "pkg:nuget/"))
             outputs.append((bom, report))
         assert outputs[0] == outputs[1], mode
 

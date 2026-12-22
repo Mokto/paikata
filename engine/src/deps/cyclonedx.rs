@@ -84,7 +84,10 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         return None;
     }
     let name = match (kind, c.get("group")) {
-        ("gomod", None) if name.contains(['/', '.']) && name.split('/').all(native::plain) => {
+        ("gomod", None)
+            if (name.contains(['/', '.']) || c.get("version").is_none())
+                && name.split('/').all(native::plain) =>
+        {
             name.into()
         }
         ("composer", None) => name.into(),
@@ -110,7 +113,8 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         return None;
     }
     let (version, relation) = match c.get("version") {
-        None if kind == "gomod" => ("", Some("root")),
+        // Trivy skips the advisory check of a package without a version, such as a workspace member.
+        None if matches!(kind, "gomod" | "npm" | "yarn") => ("", Some("root")),
         Some(v) if v.as_str()?.len() <= 64 => (v.as_str()?, None),
         _ => return None,
     };
@@ -123,10 +127,10 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         pkg.id = None;
     }
     // Trivy writes an uppercase npm name lowercased, keeps its case in the ID and matches the
-    // lowercase name on recheck.
-    if kind == "npm" {
+    // lowercase name on recheck. A Yarn ID can also hold an alias or, for the project, its file.
+    if matches!(kind, "npm" | "yarn" | "pnpm") {
         let id = c["properties"][0]["value"].as_str()?;
-        if id != pkg.id.as_deref()? && id.eq_ignore_ascii_case(pkg.id.as_deref()?) {
+        if id.eq_ignore_ascii_case(pkg.id.as_deref()?) || kind == "yarn" && id.len() <= 512 {
             pkg.id = Some(id.into());
         }
     }
@@ -461,8 +465,8 @@ impl Saved {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned(),
-                    // Trivy checks each pnpm peer set of a package as its own package.
-                    if kind == "pnpm" { pkg.id.clone() } else { None },
+                    // Trivy checks each pnpm peer set or Yarn alias of a package as its own package.
+                    pkg.id.clone().filter(|_| matches!(kind, "pnpm" | "yarn")),
                 );
                 if packages.insert(coordinate, pkg).is_some() {
                     return None;
@@ -484,110 +488,40 @@ impl Saved {
             rows.insert(target, row(target, kind, packages.into_values().collect()));
         }
         *part = "supplemental";
-        let mut flat_results = Vec::new();
-        let (crates, flat): (Vec<&Value>, Vec<&Value>) = flat.into_iter().partition(|c| {
-            c["purl"]
-                .as_str()
-                .is_some_and(|url| url.starts_with("pkg:cargo/"))
-        });
-        {
-            let mut unlisted = BTreeSet::new();
-            let mut extra = BTreeSet::new();
-            for prop in properties {
-                libraries = libraries.checked_sub(1)?;
-                let (pkg, target) = osv::source_property(prop)?;
-                let owner = match pkg.ecosystem.as_str() {
-                    // A crate the lock lists but Trivy leaves out, such as a dev dependency.
-                    "crates.io" => {
-                        unlisted.insert(pkg);
-                        rows.get(target.as_str())?.package_type.as_deref()? == "cargo"
-                    }
-                    // Trivy groups these by language. OSV's lookup restores the file.
-                    "npm" | "Maven" | "PyPI" | "Packagist"
-                        if osv::unlisted(&target) && !rows.contains_key(target.as_str()) =>
-                    {
-                        extra.insert(pkg);
-                        true
-                    }
-                    "Maven" => rows.get(target.as_str())?.package_type.as_deref()? == "pom",
-                    // OSV's spelling of a name Trivy lowercases, or a platform package the lock
-                    // lists but Trivy leaves out.
-                    "npm" => matches!(
-                        rows.get(target.as_str())?.package_type.as_deref()?,
-                        "npm" | "yarn" | "pnpm"
-                    ),
-                    "NuGet" if osv::project(&target) => {
-                        let path = std::path::Path::new(&target);
-                        ["packages.lock.json", "packages.config"]
-                            .iter()
-                            .any(|name| {
-                                path.with_file_name(name)
-                                    .to_str()
-                                    .is_some_and(|p| rows.contains_key(p))
-                            })
-                    }
-                    "NuGet" => {
-                        target.ends_with("packages.config") && rows.contains_key(target.as_str())
-                    }
-                    _ => false,
-                };
-                if !owner {
-                    return None;
-                }
+        libraries.checked_sub(flat.len().max(properties.len()))?;
+        for prop in properties {
+            osv::source_property(prop)?;
+        }
+        let mut keys = BTreeSet::new();
+        let mut urls = BTreeSet::new();
+        for c in flat {
+            let key = osv::flat_package(c)?;
+            let mut expected = osv::component(&key).ok()?;
+            if c.get("properties").is_some() {
+                expected["properties"] = json!([osv::declared()]);
             }
-            if extra.len() != flat.len() || unlisted.len() != crates.len() {
+            if expected != *c || !keys.insert(key) {
                 return None;
             }
-            let shipped = |urls: &BTreeSet<&str>| {
-                components
-                    .iter()
-                    .any(|c| c["purl"].as_str().is_some_and(|url| urls.contains(url)))
-            };
-            if !crates.is_empty() {
-                let mut packages = Vec::with_capacity(crates.len());
-                let mut urls = BTreeSet::new();
-                for (key, c) in unlisted.into_iter().zip(crates) {
-                    let pkg = native::package("cargo", &key.name, &key.version, None, vec![])?;
-                    if *c
-                        != json!({"type":"library","name":key.name,"version":key.version,"purl":pkg.metadata["Identifier"]["PURL"]})
-                    {
-                        return None;
-                    }
-                    urls.insert(c["purl"].as_str()?);
-                    packages.push(pkg);
-                }
-                if shipped(&urls) {
-                    return None;
-                }
-                // Trivy checks unreferenced crates as a separate flat result, without a manifest target.
-                rows.insert("", row("", "cargo", packages));
-            }
-            if !flat.is_empty() {
-                let mut urls = BTreeSet::new();
-                for (key, c) in extra.iter().zip(&flat) {
-                    let mut expected = osv::component(key).ok()?;
-                    if c.get("properties").is_some() {
-                        expected["properties"] = json!([osv::declared()]);
-                    }
-                    if expected != **c {
-                        return None;
-                    }
-                    urls.insert(c["purl"].as_str()?);
-                }
-                if shipped(&urls) {
-                    return None;
-                }
-                let packages = extra
-                    .iter()
-                    .map(|key| (key.kind().unwrap_or_default(), &*key.name, &*key.version));
-                for row in super::flat_rows(packages)? {
-                    for pkg in row.packages.iter().flatten() {
-                        if !urls.contains(pkg.metadata["Identifier"]["PURL"].as_str()?) {
-                            return None;
-                        }
-                    }
-                    flat_results.push(row);
-                }
+            urls.insert(c["purl"].as_str()?);
+        }
+        if components
+            .iter()
+            .any(|c| c["purl"].as_str().is_some_and(|url| urls.contains(url)))
+        {
+            return None;
+        }
+        let keys = keys
+            .iter()
+            .map(|key| (key.kind().unwrap_or_default(), &*key.name, &*key.version));
+        let mut flat_results = super::flat_rows(keys)?;
+        for pkg in flat_results
+            .iter()
+            .filter_map(|r| r.packages.as_ref())
+            .flatten()
+        {
+            if !urls.contains(pkg.metadata["Identifier"]["PURL"].as_str()?) {
+                return None;
             }
         }
         *part = "graph";
@@ -598,7 +532,14 @@ impl Saved {
         if !exact_json(bom, bytes) {
             return None;
         }
+        let unnamed = flat_results.iter().filter(|r| r.target.is_empty()).count();
         flat_results.extend(rows.into_values());
+        // Go's sort by target keeps the order of equal targets only up to 12 results.
+        if unnamed > 1 && flat_results.len() > 12 {
+            return None;
+        }
+        flat_results
+            .sort_by(|a, b| (&a.target, &a.package_type).cmp(&(&b.target, &b.package_type)));
         Some(Self(flat_results))
     }
 
@@ -633,7 +574,7 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
         Some(Value::String(v))
             if v.len() <= 64
                 && (native::plain(v)
-                    || matches!(kind, "cargo" | "pub")
+                    || matches!(kind, "cargo" | "pub" | "gomod")
                         && v.split_once('+').is_some_and(|(v, build)| {
                             native::plain(v) && native::plain(build)
                         })) =>
@@ -1350,7 +1291,72 @@ fn saved_gem_prereleases_preserve_identity_without_becoming_stable_releases() {
 }
 
 #[test]
-fn flat_components_require_a_matching_file_trivy_does_not_read() {
+fn saved_packages_keep_forms_trivy_writes() {
+    let read = |kind: &str, name: &str, version: Option<&str>, id: &str, licence: Option<&str>| {
+        let purl = version.map_or(String::new(), |v| format!("@{}", v.replace('+', "%2B")));
+        let ecosystem = upgrade::ecosystem(kind).unwrap();
+        let mut c = json!({
+            "type":"library", "bom-ref":"a", "name":name,
+            "purl":format!("pkg:{ecosystem}/{name}{purl}"),
+            "properties":[property("PkgID", id), property("PkgType", kind)]
+        });
+        if let Some(version) = version {
+            c["version"] = json!(version);
+        }
+        if let Some(name) = licence {
+            c["licenses"] = json!([{"license":{"name":name}}]);
+        }
+        read_library(&c, kind, "x")
+    };
+    // A workspace member without a version, the Yarn project, an alias and a name's original case.
+    assert!(read("npm", "shared", None, "shared", None).is_some());
+    assert!(read("yarn", "chat", None, "package.json", None).is_some());
+    let alias = read(
+        "yarn",
+        "strip-ansi",
+        Some("6.0.1"),
+        "strip-ansi-cjs@6.0.1",
+        None,
+    );
+    assert_eq!(alias.unwrap().id.as_deref(), Some("strip-ansi-cjs@6.0.1"));
+    assert!(
+        read(
+            "pnpm",
+            "jsonstream",
+            Some("1.3.5"),
+            "JSONStream@1.3.5",
+            None
+        )
+        .is_some()
+    );
+    assert!(
+        read(
+            "npm",
+            "strip-ansi",
+            Some("6.0.1"),
+            "strip-ansi-cjs@6.0.1",
+            None
+        )
+        .is_none()
+    );
+    assert!(read("cargo", "shared", None, "shared", None).is_none());
+    assert!(
+        read(
+            "uv",
+            "dateutil",
+            Some("2.9.0.post0"),
+            "dateutil@2.9.0.post0",
+            None
+        )
+        .is_some()
+    );
+    let licence = |name| read("npm", "a", Some("1.0.0"), "a@1.0.0", Some(name)).is_some();
+    assert!(licence("SEE-LICENSE-IN-LICENSE.md") && licence("proprietary"));
+    assert!(!licence("SEE LICENSE IN LICENSE.md") && !licence("SEE-LICENSE-IN-"));
+}
+
+#[test]
+fn flat_components_are_grouped_by_language() {
     let mut bom = Source {
         native: true,
         labels: Default::default(),
@@ -1367,7 +1373,6 @@ fn flat_components_require_a_matching_file_trivy_does_not_read() {
     let key = osv::Package::new("npm", "@demo/flat", "1.2.3").unwrap();
     let prop = |file: &str| json!({"name":osv::EXTRA,"value":json!([key,file]).to_string()});
     bom["components"] = json!([osv::component(&key).unwrap()]);
-    assert!(decode(&bom).is_none());
     bom["metadata"]["properties"] = json!([prop("app/deno.lock")]);
     let saved = decode(&bom).unwrap();
     let row = &saved.0[0];
@@ -1377,12 +1382,7 @@ fn flat_components_require_a_matching_file_trivy_does_not_read() {
         row.packages.as_ref().unwrap()[0].id.as_deref(),
         Some("@demo/flat@1.2.3")
     );
-    for path in [
-        "../deno.lock",
-        "/deno.lock",
-        "bun.lock",
-        "package-lock.json",
-    ] {
+    for path in ["../deno.lock", "/deno.lock"] {
         let mut bad = bom.clone();
         bad["metadata"]["properties"][0] = prop(path);
         assert!(decode(&bad).is_none(), "{path}");
@@ -1401,7 +1401,6 @@ fn flat_components_require_a_matching_file_trivy_does_not_read() {
         .as_array_mut()
         .unwrap()
         .insert(0, osv::component(&java).unwrap());
-    assert!(decode(&bom).is_none());
     bom["metadata"]["properties"].as_array_mut().unwrap().push(
         json!({"name":osv::EXTRA,"value":json!([java,"gradle/libs.versions.toml"]).to_string()}),
     );
@@ -1411,6 +1410,14 @@ fn flat_components_require_a_matching_file_trivy_does_not_read() {
     let saved = decode(&bom).unwrap();
     let targets: Vec<_> = saved.0.iter().map(|row| row.target.as_str()).collect();
     assert_eq!(targets, ["Java", "Node.js"]);
+    let library = osv::Package::new("nuget", "Demo.Lib", "1.2.3.4-beta").unwrap();
+    bom["components"] = json!([osv::component(&library).unwrap()]);
+    let saved = decode(&bom).unwrap();
+    assert_eq!(saved.0[0].target, "");
+    assert_eq!(saved.0[0].package_type.as_deref(), Some("nuget"));
+    let binary = osv::Package::new("golang", "example.org/lib", "1.2.3").unwrap();
+    bom["components"] = json!([osv::component(&binary).unwrap()]);
+    assert!(decode(&bom).is_none());
 }
 
 #[test]

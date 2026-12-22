@@ -1043,7 +1043,7 @@ fn excuses_only_test_data_directories() {
 }
 
 pub(crate) const EXTRA: &str = "paikata:osv:package";
-pub(crate) use manifests::{GAP, component};
+pub(crate) use manifests::{GAP, component, flat_package};
 
 pub(crate) fn source_property(prop: &Value) -> Option<(Package, String)> {
     let raw = prop["value"].as_str()?;
@@ -1570,11 +1570,6 @@ fn mirrored(pkg: &Package, path: &str) -> bool {
 /// Marks a package that only manifests declare, without a lock.
 pub(crate) fn declared() -> Value {
     json!({"name":"paikata:manifest:declared","value":"true"})
-}
-
-/// Whether Trivy doesn't read `path`, so a saved inventory lists its packages without a manifest.
-pub(crate) fn unlisted(path: &str) -> bool {
-    manifests::extra(path)
 }
 
 fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
