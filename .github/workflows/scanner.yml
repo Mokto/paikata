@@ -110,6 +110,6 @@ jobs:
             id=$(docker create --network none "$image")
             trap 'docker rm -v "$id" >/dev/null' EXIT
             echo "### Runtime footprint (linux/$ARCH)" >> "$GITHUB_STEP_SUMMARY"
-            docker export "$id" | python3 tests/runtime-footprint.py >> "$GITHUB_STEP_SUMMARY"
+            docker export "$id" | python3 tests/runtime-footprint.py --require-java-free >> "$GITHUB_STEP_SUMMARY"
           fi
           ./tests/docker-parity.sh "$image" "$SHARD"

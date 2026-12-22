@@ -125,11 +125,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-yaml op
     cp /usr/bin/git /test-python/lib/git-core/ && \
     ln -s git /test-python/lib/git-core/git-upload-pack && \
     printf '%s\n' '#!/bin/sh' 'exec /test-python/lib/git-core/git --exec-path=/test-python/lib/git-core "$@"' > /test-python/bin/git && \
-    chmod +x /test-python/bin/git
+    mkdir /test-python/lib/native && cp /usr/lib/*-linux-gnu/libexpat.so.1 /usr/lib/*-linux-gnu/libsqlite3.so.0 /test-python/lib/native/ && \
+    printf '%s\n' '#!/bin/sh' 'LD_LIBRARY_PATH=/test-python/lib/native exec /test-python/bin/python3.11 "$@"' > /test-python/bin/python3 && \
+    chmod +x /test-python/bin/git /test-python/bin/python3
 
 FROM scratch AS test-python
 COPY --from=python /test-python/ /
-COPY --from=python /usr/bin/python3.11 /bin/python3
+COPY --from=python /usr/bin/python3.11 /bin/python3.11
 COPY --from=python /usr/bin/openssl /bin/openssl
 COPY --from=python /usr/lib/python3.11 /lib/python3.11
 COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
