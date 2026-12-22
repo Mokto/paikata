@@ -133,6 +133,21 @@ fn terraform_input(path: &str) -> bool {
     path.ends_with(".tf") || path.ends_with(".tofu") || path.ends_with(".tfvars")
 }
 
+/// Whether a gzipped tar could hold a `Chart.yaml`. Its name is contiguous in every header format,
+/// so an archive without those bytes holds no chart.
+fn chart_archive(path: &Path, budget: &mut u64) -> Result<bool> {
+    use std::io::Read;
+    let file = std::io::BufReader::new(crate::regular_file(path)?);
+    let mut data = Vec::new();
+    flate2::bufread::MultiGzDecoder::new(file)
+        .take(*budget + 1)
+        .read_to_end(&mut data)?;
+    let exceeded = data.len() as u64 > *budget;
+    *budget = budget.saturating_sub(data.len() as u64);
+    ensure!(!exceeded);
+    Ok(memchr::memmem::find(&data, b"Chart.yaml").is_some())
+}
+
 #[cfg(test)]
 fn plan(root: &Path) -> Result<Plan> {
     discover(root).map(|(plan, _)| plan)
@@ -151,6 +166,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut json = Vec::new();
     let mut projects = BTreeSet::new();
     let mut entries = 0;
+    let mut unpacked = 32 << 20;
     let mut pending = vec![root.to_owned()];
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(&dir)? {
@@ -288,13 +304,12 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 )
             {
                 ansible_inputs = true;
-            } else if lower == "ansible.cfg"
-                || matches!(ext, "" | "tfplan" | "json" | "tar" | "tgz")
-                || lower.ends_with(".tar.gz")
-            {
-                // Helm finds charts by Chart.yaml (above) or archive, so templates, other gzip
-                // files and ignore files elsewhere are inert.
+            } else if lower == "ansible.cfg" || matches!(ext, "" | "tfplan" | "json") {
                 mixed = true;
+            } else if ext == "tgz" || lower.ends_with(".tar.gz") {
+                // Helm finds charts by Chart.yaml (above) or in these archives, so templates,
+                // other archives and ignore files elsewhere are inert.
+                mixed |= chart_archive(&entry.path(), &mut unpacked).unwrap_or(true);
             }
         }
     }
@@ -436,9 +451,26 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         "values.schema.json",
         "ansible.cfg",
         "chart.tar.gz",
+        "chart.tgz",
     ] {
         let file = dir.join(name);
-        fs::write(&file, "").unwrap();
+        let mut body = Vec::new();
+        if name.starts_with("chart.t") {
+            use std::io::Write;
+            let gzip = |text: &[u8]| {
+                let mut gzip = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+                gzip.write_all(text).unwrap();
+                gzip.finish().unwrap()
+            };
+            body = gzip(b"demo/Chart.yaml\0");
+            // Without a chart, or uncompressed, the archive is inert.
+            for (name, body) in [("chart.tar", &body), ("other.tgz", &gzip(b"demo/notes\0"))] {
+                fs::write(dir.join(name), body).unwrap();
+                assert!(matches!(plan(root.path()).unwrap(), Plan::Skip), "{name}");
+                fs::remove_file(dir.join(name)).unwrap();
+            }
+        }
+        fs::write(&file, body).unwrap();
         assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy), "{name}");
         fs::remove_file(file).unwrap();
     }

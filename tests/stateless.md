@@ -2133,13 +2133,63 @@ configuration files the native checks decline (9) and lock features across
 eleven formats.
 See the [timings](small-jobs.md#lock-reader-timings).
 
+## Configuration files on unseen repositories
+
+On `7fa8398`, configuration files sent 21 of the 84 scans above to Trivy. Four
+causes covered most of them: shell syntax in `RUN`, JSON that was large or
+invalid, YAML with custom tags, templates or invalid UTF-8, and `.tar` or
+`.tar.gz` files that might hold a Helm chart. Both panels guided the changes. A new panel
+of 42, chosen by the same rule with no overlap, was first run on the finished
+code and guided none of it.
+
+| Jobs | Two guiding panels (84) | Unseen panel (42) |
+| --- | ---: | ---: |
+| Scans needing Trivy for configuration | 21 → 6 | 12 → 5 |
+| Scans without a Trivy command | 26 → 30 | 19 → 20 |
+
+Most of these scans still need Trivy for their packages, so few become free of
+it. Complete scans didn't change: 38 of 84 and 17 of 42.
+
+Four of the 756 jobs differed from `7fa8398`. One forced `jadx` scan on the
+baseline differed from the other three `jadx` scan reports. The other three
+jobs are the forced scan of `tashfeenahmed/freellmapi` and the two rechecks of
+its inventory. Its npm lock has
+[duplicate installations](#duplicate-npm-installations): ten forced scans on
+`7fa8398` alone gave the same two reports five times each, differing in
+dependency paths. For either inventory, both builds return the same recheck
+report, but only one can be read without Trivy, so that count went from 28 to
+27 of 42.
+
+The shell reader was compared with Trivy's own `sh.parse_commands`:
+
+| Commands | Agreed | Declined | Rejected by both | Differed |
+| --- | ---: | ---: | ---: | ---: |
+| Public `RUN` lines | 1,004 | 2 | 46 | 0 |
+| Mutations of them | 26,338 | 147 | 15,140 | 0 |
+| Generated | 29,127 | 27,796 | 87,303 | 0 |
+
+The earlier tokenizer accepted 881 of the 1,006 public commands Trivy can
+parse. An earlier run found two errors, now covered by
+`shell_calls_follow_trivy`: `!(` starts an extended pattern, and inside
+`$( )` a `#` right after a closing quote starts a comment.
+
+Each of 422 distinct Dockerfiles and 738 YAML or JSON files was also scanned
+alone. JSON and SARIF matched forced Trivy for all 1,160. Trivy still read 69
+Dockerfiles, 44 of them with heredocs, mostly from BuildKit's tests, and one
+Kubernetes file with octal modes such as `0440`.
+
+Saved rechecks now name the part of the inventory that needs Trivy. Of the 34
+on the guiding panels, 16 stop at a package's version, licence or property, 15
+at packages only OSV found and 3 at a lock type.
+See the [timings](small-jobs.md#configuration-fallback-timings).
+
 ## Native Dockerfile policies
 
 The Rust evaluator ports each default Dockerfile policy in the pinned
 `trivy-checks` from its Rego source. Regular expressions run with ASCII
 classes as in Go; inputs with a vertical tab, the one class difference, use
-Trivy. Policies that read shell words use a tokenizer for the mvdan.cc/sh
-subset described in the [README](../README.md#incomplete-coverage).
+Trivy. Policies that read shell words use a reader for the mvdan.cc/sh
+constructs described in the [README](../README.md#incomplete-coverage).
 
 Trivy evaluates every Dockerfile in a scan as one batch. `applyRule` stops at
 the first input whose query fails and drops that policy's results for all of

@@ -815,6 +815,25 @@ was repeated with 20. The symphony scan is no faster: Trivy overlapped other
 work there. These repositories were picked because they changed, so the savings
 don't apply to scans that still fall back.
 
+### Configuration fallback timings
+
+Compared with `7fa8398` in the same setup. The inputs are three pinned
+repositories from the [guiding panels](stateless.md#configuration-files-on-unseen-repositories)
+whose configuration files stopped needing Trivy: `matteocrippa/awesome-swift`
+(JSON), `phoenixframework/phoenix` (a Dockerfile) and `wagoodman/dive`
+(`.tar` archives). Every scan was complete, and JSON, SARIF and normalized
+inventories matched.
+
+| `scan` | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| awesome-swift | −375.5 | −495.5 | −176.1 | −133.0 | 7 of 7 |
+| phoenix | −109.0 | −440.0 | −109.1 | −98.5 | 7 of 7 |
+| dive | −181.5 | −440.7 | −11.5 | −104.5 | 7 of 7 |
+
+`dive` still runs Trivy for its packages, so its largest process barely
+changes. Other work ran on the host. These repositories were picked because
+they changed; scans that never needed Trivy for configuration save nothing.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
