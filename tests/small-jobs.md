@@ -6853,3 +6853,39 @@ cgroup peak rose by 1.7 MiB. These repositories hold a few tiny files. On
 6,762 public configuration and shell files, one run each took 41.0 s before
 and 39.0 s after, with the same 6,393 findings in the same order. Issues
 for files that could not be fully read fell from 242 to 222.
+
+## C and C++ policies in Rust
+
+The 12 C and C++ policies now run in Rust, so these files no longer start
+Opengrep. It stays in the image for Java, Kotlin and the remaining
+fallbacks. The stripped arm64 executable grew by 4,205,984 bytes
+(54,605,784 to 58,811,768), mostly the C++ grammar's tables, and the
+compressed image layers by 413,496 bytes.
+
+Nine alternating pairs of fresh containers per row, Linux arm64, two CPUs,
+2 GiB, no network, compared with `0302935`. Medians, before → after. Worker
+rows run ten jobs per container. CPU includes children, RSS is the largest
+process peak and cgroup peak includes the harness and file cache. JSON and
+SARIF were byte-identical in every pair. Other work was running on the
+machine, so absolute times are higher than in the previous section.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 7.9 → 5.4 | 8.4 → 9.5 | 17.2 → 19.2 | 11.4 → 11.4 |
+| `scan` | One C file | 97.9 → 15.7 | 99.5 → 18.8 | 98.0 → 24.6 | 44.9 → 12.8 |
+| `scan` | C++ file and header | 84.2 → 13.4 | 87.0 → 16.5 | 98.4 → 24.8 | 45.2 → 13.2 |
+| `scan` | C, C++ and configuration | 86.4 → 19.6 | 98.1 → 28.6 | 98.5 → 29.4 | 48.3 → 15.6 |
+| `run` | C, C++ and configuration | 97.1 → 20.9 | 111.4 → 31.4 | 98.5 → 29.8 | 48.5 → 15.9 |
+| `worker` | One C file | 91.3 → 16.0 | 94.3 → 18.8 | 98.1 → 25.2 | 47.6 → 18.1 |
+| `worker` | C, C++ and configuration | 90.6 → 21.0 | 103.6 → 30.1 | 98.6 → 30.1 | 50.6 → 19.2 |
+| `scan` | 454 public files | 3,571 → 869 | 6,116 → 1,755 | 302.4 → 67.6 | 277.3 → 68.7 |
+
+A scan without C files gained nothing: its peak RSS rose by 2.0 MiB and CPU
+by 1.1 ms. Private memory of the idle worker rose by 0.4 MiB. The 454 files
+are ones both versions read completely.
+
+Findings were also compared outside the benchmark. All 1,532 on 4,804
+Juliet files match, and so does the result for 3,000 generated programs
+that hadn't been used while writing the port. Of 1,761 public files, 1,757
+match. Opengrep reports three declarations in two system headers as calls,
+and misses four `EVP_md5_sha1()` calls in two other files.

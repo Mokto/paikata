@@ -422,3 +422,766 @@ v_strvar.tf	"variable \"x\" {\n  default = \"true\"\n}\nresource \"aws_db_instan
 v_typed.tf	"variable \"x\" {\n  type = bool\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = var.x\n}\n"	terraform-aws-rds-deletion:48:112 terraform-aws-rds-final-snapshot:48:112
 variable.tf	"variable \"x\" {\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = var.x\n}\n"	terraform-aws-rds-deletion:34:98 terraform-aws-rds-final-snapshot:34:98
 vars.tfvars	"skip_final_snapshot = true\n"	
+fmt-none-main.cc	"int main() {\n  sprintf(b,F \"%s\",x);\n  return 0;\n}\n"	
+fmt-none-void.cc	"void f(void) {\n  sprintf(b,F \"%s\",x);\n}\n"	
+fmt-none-class.cc	"class A {\n public:\n  void f() const {\n  sprintf(b,F \"%s\",x);\n  }\n};\n"	
+fmt2-none-main.cc	"int main() {\n  sprintf(b,\"%s\" F,x);\n  return 0;\n}\n"	c-unbounded-copy:15:34
+fmt2-none-void.cc	"void f(void) {\n  sprintf(b,\"%s\" F,x);\n}\n"	c-unbounded-copy:17:36
+fmt2-none-class.cc	"class A {\n public:\n  void f() const {\n  sprintf(b,\"%s\" F,x);\n  }\n};\n"	c-unbounded-copy:40:59
+printf-none-main.cc	"int main() {\n  printf(PRE \"x\");\n  return 0;\n}\n"	c-format-string:15:30
+printf-none-void.cc	"void f(void) {\n  printf(PRE \"x\");\n}\n"	c-format-string:17:32
+printf-none-class.cc	"class A {\n public:\n  void f() const {\n  printf(PRE \"x\");\n  }\n};\n"	c-format-string:40:55
+sizeof-none-main.cc	"int main() {\n  sizeof(EVP_md5());\n  return 0;\n}\n"	c-weak-hash:22:31
+sizeof-none-void.cc	"void f(void) {\n  sizeof(EVP_md5());\n}\n"	c-weak-hash:24:33
+sizeof-none-class.cc	"class A {\n public:\n  void f() const {\n  sizeof(EVP_md5());\n  }\n};\n"	c-weak-hash:47:56
+vex-none-main.cc	"int main() {\n  T t(tempnam(a,b));\n  return 0;\n}\n"	
+vex-none-void.cc	"void f(void) {\n  T t(tempnam(a,b));\n}\n"	
+vex-none-class.cc	"class A {\n public:\n  void f() const {\n  T t(tempnam(a,b));\n  }\n};\n"	
+vexs-none-main.cc	"int main() {\n  std::string s(printf(g));\n  return 0;\n}\n"	
+vexs-none-void.cc	"void f(void) {\n  std::string s(printf(g));\n}\n"	
+vexs-none-class.cc	"class A {\n public:\n  void f() const {\n  std::string s(printf(g));\n  }\n};\n"	
+tern-none-main.cc	"int main() {\n  std::string s(x ? umask(0) : 0);\n  return 0;\n}\n"	c-world-writable-permissions:15:47
+tern-none-void.cc	"void f(void) {\n  std::string s(x ? umask(0) : 0);\n}\n"	c-world-writable-permissions:17:49
+tern-none-class.cc	"class A {\n public:\n  void f() const {\n  std::string s(x ? umask(0) : 0);\n  }\n};\n"	c-world-writable-permissions:40:72
+if0-none-main.cc	"int main() {\n  \n#if 0\nEVP_sha1();\n#endif\n\n  return 0;\n}\n"	c-weak-hash:22:32
+if0-none-void.cc	"void f(void) {\n  \n#if 0\nEVP_sha1();\n#endif\n\n}\n"	c-weak-hash:24:34
+if0-none-class.cc	"class A {\n public:\n  void f() const {\n  \n#if 0\nEVP_sha1();\n#endif\n\n  }\n};\n"	c-weak-hash:47:57
+fmt-decl-main.cc	"DECL(x)\nint main() {\n  sprintf(b,F \"%s\",x);\n  return 0;\n}\n"	c-unbounded-copy:23:42
+fmt-decl-void.cc	"DECL(x)\nvoid f(void) {\n  sprintf(b,F \"%s\",x);\n}\n"	c-unbounded-copy:25:44
+fmt-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  sprintf(b,F \"%s\",x);\n  }\n};\n"	c-unbounded-copy:48:67
+fmt2-decl-main.cc	"DECL(x)\nint main() {\n  sprintf(b,\"%s\" F,x);\n  return 0;\n}\n"	c-unbounded-copy:23:42
+fmt2-decl-void.cc	"DECL(x)\nvoid f(void) {\n  sprintf(b,\"%s\" F,x);\n}\n"	c-unbounded-copy:25:44
+fmt2-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  sprintf(b,\"%s\" F,x);\n  }\n};\n"	c-unbounded-copy:48:67
+printf-decl-main.cc	"DECL(x)\nint main() {\n  printf(PRE \"x\");\n  return 0;\n}\n"	c-format-string:23:38
+printf-decl-void.cc	"DECL(x)\nvoid f(void) {\n  printf(PRE \"x\");\n}\n"	c-format-string:25:40
+printf-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  printf(PRE \"x\");\n  }\n};\n"	c-format-string:48:63
+sizeof-decl-main.cc	"DECL(x)\nint main() {\n  sizeof(EVP_md5());\n  return 0;\n}\n"	c-weak-hash:30:39
+sizeof-decl-void.cc	"DECL(x)\nvoid f(void) {\n  sizeof(EVP_md5());\n}\n"	c-weak-hash:32:41
+sizeof-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  sizeof(EVP_md5());\n  }\n};\n"	c-weak-hash:55:64
+vex-decl-main.cc	"DECL(x)\nint main() {\n  T t(tempnam(a,b));\n  return 0;\n}\n"	c-insecure-temp-file:27:39
+vex-decl-void.cc	"DECL(x)\nvoid f(void) {\n  T t(tempnam(a,b));\n}\n"	c-insecure-temp-file:29:41
+vex-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  T t(tempnam(a,b));\n  }\n};\n"	c-insecure-temp-file:52:64
+vexs-decl-main.cc	"DECL(x)\nint main() {\n  std::string s(printf(g));\n  return 0;\n}\n"	c-format-string:37:46
+vexs-decl-void.cc	"DECL(x)\nvoid f(void) {\n  std::string s(printf(g));\n}\n"	c-format-string:39:48
+vexs-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  std::string s(printf(g));\n  }\n};\n"	c-format-string:62:71
+tern-decl-main.cc	"DECL(x)\nint main() {\n  std::string s(x ? umask(0) : 0);\n  return 0;\n}\n"	c-world-writable-permissions:23:55
+tern-decl-void.cc	"DECL(x)\nvoid f(void) {\n  std::string s(x ? umask(0) : 0);\n}\n"	c-world-writable-permissions:25:57
+tern-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  std::string s(x ? umask(0) : 0);\n  }\n};\n"	c-world-writable-permissions:48:80
+if0-decl-main.cc	"DECL(x)\nint main() {\n  \n#if 0\nEVP_sha1();\n#endif\n\n  return 0;\n}\n"	
+if0-decl-void.cc	"DECL(x)\nvoid f(void) {\n  \n#if 0\nEVP_sha1();\n#endif\n\n}\n"	
+if0-decl-class.cc	"DECL(x)\nclass A {\n public:\n  void f() const {\n  \n#if 0\nEVP_sha1();\n#endif\n\n  }\n};\n"	
+const-top-fn.cc	"const char *f = \"x\";\nvoid g() {\n  printf(f);\n}\n"	
+const-top-param.cc	"const char *f = \"x\";\nvoid g(const char *f) {\n  printf(f);\n}\n"	c-format-string:47:56
+const-top-class.cc	"const char *f = \"x\";\nclass A {\n  void g() { printf(f); }\n};\n"	
+const-top-ns.cc	"const char *f = \"x\";\nnamespace a {\nvoid g() { printf(f); }\n}\n"	
+const-top-method.cc	"const char *f = \"x\";\nvoid A::g() { printf(f); }\n"	
+const-top-local.cc	"const char *f = \"x\";\nvoid g() { char *f; printf(f); }\n"	c-format-string:41:50
+const-top-block.cc	"const char *f = \"x\";\nvoid g() { { const char *f = \"a\"; } printf(f); }\n"	c-format-string:57:66
+const-top-outer.cc	"const char *f = \"x\";\nvoid g() { const char *f = \"a\"; { printf(f); } }\n"	
+const-top-after.cc	"const char *f = \"x\";\nvoid g() { printf(f); const char *f = \"a\"; }\n"	
+const-top-reassign.cc	"const char *f = \"x\";\nvoid g() { const char *f = \"a\"; f = x; printf(f); }\n"	
+const-top-lambda.cc	"const char *f = \"x\";\nvoid g() { const char *f = \"a\"; auto h = [&]() { printf(f); }; }\n"	
+const-top-if.cc	"const char *f = \"x\";\nvoid g() { if (a) { const char *f = \"a\"; } printf(f); }\n"	
+const-top-case.cc	"const char *f = \"x\";\nvoid g() { switch (a) { case 1: const char *f = \"a\"; printf(f); } }\n"	
+const-top-redecl.cc	"const char *f = \"x\";\nvoid g() { const char *f = \"a\"; const char *f = x; printf(f); }\n"	c-format-string:72:81
+const-top-two.cc	"const char *f = \"x\";\nvoid h() { const char *f = \"a\"; }\nvoid g() { printf(f); }\n"	
+const-stat-fn.cc	"static const char *f = \"x\";\nvoid g() {\n  printf(f);\n}\n"	
+const-stat-param.cc	"static const char *f = \"x\";\nvoid g(const char *f) {\n  printf(f);\n}\n"	c-format-string:54:63
+const-stat-class.cc	"static const char *f = \"x\";\nclass A {\n  void g() { printf(f); }\n};\n"	
+const-stat-ns.cc	"static const char *f = \"x\";\nnamespace a {\nvoid g() { printf(f); }\n}\n"	
+const-stat-method.cc	"static const char *f = \"x\";\nvoid A::g() { printf(f); }\n"	
+const-stat-local.cc	"static const char *f = \"x\";\nvoid g() { char *f; printf(f); }\n"	c-format-string:48:57
+const-stat-block.cc	"static const char *f = \"x\";\nvoid g() { { const char *f = \"a\"; } printf(f); }\n"	c-format-string:64:73
+const-stat-outer.cc	"static const char *f = \"x\";\nvoid g() { const char *f = \"a\"; { printf(f); } }\n"	
+const-stat-after.cc	"static const char *f = \"x\";\nvoid g() { printf(f); const char *f = \"a\"; }\n"	
+const-stat-reassign.cc	"static const char *f = \"x\";\nvoid g() { const char *f = \"a\"; f = x; printf(f); }\n"	
+const-stat-lambda.cc	"static const char *f = \"x\";\nvoid g() { const char *f = \"a\"; auto h = [&]() { printf(f); }; }\n"	
+const-stat-if.cc	"static const char *f = \"x\";\nvoid g() { if (a) { const char *f = \"a\"; } printf(f); }\n"	
+const-stat-case.cc	"static const char *f = \"x\";\nvoid g() { switch (a) { case 1: const char *f = \"a\"; printf(f); } }\n"	
+const-stat-redecl.cc	"static const char *f = \"x\";\nvoid g() { const char *f = \"a\"; const char *f = x; printf(f); }\n"	c-format-string:79:88
+const-stat-two.cc	"static const char *f = \"x\";\nvoid h() { const char *f = \"a\"; }\nvoid g() { printf(f); }\n"	
+const-extern-fn.cc	"extern const char *f;\nvoid g() {\n  printf(f);\n}\n"	c-format-string:35:44
+const-extern-param.cc	"extern const char *f;\nvoid g(const char *f) {\n  printf(f);\n}\n"	c-format-string:48:57
+const-extern-class.cc	"extern const char *f;\nclass A {\n  void g() { printf(f); }\n};\n"	c-format-string:45:54
+const-extern-ns.cc	"extern const char *f;\nnamespace a {\nvoid g() { printf(f); }\n}\n"	c-format-string:47:56
+const-extern-method.cc	"extern const char *f;\nvoid A::g() { printf(f); }\n"	c-format-string:36:45
+const-extern-local.cc	"extern const char *f;\nvoid g() { char *f; printf(f); }\n"	c-format-string:42:51
+const-extern-block.cc	"extern const char *f;\nvoid g() { { const char *f = \"a\"; } printf(f); }\n"	c-format-string:58:67
+const-extern-outer.cc	"extern const char *f;\nvoid g() { const char *f = \"a\"; { printf(f); } }\n"	
+const-extern-after.cc	"extern const char *f;\nvoid g() { printf(f); const char *f = \"a\"; }\n"	c-format-string:33:42
+const-extern-reassign.cc	"extern const char *f;\nvoid g() { const char *f = \"a\"; f = x; printf(f); }\n"	
+const-extern-lambda.cc	"extern const char *f;\nvoid g() { const char *f = \"a\"; auto h = [&]() { printf(f); }; }\n"	
+const-extern-if.cc	"extern const char *f;\nvoid g() { if (a) { const char *f = \"a\"; } printf(f); }\n"	c-format-string:65:74
+const-extern-case.cc	"extern const char *f;\nvoid g() { switch (a) { case 1: const char *f = \"a\"; printf(f); } }\n"	
+const-extern-redecl.cc	"extern const char *f;\nvoid g() { const char *f = \"a\"; const char *f = x; printf(f); }\n"	c-format-string:73:82
+const-extern-two.cc	"extern const char *f;\nvoid h() { const char *f = \"a\"; }\nvoid g() { printf(f); }\n"	c-format-string:67:76
+const-no-fn.cc	"void g() {\n  printf(f);\n}\n"	c-format-string:13:22
+const-no-param.cc	"void g(const char *f) {\n  printf(f);\n}\n"	c-format-string:26:35
+const-no-class.cc	"class A {\n  void g() { printf(f); }\n};\n"	c-format-string:23:32
+const-no-ns.cc	"namespace a {\nvoid g() { printf(f); }\n}\n"	c-format-string:25:34
+const-no-method.cc	"void A::g() { printf(f); }\n"	c-format-string:14:23
+const-no-local.cc	"void g() { char *f; printf(f); }\n"	c-format-string:20:29
+const-no-block.cc	"void g() { { const char *f = \"a\"; } printf(f); }\n"	c-format-string:36:45
+const-no-outer.cc	"void g() { const char *f = \"a\"; { printf(f); } }\n"	
+const-no-after.cc	"void g() { printf(f); const char *f = \"a\"; }\n"	c-format-string:11:20
+const-no-reassign.cc	"void g() { const char *f = \"a\"; f = x; printf(f); }\n"	
+const-no-lambda.cc	"void g() { const char *f = \"a\"; auto h = [&]() { printf(f); }; }\n"	
+const-no-if.cc	"void g() { if (a) { const char *f = \"a\"; } printf(f); }\n"	c-format-string:43:52
+const-no-case.cc	"void g() { switch (a) { case 1: const char *f = \"a\"; printf(f); } }\n"	
+const-no-redecl.cc	"void g() { const char *f = \"a\"; const char *f = x; printf(f); }\n"	c-format-string:51:60
+const-no-two.cc	"void h() { const char *f = \"a\"; }\nvoid g() { printf(f); }\n"	c-format-string:45:54
+e-0.cc	"void f(void) {\n  system(cmd);\n}\n"	c-command-injection:17:28
+e-1.cc	"void f(void) {\n  std::system(cmd);\n}\n"	c-command-injection:17:33
+e-2.cc	"void f(void) {\n  ::system(cmd);\n}\n"	c-command-injection:17:30
+e-3.cc	"void f(void) {\n  system(\"ls\");\n}\n"	
+e-4.cc	"void f(void) {\n  system(CMD);\n}\n"	
+e-5.cc	"void f(void) {\n  system(argv[1]);\n}\n"	c-command-injection:17:32
+e-6.cc	"void f(void) {\n  system(s.c_str());\n}\n"	c-command-injection:17:34
+e-7.cc	"void f(void) {\n  system((\"ls\"));\n}\n"	
+e-8.cc	"void f(void) {\n  (system)(cmd);\n}\n"	c-command-injection:18:30
+e-9.cc	"void f(void) {\n  system(a ? \"x\" : b);\n}\n"	c-command-injection:17:36
+e-10.cc	"void f(void) {\n  system(NULL);\n}\n"	
+e-11.cc	"void f(void) {\n  system((char *)NULL);\n}\n"	
+e-12.cc	"void f(void) {\n  system(L\"x\");\n}\n"	
+e-13.cc	"void f(void) {\n  _wsystem(w);\n}\n"	c-command-injection:17:28
+e-14.cc	"void f(void) {\n  popen(cmd, \"r\");\n}\n"	c-command-injection:17:32
+e-15.cc	"void f(void) {\n  popen(cmd);\n}\n"	c-command-injection:17:27
+e-16.cc	"void f(void) {\n  _popen(cmd,\"r\");\n}\n"	c-command-injection:17:32
+e-17.cc	"void f(void) {\n  a.system(cmd);\n}\n"	
+e-18.cc	"void f(void) {\n  a->system(cmd);\n}\n"	
+e-19.cc	"void f(void) {\n  ns::system(cmd);\n}\n"	
+e-20.cc	"void f(void) {\n  system(cmd, 1);\n}\n"	
+e-21.cc	"void f(void) {\n  system();\n}\n"	
+e-22.cc	"void f(void) {\n  execl(\"/bin/sh\",\"sh\",\"-c\",cmd,NULL);\n}\n"	c-command-injection:17:52
+e-23.cc	"void f(void) {\n  execl(\"/bin/sh\",\"sh\",\"-c\",\"ls\",NULL);\n}\n"	
+e-24.cc	"void f(void) {\n  execl(\"/bin/ls\",\"ls\",\"-c\",cmd);\n}\n"	
+e-25.cc	"void f(void) {\n  execlp(\"sh\",\"sh\",\"-c\",cmd);\n}\n"	c-command-injection:17:43
+e-26.cc	"void f(void) {\n  execle(\"bash\",\"b\",\"-c\",x,0,env);\n}\n"	c-command-injection:17:48
+e-27.cc	"void f(void) {\n  execl(sh,\"sh\",\"-c\",cmd);\n}\n"	
+e-28.cc	"void f(void) {\n  printf(f);\n}\n"	c-format-string:17:26
+e-29.cc	"void f(void) {\n  printf(\"x\");\n}\n"	
+e-30.cc	"void f(void) {\n  printf(\"a\" \"b\");\n}\n"	
+e-31.cc	"void f(void) {\n  printf(FMT);\n}\n"	
+e-32.cc	"void f(void) {\n  printf(_(\"x\"));\n}\n"	
+e-33.cc	"void f(void) {\n  printf(gettext(\"x\"));\n}\n"	
+e-34.cc	"void f(void) {\n  printf(N_(\"a\"));\n}\n"	
+e-35.cc	"void f(void) {\n  printf(_(x));\n}\n"	c-format-string:17:29
+e-36.cc	"void f(void) {\n  printf(a?\"x\":\"y\");\n}\n"	
+e-37.cc	"void f(void) {\n  printf(a?x:\"y\");\n}\n"	c-format-string:17:32
+e-38.cc	"void f(void) {\n  std::printf(f);\n}\n"	c-format-string:17:31
+e-39.cc	"void f(void) {\n  fprintf(stderr,f);\n}\n"	c-format-string:17:34
+e-40.cc	"void f(void) {\n  fprintf(stderr,f,1);\n}\n"	
+e-41.cc	"void f(void) {\n  sprintf(b,f);\n}\n"	c-format-string:17:29
+e-42.cc	"void f(void) {\n  snprintf(b,n,f);\n}\n"	c-format-string:17:32
+e-43.cc	"void f(void) {\n  syslog(1,f);\n}\n"	c-format-string:17:28
+e-44.cc	"void f(void) {\n  err(1,f);\n}\n"	c-format-string:17:25
+e-45.cc	"void f(void) {\n  warn(f);\n}\n"	c-format-string:17:24
+e-46.cc	"void f(void) {\n  wprintf(w);\n}\n"	c-format-string:17:27
+e-47.cc	"void f(void) {\n  printf(L\"x\");\n}\n"	
+e-48.cc	"void f(void) {\n  printf(u8\"x\");\n}\n"	
+e-49.cc	"void f(void) {\n  printf(f, a);\n}\n"	
+e-50.cc	"void f(void) {\n  printf(f.c_str());\n}\n"	c-format-string:17:34
+e-51.cc	"void f(void) {\n  printf(*f);\n}\n"	c-format-string:17:27
+e-52.cc	"void f(void) {\n  printf(f+1);\n}\n"	c-format-string:17:28
+e-54.cc	"void f(void) {\n  printf(\"x\" PRE);\n}\n"	
+e-55.cc	"void f(void) {\n  printf(PRE x);\n}\n"	!
+e-56.cc	"void f(void) {\n  gets(b);\n}\n"	c-gets:17:24
+e-57.cc	"void f(void) {\n  std::gets(b);\n}\n"	c-gets:17:29
+e-58.cc	"void f(void) {\n  _getws(b);\n}\n"	c-gets:17:26
+e-59.cc	"void f(void) {\n  fgets(b,1,stdin);\n}\n"	
+e-60.cc	"void f(void) {\n  strcpy(d,s);\n}\n"	c-unbounded-copy:17:28
+e-61.cc	"void f(void) {\n  strcpy(d,\"x\");\n}\n"	
+e-62.cc	"void f(void) {\n  strcpy(d,CONST);\n}\n"	
+e-63.cc	"void f(void) {\n  strcpy(d,s->x);\n}\n"	c-unbounded-copy:17:31
+e-64.cc	"void f(void) {\n  strcat(d,s[0]);\n}\n"	c-unbounded-copy:17:31
+e-65.cc	"void f(void) {\n  std::strcpy(d,s);\n}\n"	
+e-66.cc	"void f(void) {\n  stpcpy(d,s);\n}\n"	c-unbounded-copy:17:28
+e-67.cc	"void f(void) {\n  wcscpy(d,L\"x\");\n}\n"	
+e-68.cc	"void f(void) {\n  strcpy(d, (s));\n}\n"	c-unbounded-copy:17:31
+e-69.cc	"void f(void) {\n  strcpy(d, (char*)s);\n}\n"	c-unbounded-copy:17:36
+e-70.cc	"void f(void) {\n  sprintf(b,\"%s\",x);\n}\n"	c-unbounded-copy:17:34
+e-71.cc	"void f(void) {\n  sprintf(b,\"%d\",x);\n}\n"	
+e-72.cc	"void f(void) {\n  sprintf(b,\"%5s\",x);\n}\n"	c-unbounded-copy:17:35
+e-73.cc	"void f(void) {\n  sprintf(b,\"%.5s\",x);\n}\n"	
+e-74.cc	"void f(void) {\n  sprintf(b,\"a%d%%%s\",x,y);\n}\n"	c-unbounded-copy:17:41
+e-75.cc	"void f(void) {\n  sprintf(b,\"%s\" \"x\",x);\n}\n"	c-unbounded-copy:17:38
+e-76.cc	"void f(void) {\n  vsprintf(b,\"%s\",ap);\n}\n"	c-unbounded-copy:17:36
+e-78.cc	"void f(void) {\n  scanf(\"%s\",b);\n}\n"	c-unbounded-copy:17:30
+e-79.cc	"void f(void) {\n  scanf(\"%d\",&b);\n}\n"	
+e-80.cc	"void f(void) {\n  scanf(\"%[a]\",b);\n}\n"	c-unbounded-copy:17:32
+e-81.cc	"void f(void) {\n  sscanf(s,\"%s\",b);\n}\n"	c-unbounded-copy:17:33
+e-82.cc	"void f(void) {\n  fscanf(f,\"%ls\",b);\n}\n"	c-unbounded-copy:17:34
+e-83.cc	"void f(void) {\n  scanf(\"%10s\",b);\n}\n"	
+e-84.cc	"void f(void) {\n  std::cin >> buf;\n}\n"	
+e-85.cc	"void f(void) {\n  cin >> buf;\n}\n"	
+e-86.cc	"void f(void) {\n  cin >> a >> buf;\n}\n"	
+e-87.cc	"void f(void) {\n  std::cin >> std::setw(5) >> buf;\n}\n"	
+e-88.cc	"void f(void) {\n  std::wcin >> buf;\n}\n"	
+e-89.cc	"void f(void) {\n  in >> buf;\n}\n"	
+e-90.cc	"void f(void) {\n  tmpnam(b);\n}\n"	c-insecure-temp-file:17:26
+e-91.cc	"void f(void) {\n  std::tmpnam(b);\n}\n"	c-insecure-temp-file:17:31
+e-92.cc	"void f(void) {\n  mktemp(t);\n}\n"	c-insecure-temp-file:17:26
+e-93.cc	"void f(void) {\n  mkstemp(t);\n}\n"	
+e-94.cc	"void f(void) {\n  tempnam(a,b);\n}\n"	c-insecure-temp-file:17:29
+e-95.cc	"void f(void) {\n  x::tmpnam(b);\n}\n"	
+e-96.cc	"void f(void) {\n  rand();\n}\n"	
+e-97.cc	"void f(void) {\n  std::rand();\n}\n"	
+e-98.cc	"void f(void) {\n  random();\n}\n"	
+e-99.cc	"void f(void) {\n  MD5(a,b,c);\n}\n"	c-weak-hash:17:27
+e-100.cc	"void f(void) {\n  MD5_Init(&c);\n}\n"	c-weak-hash:17:29
+e-101.cc	"void f(void) {\n  EVP_md5();\n}\n"	c-weak-hash:17:26
+e-102.cc	"void f(void) {\n  EVP_sha1();\n}\n"	c-weak-hash:17:27
+e-103.cc	"void f(void) {\n  EVP_sha256();\n}\n"	
+e-104.cc	"void f(void) {\n  SHA1(a,b,c);\n}\n"	c-weak-hash:17:28
+e-105.cc	"void f(void) {\n  x.MD5();\n}\n"	
+e-106.cc	"void f(void) {\n  CC_MD5(a,b,c);\n}\n"	c-weak-hash:17:30
+e-107.cc	"void f(void) {\n  CryptCreateHash(p,CALG_MD5,0,0,&h);\n}\n"	c-weak-hash:17:51
+e-108.cc	"void f(void) {\n  EVP_get_digestbyname(\"md5\");\n}\n"	c-weak-hash:17:44
+e-109.cc	"void f(void) {\n  EVP_get_digestbyname(\"SHA1\");\n}\n"	c-weak-hash:17:45
+e-110.cc	"void f(void) {\n  EVP_get_digestbyname(\"sha256\");\n}\n"	
+e-111.cc	"void f(void) {\n  EVP_get_digestbyname(n);\n}\n"	
+e-112.cc	"void f(void) {\n  BCryptOpenAlgorithmProvider(&h,BCRYPT_MD5_ALGORITHM,NULL,0);\n}\n"	c-weak-hash:17:76
+e-113.cc	"void f(void) {\n  EVP_des_cbc();\n}\n"	c-weak-cipher:17:30
+e-114.cc	"void f(void) {\n  EVP_aes_128_ecb();\n}\n"	c-weak-cipher:17:34
+e-115.cc	"void f(void) {\n  EVP_aes_128_gcm();\n}\n"	
+e-116.cc	"void f(void) {\n  DES_ecb_encrypt(a,b,c,d);\n}\n"	c-weak-cipher:17:41
+e-117.cc	"void f(void) {\n  RC4(a,b,c,d);\n}\n"	c-weak-cipher:17:29
+e-118.cc	"void f(void) {\n  CryptDeriveKey(p,CALG_RC4,h,0,&k);\n}\n"	c-weak-cipher:17:50
+e-119.cc	"void f(void) {\n  CryptImportKey(p,a,b,c,d,e);\n}\n"	
+e-120.cc	"void f(void) {\n  EVP_get_cipherbyname(\"des-cbc\");\n}\n"	c-weak-cipher:17:48
+e-121.cc	"void f(void) {\n  EVP_get_cipherbyname(\"aes-128-ecb\");\n}\n"	
+e-122.cc	"void f(void) {\n  SSL_CTX_set_verify(c,SSL_VERIFY_NONE,0);\n}\n"	c-tls-verification-disabled:17:56
+e-123.cc	"void f(void) {\n  SSL_CTX_set_verify(c,SSL_VERIFY_PEER,0);\n}\n"	
+e-124.cc	"void f(void) {\n  SSL_CTX_set_verify(c,0,0);\n}\n"	
+e-125.cc	"void f(void) {\n  SSL_set_verify(c, SSL_VERIFY_NONE, NULL);\n}\n"	c-tls-verification-disabled:17:57
+e-126.cc	"void f(void) {\n  mbedtls_ssl_conf_authmode(&c,MBEDTLS_SSL_VERIFY_NONE);\n}\n"	c-tls-verification-disabled:17:70
+e-127.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,0);\n}\n"	c-tls-verification-disabled:17:61
+e-128.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,0L);\n}\n"	c-tls-verification-disabled:17:62
+e-129.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,1L);\n}\n"	
+e-130.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,(long)0);\n}\n"	c-tls-verification-disabled:17:67
+e-131.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,false);\n}\n"	c-tls-verification-disabled:17:65
+e-132.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_PROXY_SSL_VERIFYPEER,FALSE);\n}\n"	c-tls-verification-disabled:17:71
+e-133.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,v);\n}\n"	
+e-134.cc	"void f(void) {\n  curl_easy_setopt(c,CURLOPT_SSLVERSION,CURL_SSLVERSION_TLSv1_0);\n}\n"	c-legacy-tls:17:79
+e-135.cc	"void f(void) {\n  SSLv3_method();\n}\n"	c-legacy-tls:17:31
+e-136.cc	"void f(void) {\n  TLSv1_client_method();\n}\n"	c-legacy-tls:17:38
+e-137.cc	"void f(void) {\n  TLS_method();\n}\n"	
+e-138.cc	"void f(void) {\n  SSL_CTX_set_min_proto_version(c,TLS1_VERSION);\n}\n"	c-legacy-tls:17:62
+e-139.cc	"void f(void) {\n  SSL_CTX_set_min_proto_version(c,TLS1_2_VERSION);\n}\n"	
+e-140.cc	"void f(void) {\n  SSL_CTX_set_min_proto_version(c,0x0301);\n}\n"	
+e-141.cc	"void f(void) {\n  chmod(p,0777);\n}\n"	c-world-writable-permissions:17:30
+e-142.cc	"void f(void) {\n  chmod(p,0755);\n}\n"	
+e-143.cc	"void f(void) {\n  chmod(p,777);\n}\n"	
+e-144.cc	"void f(void) {\n  chmod(p,S_IRWXU|S_IRWXO);\n}\n"	c-world-writable-permissions:17:41
+e-145.cc	"void f(void) {\n  chmod(p, S_IWOTH);\n}\n"	c-world-writable-permissions:17:34
+e-146.cc	"void f(void) {\n  fchmod(f,0666);\n}\n"	c-world-writable-permissions:17:31
+e-147.cc	"void f(void) {\n  fchmodat(d,p,0777,0);\n}\n"	c-world-writable-permissions:17:37
+e-148.cc	"void f(void) {\n  umask(0);\n}\n"	c-world-writable-permissions:17:26
+e-149.cc	"void f(void) {\n  umask(022);\n}\n"	
+e-150.cc	"void f(void) {\n  umask(000);\n}\n"	c-world-writable-permissions:17:28
+e-151.cc	"void f(void) {\n  (void)umask(0);\n}\n"	c-world-writable-permissions:17:32
+e-152.cc	"void f(void) {\n  old = umask(0);\n}\n"	
+e-153.cc	"void f(void) {\n  mode_t m = umask(0);\n}\n"	
+e-154.cc	"void f(void) {\n  x ? umask(0) : 0;\n}\n"	
+e-155.cc	"void f(void) {\n  open(p, 1);\n}\n"	
+e-156.cc	"void f(void) {\n  fopen(p,\"r\");\n}\n"	
+e-157.cc	"void f(void) {\n  unlink(p);\n}\n"	
+e-158.cc	"void f(void) {\n  chmod(p, 1);\n}\n"	
+e-159.cc	"void f(void) {\n  rename(p,q);\n}\n"	
+e-160.cc	"void f(void) {\n  access(p, W_OK);\n}\n"	
+v-291.cc	"void f() {\n  salt += (int)rand();\n}\n"	
+v-344.cc	"void f() {\n  auto a.secret = std::rand();\n}\n"	!c-insecure-random:20:40
+v-432.cc	"void f() {\n  auto otp = rand() % 9;\n}\n"	c-insecure-random:18:34
+v-175.cc	"void f() {\n  token += std::rand();\n}\n"	
+v-399.cc	"void f() {\n  keys[0] += {rand()};\n}\n"	
+v-288.cc	"void f() {\n  auto salt = rand() % 9;\n}\n"	c-insecure-random:18:35
+v-187.cc	"void f() {\n  session_id += rand();\n}\n"	
+v-241.cc	"void f() {\n  user_token = (int)rand();\n}\n"	c-insecure-random:13:37
+v-218.cc	"void f() {\n  int x = (int)rand();\n}\n"	
+v-351.cc	"void f() {\n  a.secret += {rand()};\n}\n"	
+v-401.cc	"void f() {\n  apiKey = rand();\n}\n"	c-insecure-random:13:28
+v-287.cc	"void f() {\n  salt += rand() % 9;\n}\n"	
+v-355.cc	"void f() {\n  p->nonce += rand();\n}\n"	
+v-439.cc	"void f() {\n  otp += std::rand();\n}\n"	
+v-213.cc	"void f() {\n  x = rand() % 9;\n}\n"	
+v-167.cc	"void f() {\n  token += rand() % 9;\n}\n"	
+v-271.cc	"void f() {\n  resetCode += std::rand();\n}\n"	
+v-369.cc	"void f() {\n  p->nonce = f(rand());\n}\n"	c-insecure-random:13:33
+v-304.cc	"void f() {\n  auto salt = {rand()};\n}\n"	c-insecure-random:18:33
+v-254.cc	"void f() {\n  int user_token = {rand()};\n}\n"	c-insecure-random:17:38
+v-360.cc	"void f() {\n  auto p->nonce = rand() % 9;\n}\n"	!c-insecure-random:21:39
+v-242.cc	"void f() {\n  int user_token = (int)rand();\n}\n"	c-insecure-random:17:41
+v-197.cc	"void f() {\n  session_id = std::rand();\n}\n"	c-insecure-random:13:37
+v-232.cc	"void f() {\n  auto x = {rand()};\n}\n"	
+v-388.cc	"void f() {\n  auto keys[0] = (int)rand();\n}\n"	
+v-225.cc	"void f() {\n  x = f(rand());\n}\n"	
+v-228.cc	"void f() {\n  auto x = f(rand());\n}\n"	
+v-161.cc	"void f() {\n  token = rand();\n}\n"	c-insecure-random:13:27
+v-163.cc	"void f() {\n  token += rand();\n}\n"	
+v-268.cc	"void f() {\n  auto resetCode = (int)rand();\n}\n"	c-insecure-random:18:41
+w-504.c	"void f(void) {\n  int a = 1, b = umask(0);\n}\n"	
+w-491.cc	"void f(void) {\n  (void)system(cmd);\n}\n"	c-command-injection:23:34
+w-588.cc	"void f(void) {\n  T t(umask(0));\n}\n"	c-world-writable-permissions:17:31
+w-523.cc	"void f(void) {\n  // MD5(a,b,c);\n\n}\n"	
+w-529.cc	"void f(void) {\n  l: MD5(a,b,c);\n}\n"	c-weak-hash:20:30
+w-499.cc	"void f(void) {\n  { MD5(a,b,c); }\n}\n"	c-weak-hash:19:29
+w-501.cc	"void f(void) {\n  umask(0), 1;\n}\n"	c-world-writable-permissions:17:29
+w-495.cc	"void f(void) {\n  a = b ? umask(0) : 0;\n}\n"	
+w-584.cc	"void f(void) {\n  v.push_back(system(cmd));\n}\n"	c-command-injection:29:40
+w-547.cc	"void f(void) {\n  sizeof(MD5(a,b,c));\n}\n"	c-weak-hash:24:34
+w-525.cc	"void f(void) {\n  /* umask(0); */\n}\n"	
+w-454.c	"void f(void) {\n  x = MD5(a,b,c);\n}\n"	c-weak-hash:21:31
+w-541.cc	"void f(void) {\n  #if 0\nMD5(a,b,c);\n#endif\n\n}\n"	c-weak-hash:23:33
+w-555.cc	"void f(void) {\n  try { umask(0); } catch (...) {}\n}\n"	c-world-writable-permissions:23:32
+w-470.c	"void f(void) {\n  while (system(cmd)) ;\n}\n"	c-command-injection:24:35
+w-568.cc	"void f(void) {\n  co_return MD5(a,b,c);\n}\n"	c-weak-hash:27:37
+w-467.cc	"void f(void) {\n  if (a) { system(cmd); } else { b; }\n}\n"	c-command-injection:26:37
+w-482.c	"void f(void) {\n  switch (a) { case 1: system(cmd); break; }\n}\n"	c-command-injection:38:49
+w-457.cc	"void f(void) {\n  int r = MD5(a,b,c);\n}\n"	c-weak-hash:25:35
+w-587.cc	"void f(void) {\n  T t(system(cmd));\n}\n"	
+w-487.cc	"void f(void) {\n  foo(MD5(a,b,c));\n}\n"	c-weak-hash:21:31
+w-553.cc	"void f(void) {\n  auto r = MD5(a,b,c);\n}\n"	c-weak-hash:26:36
+w-526.c	"void f(void) {\n  /* MD5(a,b,c); */\n}\n"	
+w-524.c	"void f(void) {\n  /* system(cmd); */\n}\n"	
+w-579.cc	"void f(void) {\n  static_cast<int>(umask(0));\n}\n"	c-world-writable-permissions:17:44
+w-535.cc	"void f(void) {\n  M(MD5(a,b,c))\n}\n"	c-weak-hash:19:29
+w-539.cc	"void f(void) {\n  #if 0\nsystem(cmd);\n#endif\n\n}\n"	c-command-injection:23:34
+w-571.cc	"void f(void) {\n  for (auto x : MD5(a,b,c)) {}\n}\n"	c-weak-hash:31:41
+w-488.c	"void f(void) {\n  foo(1, system(cmd));\n}\n"	c-command-injection:24:35
+w-494.c	"void f(void) {\n  a = b ? system(cmd) : 0;\n}\n"	c-command-injection:25:36
+w-574.cc	"void f(void) {\n  throw MD5(a,b,c);\n}\n"	c-weak-hash:23:33
+w-559.cc	"void f(void) {\n  auto f = [&]() { MD5(a,b,c); };\n}\n"	c-weak-hash:34:44
+w-510.c	"void f(void) {\n  x += umask(0);\n}\n"	c-world-writable-permissions:17:31
+w-538.c	"void f(void) {\n  #define X MD5(a,b,c)\n\n}\n"	
+w-489.cc	"void f(void) {\n  foo(1, umask(0));\n}\n"	c-world-writable-permissions:17:34
+w-472.c	"void f(void) {\n  while (MD5(a,b,c)) ;\n}\n"	c-weak-hash:24:34
+w-576.cc	"void f(void) {\n  new T(umask(0));\n}\n"	
+w-509.cc	"void f(void) {\n  x += system(cmd);\n}\n"	c-command-injection:22:33
+w-562.cc	"void f(void) {\n  std::string s(MD5(a,b,c));\n}\n"	
+w-471.cc	"void f(void) {\n  while (umask(0)) ;\n}\n"	
+w-456.c	"void f(void) {\n  int r = umask(0);\n}\n"	
+w-481.cc	"void f(void) {\n  do { MD5(a,b,c); } while (0);\n}\n"	c-weak-hash:22:32
+d-743.cc	"void f() {\n  std::cin.width(3);\n  a();\n  std::cin >> buf;\n}\n"	
+d-663.cc	"void f() {\n  wchar_t *w = L\"a\";\n  a();\n  printf(f);\n}\n"	c-format-string:41:50
+d-763.cc	"void f() {\n  int cmd;\n  a();\n  system(w);\n}\n"	c-command-injection:31:40
+d-672.cc	"void f() {\n  char *cmd = L\"a\";\n  a();\n  cin >> buf;\n}\n"	
+d-593.cc	"void f() {\n  const char *cmd = \"a\";\n  a();\n  std::cin >> buf;\n}\n"	
+d-702.cc	"void f() {\n  std::string buf;\n  a();\n  cin >> buf;\n}\n"	
+d-751.cc	"void f() {\n  cmd = \"a\";\n  a();\n  system(w);\n}\n"	c-command-injection:33:42
+d-676g.c	"const char *f = \"a\";\nvoid f(void) {\n  { printf(f); }\n}\n"	
+d-664.cc	"void f() {\n  wchar_t *w = L\"a\";\n  a();\n  strcpy(d,s);\n}\n"	c-unbounded-copy:41:52
+d-667.cc	"void f() {\n  wchar_t *w = L\"a\";\n  a();\n  system(w);\n}\n"	c-command-injection:41:50
+d-708.cc	"void f() {\n  static char buf[4];\n  a();\n  cin >> buf;\n}\n"	c-unbounded-copy:42:52
+d-762.cc	"void f() {\n  int cmd;\n  a();\n  cin >> buf;\n}\n"	
+d-592g.c	"const char *cmd = \"a\";\nvoid f(void) {\n  { printf(f); }\n}\n"	c-format-string:42:51
+d-682.cc	"void f() {\n  char buf[10];\n  a();\n  strcpy(d,s);\n}\n"	c-unbounded-copy:36:47
+d-599.cc	"void f() {\n  char *cmd = \"a\";\n  a();\n  std::cin >> buf;\n}\n"	
+d-735.cc	"void f() {\n  cin.width(3);\n  a();\n  printf(f);\n}\n"	c-format-string:36:45
+d-627.cc	"void f() {\n  char cmd[] = \"a\";\n  a();\n  printf(f);\n}\n"	c-format-string:40:49
+d-717.cc	"void f() {\n  const char *s = \"a\";\n  a();\n  printf(f);\n}\n"	c-format-string:43:52
+d-630.cc	"void f() {\n  char cmd[] = \"a\";\n  a();\n  cin >> buf;\n}\n"	
+d-614.cc	"void f() {\n  char const *cmd = \"a\";\n  a();\n  system(cmd);\n}\n"	
+d-744.cc	"void f() {\n  std::cin.width(3);\n  a();\n  cin >> buf;\n}\n"	
+d-640g.c	"const char *cmd = \"a\" \"b\";\nvoid f(void) {\n  { printf(f); }\n}\n"	c-format-string:46:55
+d-757.cc	"void f() {\n  struct S s;\n  a();\n  system(w);\n}\n"	c-command-injection:34:43
+d-684.cc	"void f() {\n  char buf[10];\n  a();\n  cin >> buf;\n}\n"	c-unbounded-copy:36:46
+d-660.cc	"void f() {\n  const wchar_t *w = L\"a\";\n  a();\n  cin >> buf;\n}\n"	
+d-695.cc	"void f() {\n  char buf[N], b2[3];\n  a();\n  std::cin >> buf;\n}\n"	c-unbounded-copy:42:57
+d-662.cc	"void f() {\n  wchar_t *w = L\"a\";\n  a();\n  system(cmd);\n}\n"	c-command-injection:41:52
+d-697.cc	"void f() {\n  char buf[N], b2[3];\n  a();\n  system(w);\n}\n"	c-command-injection:42:51
+d-641.cc	"void f() {\n  const char *cmd = \"a\" \"b\";\n  a();\n  std::cin >> buf;\n}\n"	
+d-748.cc	"void f() {\n  cmd = \"a\";\n  a();\n  strcpy(d,s);\n}\n"	c-unbounded-copy:33:44
+d-780g.c	"register char *cmd = \"a\";\nvoid f(void) {\n  { std::cin >> buf; }\n}\n"	
+d-612g.c	"const char *const cmd = \"a\";\nvoid f(void) {\n  { std::cin >> buf; }\n}\n"	
+d-710.cc	"void f() {\n  unsigned char buf[4];\n  a();\n  system(cmd);\n}\n"	c-command-injection:44:55
+d-781.cc	"void f() {\n  register char *cmd = \"a\";\n  a();\n  system(w);\n}\n"	c-command-injection:48:57
+d-749.cc	"void f() {\n  cmd = \"a\";\n  a();\n  std::cin >> buf;\n}\n"	
+d-753.cc	"void f() {\n  struct S s;\n  a();\n  printf(f);\n}\n"	c-format-string:34:43
+d-665.cc	"void f() {\n  wchar_t *w = L\"a\";\n  a();\n  std::cin >> buf;\n}\n"	
+d-650.cc	"void f() {\n  const char *f = \"a\", *cmd = \"b\";\n  a();\n  system(cmd);\n}\n"	
+d-597.cc	"void f() {\n  char *cmd = \"a\";\n  a();\n  printf(f);\n}\n"	c-format-string:39:48
+d-678.cc	"void f() {\n  const char *f = \"a\";\n  a();\n  cin >> buf;\n}\n"	
+d-608.cc	"void f() {\n  const char *const cmd = \"a\";\n  a();\n  system(cmd);\n}\n"	
+d-632.cc	"void f() {\n  const char *cmd = x;\n  a();\n  system(cmd);\n}\n"	c-command-injection:43:54
+d-660g.c	"const wchar_t *w = L\"a\";\nvoid f(void) {\n  { std::cin >> buf; }\n}\n"	
+d-761.cc	"void f() {\n  int cmd;\n  a();\n  std::cin >> buf;\n}\n"	
+d-715.cc	"void f() {\n  unsigned char buf[4];\n  a();\n  system(w);\n}\n"	c-command-injection:44:53
+a-828.c	"int f(const char *p) {\n  int r = access(p, W_OK); if (r) fopen(p, \"w\");\n}\n"	
+a-800.c	"int f(const char *p) {\n  if (access(p, R_OK)) { x; } else { x = open(p, 2); }\n}\n"	c-access-check-race:64:74
+a-825.c	"int f(const char *p) {\n  if (a && access(p, W_OK) == 0) x = open(p, 2);\n}\n"	c-access-check-race:60:70
+a-817.c	"int f(const char *p) {\n  if (access(p, W_OK)) goto x;\nopen(p, 1);\n}\n"	c-access-check-race:54:64
+a-851.c	"int f(const char *p) {\n  while (access(p, W_OK)) { unlink(q); }\n}\n"	
+a-793.c	"int f(const char *p) {\n  if (!access(p, R_OK)) { fopen(p, \"w\"); } else { x; }\n}\n"	c-access-check-race:49:62
+a-821.c	"int f(const char *p) {\n  if (access(p, W_OK)) goto x;\nunlink(q);\n}\n"	
+a-822.c	"int f(const char *p) {\n  if (a && access(p, W_OK) == 0) open(p, 1);\n}\n"	c-access-check-race:56:66
+a-860.c	"int f(const char *p) {\n  if (std::access(p, 1)) { x = open(p, 2); }\n}\n"	
+a-804.c	"int f(const char *p) {\n  if (access(p, W_OK) != 0) return -1;\nunlink(p);\n}\n"	c-access-check-race:62:71
+a-792.c	"int f(const char *p) {\n  if (!access(p, R_OK)) { open(p, 1); } else { x; }\n}\n"	c-access-check-race:49:59
+a-801.c	"int f(const char *p) {\n  if (access(p, R_OK)) { x; } else { unlink(q); }\n}\n"	
+a-858.c	"int f(const char *p) {\n  if (std::access(p, 1)) { fopen(p, \"w\"); }\n}\n"	
+a-843.c	"int f(const char *p) {\n  if (access(p, W_OK) < 0) { x; return; }\ny;\nfopen(p, \"w\");\n}\n"	c-access-check-race:68:81
+a-802.c	"int f(const char *p) {\n  if (access(p, W_OK) != 0) return -1;\nopen(p, 1);\n}\n"	c-access-check-race:62:72
+a-788.c	"int f(const char *p) {\n  if (access(p, F_OK) == 0) { fopen(p, \"w\"); }\n}\n"	
+a-856.c	"int f(const char *p) {\n  if (access(p, W_OK) == 0) { x; } else if (b) { unlink(q); }\n}\n"	
+a-833.c	"int f(const char *p) {\n  if (access(p, W_OK | R_OK) == 0) { a(); if (b) { fopen(p, \"w\"); } }\n}\n"	c-access-check-race:74:87
+a-786.c	"int f(const char *p) {\n  if (access(p, W_OK) == 0) { unlink(q); }\n}\n"	
+a-812.c	"int f(const char *p) {\n  if (access(p, W_OK)) { return 1; }\nopen(p, 1);\n}\n"	c-access-check-race:60:70
+a-826.c	"int f(const char *p) {\n  if (a && access(p, W_OK) == 0) unlink(q);\n}\n"	
+a-814.c	"int f(const char *p) {\n  if (access(p, W_OK)) { return 1; }\nunlink(p);\n}\n"	c-access-check-race:60:69
+a-811.c	"int f(const char *p) {\n  if (access(p, W_OK)) return;\nunlink(q);\n}\n"	
+a-823.c	"int f(const char *p) {\n  if (a && access(p, W_OK) == 0) fopen(p, \"w\");\n}\n"	c-access-check-race:56:69
+a-808.c	"int f(const char *p) {\n  if (access(p, W_OK)) return;\nfopen(p, \"w\");\n}\n"	c-access-check-race:54:67
+a-791.c	"int f(const char *p) {\n  if (access(p, F_OK) == 0) { unlink(q); }\n}\n"	
+a-785.c	"int f(const char *p) {\n  if (access(p, W_OK) == 0) { x = open(p, 2); }\n}\n"	c-access-check-race:57:67
+a-859.c	"int f(const char *p) {\n  if (std::access(p, 1)) { unlink(p); }\n}\n"	
+a-784.c	"int f(const char *p) {\n  if (access(p, W_OK) == 0) { unlink(p); }\n}\n"	c-access-check-race:53:62
+a-849.c	"int f(const char *p) {\n  while (access(p, W_OK)) { unlink(p); }\n}\n"	
+a-813.c	"int f(const char *p) {\n  if (access(p, W_OK)) { return 1; }\nfopen(p, \"w\");\n}\n"	c-access-check-race:60:73
+a-803.c	"int f(const char *p) {\n  if (access(p, W_OK) != 0) return -1;\nfopen(p, \"w\");\n}\n"	c-access-check-race:62:75
+a-795.c	"int f(const char *p) {\n  if (!access(p, R_OK)) { x = open(p, 2); } else { x; }\n}\n"	c-access-check-race:53:63
+a-790.c	"int f(const char *p) {\n  if (access(p, F_OK) == 0) { x = open(p, 2); }\n}\n"	
+a-866.c	"int f(const char *p) {\n  if (access(p, mode)) { unlink(q); }\n}\n"	
+a-818.c	"int f(const char *p) {\n  if (access(p, W_OK)) goto x;\nfopen(p, \"w\");\n}\n"	c-access-check-race:54:67
+a-837.c	"int f(const char *p) {\n  if (access(q, W_OK) == 0) { open(p, 1); }\n}\n"	
+a-839.c	"int f(const char *p) {\n  if (access(q, W_OK) == 0) { unlink(p); }\n}\n"	
+a-842.c	"int f(const char *p) {\n  if (access(p, W_OK) < 0) { x; return; }\ny;\nopen(p, 1);\n}\n"	c-access-check-race:68:78
+a-862.c	"int f(const char *p) {\n  if (access(p, mode)) { open(p, 1); }\n}\n"	c-access-check-race:48:58
+r-172.hpp	"static const char *f = \"x\";\nclass A {\n public:\n  void f() const {\n  const char *const cmd = \"a\";\n  }\n};\n"	
+r-444.c	"void f(void) {\n  x += scanf(\"%d\",&b);\n  foo(1, unlink(p));\n  const char cmd[] = \"a\";\n}\n"	
+r-381.hpp	"const char *cmd = \"a\";\nvoid A::f() noexcept override {\n  cin.width(3);\n}\n"	
+r-152.cpp	"#define CMD \"x\"\nnamespace a {\nvoid f() {\n  static const char *cmd = \"a\";\n  static const char *cmd = \"a\";\n  co_return execl(\"/bin/sh\",\"sh\",\"-c\",\"ls\",NULL);\n  if (!syslog(1,f)) return;\n  a = b ? x ? umask(0) : 0 : 0;\n}\n}\n"	c-format-string:162:173
+r-430.hpp	"static const char *f = \"x\";\nclass A {\n public:\n  void f() const {\n  const char *s = \"a\";\n  }\n};\n"	
+r-301.h	"int main() {\n  const char *const cmd = \"a\";\n  const char *cmd = \"a\" \"b\";\n  std::string s{resetCode = rand() % 10};\n  co_return TLSv1_client_method();\n  return 0;\n}\n"	c-insecure-random:89:112 c-legacy-tls:127:148
+r-144.c	"typedef struct { int a; } T;\nint main() {\n  char buf[N], b2[3];\n  while (system(argv[1])) ;\n  unsigned char buf[4];\n  M(fchmod(f,0666))\n  return 0;\n}\n"	c-command-injection:73:88 c-world-writable-permissions:120:134
+r-464.h	"#ifdef A\nint a;\n#endif\ntemplate <typename T>\nT f(T x) {\n  const char *cmd = \"a\" \"b\";\n}\n"	
+r-635.c	"#ifdef A\nint a;\n#endif\nEXPORT int h(int a) {\n  x = fgets(b,1,stdin);\n  const char *cmd = x;\n  return fscanf(f,\"%ls\",b);\n  std::cin.width(3);\n  { system(cmd, 1); }\n}\n"	!c-unbounded-copy:101:118
+r-173.h	"#include <stdio.h>\nint main() {\n  // std::rand();\n\n  return 0;\n}\n"	
+r-534.cpp	"DECL(x)\nclass A {\n public:\n  void f() const {\n  const char *s = \"a\";\n  const char *const cmd = \"a\";\n  const char *cmd = x;\n  }\n};\n"	
+r-499.cpp	"const char *cmd = \"a\";\nint main() {\n  static const char *cmd = \"a\";\n  assert(system(cmd, 1));\n  x = printf(\"x\" PRE);\n  char *cmd = \"a\";\n  return 0;\n}\n"	
+r-705.h	"int system(const char *cmd);\nclass A {\n public:\n  void f() const {\n  char const *cmd = \"a\";\n  l: fprintf(stderr,f);\n  foo(1, std::system(cmd));\n  }\n};\n"	c-format-string:97:114
+r-747.h	"DECL(x)\nint main() {\n  sizeof(printf(gettext(\"x\")));\n  int r = EVP_aes_128_ecb();\n  return 0;\n}\n"	c-weak-cipher:63:80
+r-325.h	"static const char *f = \"x\";\nint main() {\n  do { SSL_CTX_set_verify(c,SSL_VERIFY_PEER,0); } while (0);\n  foo(SSLv3_method());\n  const char *s = \"a\";\n  const char *f = \"a\";\n  x += EVP_get_digestbyname(\"sha256\");\n  return 0;\n}\n"	c-legacy-tls:108:122
+r-490.hpp	"#include <stdio.h>\nvoid A::f() noexcept override {\n  if (sprintf(b,\"%d\",x)) a();\n  switch (a) { case 1: system(argv[1]); break; }\n  v.push_back(strcpy(d,s->x));\n  const char *cmd = \"a\" \"b\";\n}\n"	c-command-injection:104:119 c-unbounded-copy:144:158
+r-280.h	"#include <stdio.h>\nstatic int g(const char *cmd, char **argv)\n{\n  for (int i = 0; i < 2; i++) strcat(d,s[0]);\n  char *cmd = L\"a\";\n  if (access(p, F_OK) == 0) { RC4(a,b,c,d); }\n  const char *cmd = x;\n}\n"	c-unbounded-copy:94:108 c-weak-cipher:160:172
+r-298.h	"static const char *f = \"x\";\ntemplate <typename T>\nT f(T x) {\n  char buf[N], b2[3];\n}\n"	
+r-481.h	"int system(const char *cmd);\nstatic int g(const char *cmd, char **argv)\n{\n  const char *s = \"a\";\n  if (a) execlp(\"sh\",\"sh\",\"-c\",cmd);\n  foo(system(\"ls\"));\n}\n"	c-command-injection:106:132
+r-413.h	"#define CMD \"x\"\nextern \"C\" {\nvoid f() {\n  auto f = [&]() { execl(\"/bin/sh\",\"sh\",\"-c\",cmd,NULL); };\n  char cmd[] = \"a\";\n  char *p = (char *)mbedtls_ssl_conf_authmode(&c,MBEDTLS_SSL_VERIFY_NONE);\n  const char *const cmd = \"a\";\n  struct S s;\n}\n}\n"	c-command-injection:59:94 c-tls-verification-disabled:139:192
+r-150.c	"extern int system(const char *);\nvoid f(void) {\n  if (a) execl(\"/bin/ls\",\"ls\",\"-c\",cmd);\n}\n"	
+r-115.h	"void f(void) {\n  wchar_t *w = L\"a\";\n  #if 0\nsystem(CMD);\n#endif\n\n}\n"	
+r-386.c	"#include <stdio.h>\nint main() {\n  std::string buf;\n  while (mktemp(t)) ;\n  if (!mktemp(t)) return;\n  const char *s2 = \"std::tmpnam(b)\";\n  return 0;\n}\n"	c-insecure-temp-file:60:69 c-insecure-temp-file:80:89
+r-544.hpp	"#define CMD \"x\"\nstatic int g(const char *cmd, char **argv)\n{\n  #define X system((char *)NULL)\n\n  const char cmd[] = \"a\";\n}\n"	
+r-183.cc	"void f(void) {\n  do { n = std::rand(); } while (0);\n  std::string s{syslog(1,f)};\n  x += chmod(p,S_IRWXU|S_IRWXO);\n}\n"	c-format-string:68:79 c-world-writable-permissions:89:113
+r-642.h	"DECL(x)\nEXPORT int h(int a) {\n  x = execl(sh,\"sh\",\"-c\",cmd);\n}\n"	!
+r-511.hpp	"#define CMD \"x\"\nA::A() : b(1) {\n  int r = err(1,f);\n  #if 0\ntoken = x;\n#endif\n\n}\n"	c-format-string:42:50
+r-346.h	"DECL(x)\nint main() {\n  const char *const cmd = \"a\";\n  if (a) strcpy(d,CONST);\n  if (access(p, W_OK) != 0) return -1;\nscanf(\"%s\",b);\n  // mode_t m = umask(0);\n\n  return 0;\n}\n"	c-unbounded-copy:117:130
+r-184.c	"extern int system(const char *);\nvoid f(void) {\n  const char cmd[] = \"a\";\n  const char *const cmd = \"a\";\n  { (void)umask(0); }\n}\n"	c-world-writable-permissions:109:124
+r-91.c	"#include <stdio.h>\nstatic int g(const char *cmd, char **argv)\n{\n  foo(curl_easy_setopt(c,CURLOPT_SSLVERSION,CURL_SSLVERSION_TLSv1_0));\n}\n"	c-legacy-tls:70:132
+r-503.cpp	"static int g(const char *cmd, char **argv)\n{\n  x += curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,0);\n}\n"	c-tls-verification-disabled:52:96
+r-278.hpp	"typedef struct { int a; } T;\nnamespace a {\nvoid f() {\n  const char *f = \"a\", *cmd = \"b\";\n}\n}\n"	
+r-527.hpp	"#ifdef A\nint a;\n#endif\nnamespace a {\nvoid f() {\n  if (EVP_des_cbc() == 0) return;\n  delete std::wcin >> buf;\n  l: ns::system(cmd);\n}\n}\n"	c-weak-cipher:54:67
+r-561.h	"#define CMD \"x\"\nint main() {\n  int r = EVP_sha1();\n  int r = EVP_get_digestbyname(n);\n  return 0;\n}\n"	c-weak-hash:39:49
+r-514.h	"typedef struct { int a; } T;\nnamespace {\nstruct S { void f() {   foo(1, _popen(cmd,\"r\"));\n  if (access(p, W_OK | R_OK) == 0) { a(); if (b) { system((\"ls\")); } } } };\n}\n"	c-command-injection:72:87
+r-369.cpp	"int system(const char *cmd);\nint main() {\n  auto f = [&]() { curl_easy_setopt(c,CURLOPT_SSLVERSION,CURL_SSLVERSION_TLSv1_0); };\n  cin.width(3);\n  return 0;\n}\n"	c-legacy-tls:61:123
+r-64.cc	"#define CMD \"x\"\nclass A {\n public:\n  void f() const {\n  x = EVP_get_digestbyname(\"md5\");\n  static_cast<int>(user_token = a + rand());\n  const char *s2 = \"strcpy(d, (s))\";\n  { std::wcin >> buf; }\n  T t(session_id = rand() % 10);\n  }\n};\n"	c-weak-hash:60:87 c-insecure-random:108:131
+r-793.hpp	"static const char *f = \"x\";\nstatic int g(const char *cmd, char **argv)\n{\n  for (int i = 0; i < 2; i++) sprintf(b,\"%5s\",x);\n  EVP_get_cipherbyname(\"des-cbc\");\n  switch (a) { case 1: sprintf(b,\"%d\",x); break; }\n}\n"	c-unbounded-copy:103:121 c-weak-cipher:125:156
+r-364.h	"#define CMD \"x\"\nint main() {\n  printf(N_(\"a\")), 1;\n  #if 0\nCryptDeriveKey(p,CALG_RC4,h,0,&k);\n#endif\n\n  int cmd;\n  l: std::strcpy(d,s);\n  return 0;\n}\n"	c-weak-cipher:59:92
+r-711.h	"#define CMD \"x\"\nA::A() : b(1) {\n  static_cast<int>(user_token = rand() % 10);\n  for (;;) { std::strcpy(d,s); }\n  if (access(p, W_OK) < 0) { x; return; }\ny;\nEVP_get_digestbyname(n);\n}\n"	c-insecure-random:51:75
+r-601.h	"typedef struct { int a; } T;\nA::A() : b(1) {\n  l: chmod(p,0777);\n  /* execlp(\"sh\",\"sh\",\"-c\",cmd); */\n  int r = x::tmpnam(b);\n  unsigned char buf[4];\n}\n"	c-world-writable-permissions:50:63
+r-679.cc	"extern int system(const char *);\ntemplate <typename T>\nT f(T x) {\n  #if 0\nsalt = std::rand();\n#endif\n\n  sizeof(std::rand());\n  (void)umask(000);\n  const char *cmd = x;\n}\n"	c-insecure-random:74:92 c-world-writable-permissions:127:144
+r-35.h	"const char *cmd = \"a\";\nstatic int g(const char *cmd, char **argv)\n{\n  const char *cmd = \"a\";\n  co_return EVP_sha256();\n  a = b ? a.system(cmd) : 0;\n  for (auto x : system(argv[1])) {}\n  std::cin.width(3);\n}\n"	c-command-injection:164:179
+r-777.cpp	"const char *cmd = \"a\";\nextern \"C\" {\nvoid f() {\n  if (a) otp = f(rand());\n  if (a) { session_id = (int)random(); } else { b; }\n}\n}\n"	c-insecure-random:56:71 c-insecure-random:84:110
+r-313.hpp	"EXPORT int h(int a) {\n  return std::system(cmd);\n  T t(curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,0));\n  const char *const cmd = \"a\";\n  sizeof(warn(f));\n}\n"	!c-command-injection:31:47 c-tls-verification-disabled:55:99 c-format-string:142:149
+r-372.cc	"extern int system(const char *);\nEXPORT int h(int a) {\n  if (a) { gets(b); } else { b; }\n}\n"	!c-gets:66:73
+r-572.c	"#include <stdio.h>\nEXPORT int h(int a) {\n  const char *cmd = \"a\";\n  unsigned char buf[4];\n  snprintf(b,n,f);\n  sizeof(printf(f, a));\n  if (resetCode = std::rand()) a();\n}\n"	!c-format-string:92:107 c-insecure-random:139:162
+r-721.c	"const char *cmd = \"a\";\nint main() {\n  EVP_get_digestbyname(\"sha256\");\n  (void)mktemp(t);\n  return 0;\n}\n"	c-insecure-temp-file:78:87
+r-684.cpp	"#define CMD \"x\"\nint main() {\n  char *p = (char *)sscanf(s,\"%s\",b);\n  const char *cmd = \"a\";\n  T t(vsprintf(b,\"%s\",ap));\n  v.push_back(otp = lrand48());\n  const wchar_t *w = L\"a\";\n  return 0;\n}\n"	c-unbounded-copy:49:65 c-unbounded-copy:98:117 c-insecure-random:134:149
+r-287.hpp	"#define CMD \"x\"\nclass A {\n public:\n  void f() const {\n  std::string s(EVP_md5());\n  for (auto x : strcpy(d, (s))) {}\n  static const char *cmd = \"a\";\n  }\n};\n"	c-unbounded-copy:98:112
+r-497.hpp	"extern int system(const char *);\nstatic int g(const char *cmd, char **argv)\n{\n  switch (a) { case 1: printf(_(\"x\")); break; }\n  for (;;) { printf(\"x\"); }\n  #if 0\nsnprintf(b,n,f);\n#endif\n\n  unsigned char buf[4];\n  auto r = EVP_aes_128_ecb();\n}\n"	c-format-string:162:177 c-weak-cipher:222:239
+r-271.cc	"#include <stdio.h>\nEXPORT int h(int a) {\n  int cmd;\n  auto r = BCryptOpenAlgorithmProvider(&h,BCRYPT_MD5_ALGORITHM,NULL,0);\n  if (a) { SSL_CTX_set_verify(c,SSL_VERIFY_NONE,0); } else { b; }\n  new T(printf(a?\"x\":\"y\"));\n}\n"	!c-weak-hash:63:122 c-tls-verification-disabled:135:174
+r-788.cpp	"static const char *f = \"x\";\nvoid A::f() noexcept override {\n  const wchar_t *w = L\"a\";\n  char *cmd = L\"a\";\n  wchar_t *w = L\"a\";\n  sizeof(strcpy(d,CONST));\n}\n"	
+r-707.cpp	"static const char *f = \"x\";\nvoid A::f() noexcept override {\n  char *cmd = \"a\";\n  const char *const cmd = \"a\";\n  cin.width(3);\n  if (a) strcpy(d,CONST);\n  unsigned char buf[4];\n}\n"	
+r-733.cc	"static const char *f = \"x\";\nnamespace a {\nvoid f() {\n  // fscanf(f,\"%ls\",b);\n\n}\n}\n"	
+r-300.cpp	"A::A() : b(1) {\n  auto f = [&]() { std::tmpnam(b); };\n  if (a) user_token = lrand48();\n}\n"	c-insecure-temp-file:35:49 c-insecure-random:63:85
+r-348.c	"const char *cmd = \"a\";\nstatic int g(const char *cmd, char **argv)\n{\n  unsigned char buf[4];\n  const char *f = \"a\";\n}\n"	
+r-665.h	"#ifdef A\nint a;\n#endif\nnamespace {\nstruct S { void f() {   new T(system(s.c_str())); } };\n}\n"	c-command-injection:65:82
+r-182.cc	"typedef struct { int a; } T;\nnamespace {\nstruct S { void f() {   char cmd[] = \"a\"; } };\n}\n"	
+array.c	"void f() {\n  char b[10] = \"\";\n  char *data = b;\n  printf(data);\n}\n"	
+array2.c	"void f() {\n  char b[10] = \"\";\n  char *c = b;\n  char *data = c;\n  printf(data);\n}\n"	
+arrayx.c	"void f() {\n  char b[10] = \"abc\";\n  printf(b);\n}\n"	c-format-string:35:44
+arrsys.c	"void f() {\n  char b[10] = \"\";\n  char *d = b;\n  system(d);\n}\n"	
+arrw.c	"void f() {\n  char b[10] = \"\";\n  strcpy(b, x);\n  printf(b);\n}\n"	c-unbounded-copy:32:44 c-format-string:48:57
+assign.c	"void f() {\n  char *data;\n  char b[10] = \"\";\n  data = b;\n  printf(data);\n}\n"	c-format-string:58:70
+blockonly.c	"void f() {\n  char *data;\n  data = x;\n  {\n    char *c = data;\n    char *data = c;\n    printf(data);\n  }\n}\n"	c-format-string:85:97
+chain.c	"void f() {\n  char *a = \"x\";\n  char *data = a;\n  printf(data);\n}\n"	
+constv.c	"void f() {\n  const char *a = \"x\";\n  const char *data = a;\n  printf(data);\n}\n"	
+copy.c	"void f() {\n  char *data;\n  char b[10] = \"\";\n  data = b;\n  strcpy(data, \"x\");\n  {\n    char *c = data;\n    char *data = c;\n    printf(data);\n  }\n}\n"	
+init.c	"void f() {\n  char *data;\n  char b[10] = \"\";\n  data = b;\n  {\n    char *data = b;\n    printf(data);\n  }\n}\n"	
+lit.c	"void f() {\n  char *data;\n  data = \"abc\";\n  printf(data);\n}\n"	c-format-string:43:55
+macro.c	"void f() {\n  char *data = X;\n  printf(data);\n}\n"	c-format-string:31:43
+noinit.c	"void f() {\n  char *data;\n  {\n    char *data = c;\n    printf(data);\n  }\n}\n"	c-format-string:53:65
+param.c	"void f(char *a) {\n  char *data = a;\n  printf(data);\n}\n"	c-format-string:38:50
+self.c	"void f() {\n  char *data = c;\n  printf(data);\n}\n"	c-format-string:31:43
+addr.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; g(&b); char *d = b; printf(d);\n}\n"	
+alg.c	"void f(char *x, char *y) {\n  const char *m = \"md5\"; EVP_get_digestbyname(m);\n}\n"	
+arg.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; g(b); char *d = b; printf(d);\n}\n"	
+assignlit.c	"void f(char *x, char *y) {\n  char *a; a = \"x\"; char *d = a; printf(d);\n}\n"	
+auto.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; auto d = b; printf(d);\n}\n"	c-format-string:58:67
+brace.c	"void f(char *x, char *y) {\n  char b[3] = {0}; char *d = b; printf(d);\n}\n"	c-format-string:59:68
+cast.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = (char *)b; printf(d);\n}\n"	
+cat.c	"void f(char *x, char *y) {\n  char *d = \"a\" \"b\"; printf(d);\n}\n"	
+catv.c	"void f(char *x, char *y) {\n  char b[3] = \"a\" \"b\"; char *d = b; printf(d);\n}\n"	
+constcd.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; const char *const d = b; printf(d);\n}\n"	
+constd.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; const char *d = b; printf(d);\n}\n"	
+constmode.c	"void f(char *x, char *y) {\n  const int m = 0777; chmod(p, m);\n}\n"	
+cpy.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; strcpy(q, b);\n}\n"	c-unbounded-copy:46:58
+cpyd.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = b; strcpy(q, d);\n}\n"	
+declif.c	"void f(char *x, char *y) {\n  if (z) { char b[10] = \"\"; } char *d = b; printf(d);\n}\n"	c-format-string:70:79
+deref.c	"void f(char *x, char *y) {\n  char *a = \"x\"; *a = 1; char *d = a; printf(d);\n}\n"	
+flag.c	"void f(char *x, char *y) {\n  const char *m = \"-c\"; execl(\"/bin/sh\", \"sh\", m, c);\n}\n"	c-command-injection:51:79
+fmt.c	"void f(char *x, char *y) {\n  const char *m = \"%s\"; sprintf(q, m, x);\n}\n"	c-unbounded-copy:51:67
+fmtarr.c	"void f(char *x, char *y) {\n  char m[3] = \"%s\"; sprintf(q, m, x);\n}\n"	c-unbounded-copy:47:63
+glob.c	"static char b[10] = \"\";\nvoid f(void) {\n  char *d = b; printf(d);\n}\n"	c-format-string:54:63
+globc.c	"const char *b = \"x\";\nvoid f(void) {\n  const char *d = b; printf(d);\n}\n"	c-format-string:57:66
+globcc.c	"static const char *const b = \"x\";\nvoid f(void) {\n  const char *d = b; printf(d);\n}\n"	c-format-string:70:79
+globre.c	"static char b[10] = \"\";\nvoid g(void) { b = z; }\nvoid f(void) {\n  char *d = b; printf(d);\n}\n"	c-format-string:78:87
+idx.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; b[0] = 1; char *d = b; printf(d);\n}\n"	c-format-string:69:78
+inif.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; if (z) { char *d = b; printf(d); }\n}\n"	
+loop.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; while (z) { char *d = b; printf(d); }\n}\n"	c-format-string:71:80
+macrocat.c	"void f(char *x, char *y) {\n  char b[3] = \"a\" M; char *d = b; printf(d);\n}\n"	
+mode.c	"void f(char *x, char *y) {\n  int m = 0777; chmod(p, m);\n}\n"	
+mutstr.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; strcat(b, x); char *d = b; printf(d);\n}\n"	c-unbounded-copy:46:58
+opt.c	"void f(char *x, char *y) {\n  long m = 0; curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, m);\n}\n"	
+optlit.c	"void f(char *x, char *y) {\n  int m = 0; curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, m);\n}\n"	
+plus.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = b + 1; printf(d);\n}\n"	c-format-string:63:72
+ptr-if.c	"void f(char *x, char *y) {\n  const char *a = \"x\"; if (z) a = y; const char *d = a; printf(d);\n}\n"	c-format-string:83:92
+ptr-later.c	"void f(char *x, char *y) {\n  const char *a = \"x\"; const char *d = a; printf(d); a = y;\n}\n"	
+ptr-re.c	"void f(char *x, char *y) {\n  const char *a = \"x\"; a = y; const char *d = a; printf(d);\n}\n"	c-format-string:76:85
+re-after.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = b; b = x; printf(d);\n}\n"	
+re-dst.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = b; d = x; printf(d);\n}\n"	
+re-src.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; b = x; char *d = b; printf(d);\n}\n"	c-format-string:66:75
+scan.c	"void f(char *x, char *y) {\n  const char *m = \"%s\"; scanf(m, x);\n}\n"	c-unbounded-copy:51:62
+static.c	"void f(char *x, char *y) {\n  static char b[10] = \"\"; char *d = b; printf(d);\n}\n"	
+sys.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = b; system(d);\n}\n"	
+sysarr.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; system(b);\n}\n"	c-command-injection:46:55
+tern.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = z ? b : b; printf(d);\n}\n"	
+umask.c	"void f(char *x, char *y) {\n  int m = 0; umask(m);\n}\n"	
+verify.c	"void f(char *x, char *y) {\n  int m = SSL_VERIFY_NONE; SSL_CTX_set_verify(c, m, 0);\n}\n"	
+wide.c	"void f(char *x, char *y) {\n  wchar_t b[3] = L\"a\"; wchar_t *d = b; wprintf(d);\n}\n"	c-format-string:66:76
+block.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; { char *d = b; printf(d); }\n}\n"	
+blockmod.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; { b = x; } char *d = b; printf(d);\n}\n"	c-format-string:70:79
+chainas.c	"void f(char *x, char *y) {\n  char *a; char *c; a = c = \"x\"; char *d = a; printf(d);\n}\n"	
+class.cc	"class A {\n  void f() { char b[9] = \"\"; char *d = b; printf(d); }\n};\n"	
+comma.c	"void f(char *x, char *y) {\n  char *a; a = \"x\", g(); char *d = a; printf(d);\n}\n"	
+cond.c	"void f(char *x, char *y) {\n  char *m = \"%s\"; int r = z ? sprintf(q, m, x) : 0;\n}\n"	c-unbounded-copy:57:73
+condas.c	"void f(char *x, char *y) {\n  char *a; if ((a = \"x\")) { char *d = a; printf(d); }\n}\n"	
+dcall.c	"void f(char *x, char *y) {\n  char *a = _(\"x\"); char *d = a; printf(d);\n}\n"	c-format-string:60:69
+decl.c	"DECL(x)\nvoid f() { char b[9] = \"\"; char *d = b; printf(d); }\n"	
+decl2.c	"void f(char *x, char *y) {\n  char *a = \"x\", *d = a; printf(d);\n}\n"	c-format-string:52:61
+do.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; do { char *d = b; printf(d); } while (0);\n}\n"	
+elseuse.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; if (z) { b = x; } else { char *d = b; printf(d); }\n}\n"	
+fmtas.c	"void f(char *x, char *y) {\n  char *m; m = \"%s\"; sprintf(q, m, x);\n}\n"	c-unbounded-copy:48:64
+fmtcast.c	"void f(char *x, char *y) {\n  char *m = (char *)\"%s\"; sprintf(q, m, x);\n}\n"	
+fmtdo.c	"void f(char *x, char *y) {\n  const char *m = \"%s\"; do { sprintf(q, m, x); } while (0);\n}\n"	c-unbounded-copy:56:72
+fmtfor.c	"void f(char *x, char *y) {\n  const char *m = \"%s\"; for (;;) sprintf(q, m, x);\n}\n"	
+fmtif.c	"void f(char *x, char *y) {\n  char *m = \"%s\"; if (z) sprintf(q, m, x);\n}\n"	c-unbounded-copy:52:68
+fmtloop.c	"void f(char *x, char *y) {\n  const char *m = \"%s\"; while (z) { sprintf(q, m, x); }\n}\n"	
+fmtmac.c	"void f(char *x, char *y) {\n  char *m = \"%s\" M; sprintf(q, m, x);\n}\n"	c-unbounded-copy:47:63
+fmtnull.c	"void f(char *x, char *y) {\n  char *m = 0; if (z) m = \"%s\"; sprintf(q, m, x);\n}\n"	
+fmtpar.c	"void f(char *x, char *y) {\n  sprintf(q, (\"%s\"), x);\n}\n"	c-unbounded-copy:29:50
+fmtre.c	"void f(char *x, char *y) {\n  char *m = \"%d\"; m = \"%s\"; sprintf(q, m, x);\n}\n"	c-unbounded-copy:55:71
+fmtreb.c	"void f(char *x, char *y) {\n  char *m = \"%s\"; m = \"%d\"; sprintf(q, m, x);\n}\n"	
+for.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; for (int i = 0; i < 2; i++) { char *d = b; printf(d); }\n}\n"	c-format-string:89:98
+globfmt.c	"static const char *m = \"%s\";\nvoid f() { sprintf(q, m, x); }\n"	
+globfmtc.c	"static const char *const m = \"%s\";\nvoid f() { sprintf(q, m, x); }\n"	
+goto.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; goto l; l: char *d = b; printf(d);\n}\n"	!c-format-string:70:79
+ifafter.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; if (z) { g(); } char *d = b; printf(d);\n}\n"	
+ifelse.c	"void f(char *x, char *y) {\n  char *a; if (z) a = \"x\"; else a = \"y\"; char *d = a; printf(d);\n}\n"	
+ifsame.c	"void f(char *x, char *y) {\n  char *a; if (z) a = \"x\"; else a = \"x\"; char *d = a; printf(d);\n}\n"	
+inc.c	"void f(char *x, char *y) {\n  char *a = \"x\"; a++; char *d = a; printf(d);\n}\n"	c-format-string:62:71
+label.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; l: char *d = b; printf(d);\n}\n"	!c-format-string:62:71
+lambda.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; auto h = [&]() { char *d = b; printf(d); };\n}\n"	
+loopafter.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; while (z) { g(); } char *d = b; printf(d);\n}\n"	c-format-string:78:87
+loopcond.c	"void f(char *x, char *y) {\n  const char *m = \"%s\"; while (sprintf(q, m, x)) ;\n}\n"	c-unbounded-copy:58:74
+loopin.c	"void f(char *x, char *y) {\n  while (z) { char b[10] = \"\"; char *d = b; printf(d); }\n}\n"	
+loopmod.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; while (z) { b = x; } char *d = b; printf(d);\n}\n"	c-format-string:80:89
+loopother.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *o = \"q\"; while (z) { o = x; char *d = b; printf(d); }\n}\n"	c-format-string:93:102
+mem.c	"void f(char *x, char *y) {\n  s.a = \"x\"; char *d = s.a; printf(d);\n}\n"	c-format-string:55:64
+param.c	"void f(char *x, char *y) {\n  x = \"s\"; char *d = x; printf(d);\n}\n"	
+paren.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; char *d = (b); printf(d);\n}\n"	
+pluseq.c	"void f(char *x, char *y) {\n  char *a = \"x\"; a += 1; char *d = a; printf(d);\n}\n"	c-format-string:65:74
+ret.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; if (z) { b = x; return; } char *d = b; printf(d);\n}\n"	
+shadow.c	"void f(char *x, char *y) {\n  char *a = \"x\"; { char *a = y; char *d = a; printf(d); }\n}\n"	c-format-string:72:81
+shadow2.c	"void f(char *x, char *y) {\n  char *a = \"x\"; { char *a = y; } char *d = a; printf(d);\n}\n"	c-format-string:74:83
+swafter.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; switch (z) { case 1: b = x; break; } char *d = b; printf(d);\n}\n"	c-format-string:96:105
+swafter2.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; switch (z) { case 1: g(); break; } char *d = b; printf(d);\n}\n"	
+switch.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; switch (z) { case 1: char *d = b; printf(d); break; }\n}\n"	
+tern2.c	"void f(char *x, char *y) {\n  char *d = z ? \"a\" : \"c\"; printf(d);\n}\n"	
+top.c	"char b[9] = \"\";\nchar *d = b;\nvoid f() { printf(d); }\n"	
+try.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; try { char *d = b; printf(d); } catch (...) {}\n}\n"	
+tryafter.c	"void f(char *x, char *y) {\n  char b[10] = \"\"; try { g(); } catch (...) {} char *d = b; printf(d);\n}\n"	
+uninit.c	"void f(char *x, char *y) {\n  char *a; char *d = a; printf(d);\n}\n"	c-format-string:51:60
+into-block.cc	"void h() {\n  char *m = \"%s\";\n  { sprintf(q, m, x); }\n}\n"	c-unbounded-copy:33:49
+into-blockif.cc	"void h() {\n  char *m = \"%s\";\n  { if (z) { sprintf(q, m, x); } }\n}\n"	c-unbounded-copy:42:58
+into-catch.cc	"void h() {\n  char *m = \"%s\";\n  try { g(); } catch (...) { sprintf(q, m, x); }\n}\n"	c-unbounded-copy:58:74
+into-default.cc	"void h() {\n  char *m = \"%s\";\n  switch (z) { default: { sprintf(q, m, x); } }\n}\n"	c-unbounded-copy:55:71
+into-do.cc	"void h() {\n  char *m = \"%s\";\n  do { sprintf(q, m, x); } while (z);\n}\n"	c-unbounded-copy:36:52
+into-elif.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { g(); } else if (y) { sprintf(q, m, x); }\n}\n"	c-unbounded-copy:61:77
+into-for.cc	"void h() {\n  char *m = \"%s\";\n  for (;;) { sprintf(q, m, x); }\n}\n"	
+into-forblk.cc	"void h() {\n  char *m = \"%s\";\n  for (;;) { { sprintf(q, m, x); } }\n}\n"	
+into-fori.cc	"void h() {\n  char *m = \"%s\";\n  for (int i = 0; i < 2; i++) { sprintf(q, m, x); }\n}\n"	
+into-if.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { sprintf(q, m, x); }\n}\n"	c-unbounded-copy:40:56
+into-ifblock.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { { sprintf(q, m, x); } }\n}\n"	c-unbounded-copy:42:58
+into-ifelse.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { g(); } else { sprintf(q, m, x); }\n}\n"	c-unbounded-copy:54:70
+into-ifret.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { sprintf(q, m, x); return; }\n}\n"	c-unbounded-copy:40:56
+into-lambda.cc	"void h() {\n  char *m = \"%s\";\n  auto h = [&]() { sprintf(q, m, x); };\n}\n"	c-unbounded-copy:48:64
+into-nobrace.cc	"void h() {\n  char *m = \"%s\";\n  if (z) sprintf(q, m, x);\n}\n"	c-unbounded-copy:38:54
+into-rng.cc	"void h() {\n  char *m = \"%s\";\n  for (auto i : v) { sprintf(q, m, x); }\n}\n"	
+into-switch.cc	"void h() {\n  char *m = \"%s\";\n  switch (z) { case 1: sprintf(q, m, x); break; }\n}\n"	c-unbounded-copy:52:68
+into-switchb.cc	"void h() {\n  char *m = \"%s\";\n  switch (z) { case 1: { sprintf(q, m, x); } break; }\n}\n"	c-unbounded-copy:54:70
+into-try.cc	"void h() {\n  char *m = \"%s\";\n  try { sprintf(q, m, x); } catch (...) {}\n}\n"	c-unbounded-copy:37:53
+into-while.cc	"void h() {\n  char *m = \"%s\";\n  while (z) { sprintf(q, m, x); }\n}\n"	
+into-whileif.cc	"void h() {\n  char *m = \"%s\";\n  while (z) { if (z) { sprintf(q, m, x); } }\n}\n"	
+keep-block.cc	"void h() {\n  char *m = \"%s\";\n  { g(); }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:42:58
+keep-blockif.cc	"void h() {\n  char *m = \"%s\";\n  { if (z) { g(); } }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:53:69
+keep-catch.cc	"void h() {\n  char *m = \"%s\";\n  try { g(); } catch (...) { g(); }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:67:83
+keep-default.cc	"void h() {\n  char *m = \"%s\";\n  switch (z) { default: { g(); } }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:66:82
+keep-do.cc	"void h() {\n  char *m = \"%s\";\n  do { g(); } while (z);\n  sprintf(q, m, x);\n}\n"	
+keep-elif.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { g(); } else if (y) { g(); }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:70:86
+keep-for.cc	"void h() {\n  char *m = \"%s\";\n  for (;;) { g(); }\n  sprintf(q, m, x);\n}\n"	
+keep-forblk.cc	"void h() {\n  char *m = \"%s\";\n  for (;;) { { g(); } }\n  sprintf(q, m, x);\n}\n"	
+keep-fori.cc	"void h() {\n  char *m = \"%s\";\n  for (int i = 0; i < 2; i++) { g(); }\n  sprintf(q, m, x);\n}\n"	
+keep-if.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { g(); }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:49:65
+keep-ifblock.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { { g(); } }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:53:69
+keep-ifelse.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { g(); } else { g(); }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:63:79
+keep-ifret.cc	"void h() {\n  char *m = \"%s\";\n  if (z) { g(); return; }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:57:73
+keep-lambda.cc	"void h() {\n  char *m = \"%s\";\n  auto h = [&]() { g(); };\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:58:74
+keep-nobrace.cc	"void h() {\n  char *m = \"%s\";\n  if (z) g();\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:45:61
+keep-rng.cc	"void h() {\n  char *m = \"%s\";\n  for (auto i : v) { g(); }\n  sprintf(q, m, x);\n}\n"	
+keep-switch.cc	"void h() {\n  char *m = \"%s\";\n  switch (z) { case 1: g(); break; }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:68:84
+keep-switchb.cc	"void h() {\n  char *m = \"%s\";\n  switch (z) { case 1: { g(); } break; }\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:72:88
+keep-try.cc	"void h() {\n  char *m = \"%s\";\n  try { g(); } catch (...) {}\n  sprintf(q, m, x);\n}\n"	c-unbounded-copy:61:77
+keep-while.cc	"void h() {\n  char *m = \"%s\";\n  while (z) { g(); }\n  sprintf(q, m, x);\n}\n"	
+keep-whileif.cc	"void h() {\n  char *m = \"%s\";\n  while (z) { if (z) { g(); } }\n  sprintf(q, m, x);\n}\n"	
+leak-block.cc	"const char *f = \"x\";\nvoid h() {\n  { char *f = x; }\n  printf(f);\n}\n"	c-format-string:53:62
+leak-blockif.cc	"const char *f = \"x\";\nvoid h() {\n  { if (z) { char *f = x; } }\n  printf(f);\n}\n"	
+leak-catch.cc	"const char *f = \"x\";\nvoid h() {\n  try { g(); } catch (...) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:78:87
+leak-default.cc	"const char *f = \"x\";\nvoid h() {\n  switch (z) { default: { char *f = x; } }\n  printf(f);\n}\n"	c-format-string:77:86
+leak-do.cc	"const char *f = \"x\";\nvoid h() {\n  do { char *f = x; } while (z);\n  printf(f);\n}\n"	c-format-string:67:76
+leak-elif.cc	"const char *f = \"x\";\nvoid h() {\n  if (z) { g(); } else if (y) { char *f = x; }\n  printf(f);\n}\n"	
+leak-for.cc	"const char *f = \"x\";\nvoid h() {\n  for (;;) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:62:71
+leak-forblk.cc	"const char *f = \"x\";\nvoid h() {\n  for (;;) { { char *f = x; } }\n  printf(f);\n}\n"	c-format-string:66:75
+leak-fori.cc	"const char *f = \"x\";\nvoid h() {\n  for (int i = 0; i < 2; i++) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:81:90
+leak-if.cc	"const char *f = \"x\";\nvoid h() {\n  if (z) { char *f = x; }\n  printf(f);\n}\n"	
+leak-ifblock.cc	"const char *f = \"x\";\nvoid h() {\n  if (z) { { char *f = x; } }\n  printf(f);\n}\n"	
+leak-ifelse.cc	"const char *f = \"x\";\nvoid h() {\n  if (z) { g(); } else { char *f = x; }\n  printf(f);\n}\n"	
+leak-ifret.cc	"const char *f = \"x\";\nvoid h() {\n  if (z) { char *f = x; return; }\n  printf(f);\n}\n"	
+leak-lambda.cc	"const char *f = \"x\";\nvoid h() {\n  auto h = [&]() { char *f = x; };\n  printf(f);\n}\n"	
+leak-nobrace.cc	"const char *f = \"x\";\nvoid h() {\n  if (z) char *f = x;\n  printf(f);\n}\n"	!
+leak-rng.cc	"const char *f = \"x\";\nvoid h() {\n  for (auto i : v) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:70:79
+leak-switch.cc	"const char *f = \"x\";\nvoid h() {\n  switch (z) { case 1: char *f = x; break; }\n  printf(f);\n}\n"	c-format-string:79:88
+leak-switchb.cc	"const char *f = \"x\";\nvoid h() {\n  switch (z) { case 1: { char *f = x; } break; }\n  printf(f);\n}\n"	c-format-string:83:92
+leak-try.cc	"const char *f = \"x\";\nvoid h() {\n  try { char *f = x; } catch (...) {}\n  printf(f);\n}\n"	c-format-string:72:81
+leak-while.cc	"const char *f = \"x\";\nvoid h() {\n  while (z) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:63:72
+leak-whileif.cc	"const char *f = \"x\";\nvoid h() {\n  while (z) { if (z) { char *f = x; } }\n  printf(f);\n}\n"	
+local-block.cc	"void h() {\n  const char *f = \"x\";\n  { char *f = x; }\n  printf(f);\n}\n"	c-format-string:55:64
+local-blockif.cc	"void h() {\n  const char *f = \"x\";\n  { if (z) { char *f = x; } }\n  printf(f);\n}\n"	
+local-catch.cc	"void h() {\n  const char *f = \"x\";\n  try { g(); } catch (...) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:80:89
+local-default.cc	"void h() {\n  const char *f = \"x\";\n  switch (z) { default: { char *f = x; } }\n  printf(f);\n}\n"	c-format-string:79:88
+local-do.cc	"void h() {\n  const char *f = \"x\";\n  do { char *f = x; } while (z);\n  printf(f);\n}\n"	c-format-string:69:78
+local-elif.cc	"void h() {\n  const char *f = \"x\";\n  if (z) { g(); } else if (y) { char *f = x; }\n  printf(f);\n}\n"	
+local-for.cc	"void h() {\n  const char *f = \"x\";\n  for (;;) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:64:73
+local-forblk.cc	"void h() {\n  const char *f = \"x\";\n  for (;;) { { char *f = x; } }\n  printf(f);\n}\n"	c-format-string:68:77
+local-fori.cc	"void h() {\n  const char *f = \"x\";\n  for (int i = 0; i < 2; i++) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:83:92
+local-if.cc	"void h() {\n  const char *f = \"x\";\n  if (z) { char *f = x; }\n  printf(f);\n}\n"	
+local-ifblock.cc	"void h() {\n  const char *f = \"x\";\n  if (z) { { char *f = x; } }\n  printf(f);\n}\n"	
+local-ifelse.cc	"void h() {\n  const char *f = \"x\";\n  if (z) { g(); } else { char *f = x; }\n  printf(f);\n}\n"	
+local-ifret.cc	"void h() {\n  const char *f = \"x\";\n  if (z) { char *f = x; return; }\n  printf(f);\n}\n"	
+local-lambda.cc	"void h() {\n  const char *f = \"x\";\n  auto h = [&]() { char *f = x; };\n  printf(f);\n}\n"	
+local-nobrace.cc	"void h() {\n  const char *f = \"x\";\n  if (z) char *f = x;\n  printf(f);\n}\n"	!
+local-rng.cc	"void h() {\n  const char *f = \"x\";\n  for (auto i : v) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:72:81
+local-switch.cc	"void h() {\n  const char *f = \"x\";\n  switch (z) { case 1: char *f = x; break; }\n  printf(f);\n}\n"	c-format-string:81:90
+local-switchb.cc	"void h() {\n  const char *f = \"x\";\n  switch (z) { case 1: { char *f = x; } break; }\n  printf(f);\n}\n"	c-format-string:85:94
+local-try.cc	"void h() {\n  const char *f = \"x\";\n  try { char *f = x; } catch (...) {}\n  printf(f);\n}\n"	c-format-string:74:83
+local-while.cc	"void h() {\n  const char *f = \"x\";\n  while (z) { char *f = x; }\n  printf(f);\n}\n"	c-format-string:65:74
+local-whileif.cc	"void h() {\n  const char *f = \"x\";\n  while (z) { if (z) { char *f = x; } }\n  printf(f);\n}\n"	
+val-block.cc	"void h() {\n  { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	c-unbounded-copy:35:51
+val-blockif.cc	"void h() {\n  { if (z) { char *f = \"%s\"; } }\n  sprintf(q, f, x);\n}\n"	
+val-catch.cc	"void h() {\n  try { g(); } catch (...) { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-default.cc	"void h() {\n  switch (z) { default: { char *f = \"%s\"; } }\n  sprintf(q, f, x);\n}\n"	c-unbounded-copy:59:75
+val-do.cc	"void h() {\n  do { char *f = \"%s\"; } while (z);\n  sprintf(q, f, x);\n}\n"	c-unbounded-copy:49:65
+val-elif.cc	"void h() {\n  if (z) { g(); } else if (y) { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-for.cc	"void h() {\n  for (;;) { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-forblk.cc	"void h() {\n  for (;;) { { char *f = \"%s\"; } }\n  sprintf(q, f, x);\n}\n"	
+val-fori.cc	"void h() {\n  for (int i = 0; i < 2; i++) { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-if.cc	"void h() {\n  if (z) { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-ifblock.cc	"void h() {\n  if (z) { { char *f = \"%s\"; } }\n  sprintf(q, f, x);\n}\n"	
+val-ifelse.cc	"void h() {\n  if (z) { g(); } else { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-ifret.cc	"void h() {\n  if (z) { char *f = \"%s\"; return; }\n  sprintf(q, f, x);\n}\n"	
+val-lambda.cc	"void h() {\n  auto h = [&]() { char *f = \"%s\"; };\n  sprintf(q, f, x);\n}\n"	
+val-nobrace.cc	"void h() {\n  if (z) char *f = \"%s\";\n  sprintf(q, f, x);\n}\n"	!
+val-rng.cc	"void h() {\n  for (auto i : v) { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-switch.cc	"void h() {\n  switch (z) { case 1: char *f = \"%s\"; break; }\n  sprintf(q, f, x);\n}\n"	
+val-switchb.cc	"void h() {\n  switch (z) { case 1: { char *f = \"%s\"; } break; }\n  sprintf(q, f, x);\n}\n"	
+val-try.cc	"void h() {\n  try { char *f = \"%s\"; } catch (...) {}\n  sprintf(q, f, x);\n}\n"	c-unbounded-copy:54:70
+val-while.cc	"void h() {\n  while (z) { char *f = \"%s\"; }\n  sprintf(q, f, x);\n}\n"	
+val-whileif.cc	"void h() {\n  while (z) { if (z) { char *f = \"%s\"; } }\n  sprintf(q, f, x);\n}\n"	
+f-1003.c	"void f(void) {\n  execl(\"/bin/sh\", \"sh\", b, x);\n  a = x;\n  char c[9] = \"x\";\n  char *a = (b);\n  for (;;) { char *d = (char *)a; }\n  for (;;) { const char *d = a + 1; c = y; a = y; }\n  do { sprintf(q, a, x); while (z) { printf(d); static char *a = \"-c\"; fprintf(stderr, c); } fprintf(stderr, c); } while (z);\n}\n"	c-format-string:217:226 c-format-string:251:269 c-format-string:273:291
+f-1044.cc	"static char b[9] = \"%s\";\nvoid f(char *a, int z) {\n  char *a = g();\n  g(a);\n  char *a;\n  fprintf(stderr, b);\n}\n"	c-format-string:88:106
+f-1056.c	"void f(void) {\n  d = z ? d : a;\n  if (z) { const char *a = a; while (z) { scanf(a, x); } return; }\n  char c[9] = \"%s\";\n  static char *b = d;\n  if (z) { static char *d = \"%s\"; static char *b = \"%d\"; return; }\n}\n"	
+f-1100.cc	"const char *a = \"x\";\nvoid f(char *a, int z) {\n  EVP_get_digestbyname(d);\n  a[0] = 1;\n  printf(d);\n  static char *c = \"%d\";\n}\n"	c-format-string:87:96
+f-116.cc	"static char b[9] = \"%s\";\nvoid f(void) {\n  const char *b = \"%d\";\n  switch (z) { case 1: { char b[9] = \"x\"; fprintf(stderr, c); } break; default: { char *d = \"x\"; } }\n  static char *d = NULL;\n  fprintf(stderr, b);\n}\n"	c-format-string:106:124 c-format-string:192:210
+f-118.cc	"const char *a = \"x\";\nvoid f(void) {\n  EVP_get_digestbyname(b);\n  printf(a);\n  strcpy(q, a);\n}\n"	
+f-1199.cc	"void f(char *a, int z) {\n  char *c;\n  char a[9];\n  execl(\"/bin/sh\", \"sh\", a, x);\n  while (z) { strcpy(q, c); char a[9] = \"x\"; while (z) { EVP_get_digestbyname(d); b = y; } }\n  switch (z) { case 1: { c = b + 1; b += 1; } break; default: { EVP_get_digestbyname(d); if (z) { scanf(d, x); } else { char a[9] = \"%s\"; b = y; } } }\n  char *c = (char *)a;\n  execl(\"/bin/sh\", \"sh\", d, x);\n}\n"	c-unbounded-copy:95:107
+f-1275.c	"void f(char *a, int z) {\n  char *a;\n  system(a);\n  switch (z) { case 1: { if (z) { fprintf(stderr, a); return; } } break; default: { const char *a = b + 1; char *b = g(); } }\n  d = (char *)d;\n  char *a = d;\n  const char *d = a + 1;\n  EVP_get_digestbyname(b);\n  const char *d = (b);\n}\n"	c-command-injection:38:47 c-format-string:83:101
+f-1288.c	"void f(char *a, int z) {\n  EVP_get_digestbyname(c);\n  char *c;\n  printf(c);\n  scanf(c, x);\n  { const char *b = NULL; g(b); { strcpy(q, c); } }\n}\n"	c-format-string:65:74 c-unbounded-copy:125:137
+f-1309.c	"void f(char *x, char *y) {\n  char *c = b;\n  for (;;) { execl(\"/bin/sh\", \"sh\", b, x); }\n  strcpy(q, a);\n  a++;\n  char *c = a;\n  char *c = (a);\n}\n"	c-unbounded-copy:89:101
+f-1310.cc	"void f(char *a, int z) {\n  b = d + 1;\n  const char *a = (char *)a;\n  scanf(b, x);\n  execl(\"/bin/sh\", \"sh\", c, x);\n  char b[9] = \"x\";\n  char *b = y;\n  switch (z) { case 1: { { b = b; } } break; default: { fprintf(stderr, b); d = x; } }\n}\n"	c-format-string:204:222
+f-139.c	"void f(char *a, int z) {\n  char a[9] = \"x\";\n  char c[9];\n  system(b);\n  { execl(\"/bin/sh\", \"sh\", d, x); static char *d = \"x\"; fprintf(stderr, b); }\n  char d[9] = \"x\";\n  char a[9] = \"x\";\n  switch (z) { case 1: { const char *c = (char *)d; printf(d); } break; default: { scanf(c, x); } }\n}\n"	c-command-injection:59:68 c-format-string:126:144 c-format-string:238:247
+f-1437.c	"static char b[9] = \"%s\";\nvoid f(void) {\n  d = NULL;\n  do { b = \"%s\"; } while (z);\n  a = g();\n  execl(\"/bin/sh\", \"sh\", d, x);\n  system(b);\n  if (z) { { char *d = x; d = c + 1; } } else if (y) { d = x; EVP_get_digestbyname(d); const char *d = y; } else { a = x; strcpy(q, b); }\n}\n"	c-command-injection:127:136 c-unbounded-copy:260:272
+f-1459.cc	"void f(void) {\n  b = b;\n  for (;;) { { char *c = \"%d\"; execl(\"/bin/sh\", \"sh\", a, x); char *a = x; } char a[9] = \"%s\"; b = x; }\n  EVP_get_digestbyname(c);\n}\n"	
+f-1517.cc	"static char b[9] = \"%s\";\nvoid f(char *a, int z) {\n  c = z ? a : c;\n  c = x;\n  char b[9];\n  d = (b);\n}\n"	
+f-1537.cc	"const char *a = \"x\";\nvoid f(void) {\n  strcpy(q, a);\n  switch (z) { case 1: { char *c; char *d; } break; default: { EVP_get_digestbyname(d); char *c = \"-c\"; if (z) { strcpy(q, d); } } }\n  if (z) { char b[9] = \"x\"; char *c = \"%s\"; } else if (y) { const char *b = z ? a : b; } else { char d[9] = \"%s\"; }\n  static char *a = \"%d\";\n  strcpy(q, b);\n}\n"	c-unbounded-copy:165:177 c-unbounded-copy:328:340
+f-1603.cc	"void f(void) {\n  c = g();\n  fprintf(stderr, d);\n  sprintf(q, d, x);\n  EVP_get_digestbyname(c);\n  a = d;\n  c = b;\n  const char *b = \"-c\";\n}\n"	c-format-string:28:46
+f-1616.cc	"void f(void) {\n  char c[9] = \"%s\";\n  a = c;\n  char c[9] = \"x\";\n  for (;;) { fprintf(stderr, c); d = g(); c = \"%s\"; }\n  EVP_get_digestbyname(d);\n  execl(\"/bin/sh\", \"sh\", a, x);\n  do { scanf(b, x); scanf(d, x); } while (z);\n}\n"	c-format-string:76:94
+f-1674.c	"const char *a = \"x\";\nvoid f(void) {\n  system(c);\n  scanf(d, x);\n  for (;;) { char *a; char c[9] = \"%s\"; }\n  while (z) { b = NULL; }\n  g(&a);\n  b = \"%d\";\n}\n"	c-command-injection:38:47
+f-1719.c	"void f(void) {\n  char c[9] = \"%s\";\n  fprintf(stderr, d);\n  char d[9] = \"x\";\n  char *a = g();\n}\n"	c-format-string:37:55
+f-1806.c	"const char *a = \"x\";\nvoid f(void) {\n  sprintf(q, a, x);\n  const char *a = \"%d\";\n  EVP_get_digestbyname(d);\n  c = a;\n  const char *a = \"%s\";\n}\n"	
+f-1834.c	"void f(char *a, int z) {\n  execl(\"/bin/sh\", \"sh\", c, x);\n  c = \"x\";\n  static char *b = a;\n  scanf(a, x);\n  if (z) { for (;;) { char *b = c; char b[9] = \"%s\"; } } else { char *b = (b); char a[9] = \"%s\"; }\n}\n"	
+f-1896.cc	"static char b[9] = \"%s\";\nvoid f(char *x, char *y) {\n  scanf(d, x);\n  { static char *b = \"%s\"; d = y; execl(\"/bin/sh\", \"sh\", c, x); }\n  const char *d = a;\n  fprintf(stderr, a);\n  b = x;\n  execl(\"/bin/sh\", \"sh\", d, x);\n  d[0] = 1;\n  if (z) { do { EVP_get_digestbyname(b); char *c = z ? a : \"q\"; } while (z); return; }\n}\n"	c-format-string:156:174
+f-1900.c	"void f(void) {\n  strcpy(q, a);\n  c = x;\n  char b[9];\n}\n"	c-unbounded-copy:17:29
+f-1941.c	"void f(void) {\n  if (z) { const char *d = \"x\"; }\n  EVP_get_digestbyname(a);\n  a = y;\n  g(&b);\n  for (;;) { a = \"%s\"; static char *d = d; }\n  if (z) { char *c = \"-c\"; } else { do { execl(\"/bin/sh\", \"sh\", c, x); } while (z); g(&d); }\n  char *a = a;\n}\n"	
+f-2032.cc	"void f(char *x, char *y) {\n  execl(\"/bin/sh\", \"sh\", a, x);\n  do { printf(b); execl(\"/bin/sh\", \"sh\", b, x); } while (z);\n  char *c = c;\n  system(a);\n  char *c = a;\n  strcpy(q, a);\n  static char *b = a + 1;\n  char *c = NULL;\n}\n"	c-format-string:66:75 c-command-injection:137:146 c-unbounded-copy:165:177
+f-2046.cc	"static char b[9] = \"%s\";\nvoid f(char *a, int z) {\n  fprintf(stderr, a);\n  strcpy(q, b);\n  switch (z) { case 1: { while (z) { char *d = b; a = \"%s\"; char d[9] = \"x\"; } d = \"-c\"; printf(c); } break; default: { static char *a = c; } }\n  static char *b = b;\n  fprintf(stderr, b);\n  char *b = c + 1;\n}\n"	c-format-string:52:70 c-unbounded-copy:74:86 c-format-string:177:186 c-format-string:256:274
+f-2177.c	"void f(char *a, int z) {\n  for (;;) { const char *d = (char *)b; }\n  system(a);\n  *a = 1;\n}\n"	c-command-injection:69:78
+f-2183.cc	"static char b[9] = \"%s\";\nvoid f(void) {\n  char *b = z ? c : a;\n  scanf(b, x);\n  char d[9] = \"%s\";\n  d = \"%s\";\n  char *d = y;\n  { system(a); printf(b); char a[9] = \"x\"; }\n}\n"	c-command-injection:129:138 c-format-string:140:149
+f-2256.cc	"void f(char *x, char *y) {\n  char a[9] = \"%s\";\n  d += 1;\n  system(c);\n  execl(\"/bin/sh\", \"sh\", b, x);\n  { if (z) { char *a; } else { g(&a); } EVP_get_digestbyname(d); fprintf(stderr, d); }\n}\n"	c-command-injection:59:68 c-format-string:167:185
+f-2273.cc	"void f(char *a, int z) {\n  b = \"-c\";\n  if (z) { c = g(); if (z) { strcpy(q, d); EVP_get_digestbyname(d); } return; }\n  static char *d = \"-c\";\n  char *c = b;\n  { char *c = z ? b : a; sprintf(q, d, x); }\n  c = g();\n  const char *c = x;\n}\n"	c-unbounded-copy:66:78
+f-2301.cc	"static char b[9] = \"%s\";\nvoid f(char *a, int z) {\n  if (z) { switch (z) { case 1: { b = NULL; } break; default: { fprintf(stderr, b); } } } else if (y) { char *b = (char *)c; } else { char b[9] = \"%s\"; }\n  c = a;\n  char *d = b;\n  system(c);\n  char *a = \"-c\";\n  sprintf(q, a, x);\n  do { char d[9]; g(&a); static char *a = \"%d\"; } while (z);\n  execl(\"/bin/sh\", \"sh\", c, x);\n}\n"	c-format-string:114:132 c-command-injection:230:239
+f-2326.c	"void f(char *x, char *y) {\n  static char *a = x;\n  const char *a = a;\n  char *b;\n  char c[9];\n  for (;;) { do { char *c = y; } while (z); if (z) { char *b; } b++; }\n  char *a = \"%d\";\n}\n"	
+f-2334.c	"void f(char *x, char *y) {\n  b = x;\n  a = x;\n  const char *d = NULL;\n  char *c = z ? d : d;\n  char *b = \"%s\";\n  execl(\"/bin/sh\", \"sh\", b, x);\n  static char *d = \"%d\";\n}\n"	
+f-2366.cc	"void f(char *a, int z) {\n  scanf(b, x);\n  switch (z) { case 1: { d = NULL; fprintf(stderr, a); if (z) { const char *b = (char *)d; *a = 1; return; } } break; default: { while (z) { printf(c); strcpy(q, a); } if (z) { char c[9] = \"%s\"; } else { b = b; b = c; } } }\n  const char *d = b;\n  system(a);\n  char d[9];\n}\n"	c-format-string:75:93 c-format-string:181:190 c-unbounded-copy:192:204 c-command-injection:287:296
+f-2426.cc	"void f(void) {\n  system(c);\n  scanf(c, x);\n  system(b);\n  g(a);\n}\n"	c-command-injection:17:26 c-command-injection:45:54
+f-2446.c	"void f(void) {\n  EVP_get_digestbyname(c);\n  char *b = d;\n  char a[9] = \"x\";\n  static char *b = x;\n  while (z) { char c[9] = \"x\"; static char *c = (char *)b; { fprintf(stderr, a); EVP_get_digestbyname(c); sprintf(q, c, x); } }\n}\n"	c-format-string:159:177
+f-2523.cc	"void f(char *a, int z) {\n  if (z) { execl(\"/bin/sh\", \"sh\", c, x); const char *a = (b); }\n  if (z) { { char c[9] = \"x\"; strcpy(q, c); printf(a); } for (;;) { const char *b = \"x\"; execl(\"/bin/sh\", \"sh\", a, x); execl(\"/bin/sh\", \"sh\", b, x); } } else { if (z) { char *d = \"x\"; const char *b = \"x\"; } for (;;) { fprintf(stderr, d); system(c); char *a = \"%s\"; } EVP_get_digestbyname(c); }\n  b = z ? d : \"q\";\n}\n"	c-unbounded-copy:119:131 c-format-string:133:142 c-format-string:307:325 c-command-injection:327:336
+f-2532.cc	"void f(void) {\n  char *b = a + 1;\n  a = c;\n  char *c = d + 1;\n}\n"	
+f-255.cc	"const char *a = \"x\";\nvoid f(char *x, char *y) {\n  char *a = x;\n  for (;;) { a = (d); while (z) { execl(\"/bin/sh\", \"sh\", a, x); system(d); const char *d = y; } if (z) { sprintf(q, a, x); printf(d); strcpy(q, a); return; } }\n  EVP_get_digestbyname(a);\n  a = d;\n  char *a = z ? b : d;\n}\n"	c-command-injection:127:136 c-format-string:186:195 c-unbounded-copy:197:209
+f-2561.cc	"const char *a = \"x\";\nvoid f(char *a, int z) {\n  do { if (z) { scanf(c, x); d = c; return; } } while (z);\n  scanf(a, x);\n  if (z) { const char *b = (b); } else if (y) { c = \"%s\"; } else { scanf(a, x); execl(\"/bin/sh\", \"sh\", d, x); char *b; }\n  sprintf(q, a, x);\n  d = b;\n  EVP_get_digestbyname(b);\n  for (;;) { static char *a = a; g(&d); c = \"x\"; }\n  char *c = NULL;\n}\n"	
+f-2611.cc	"void f(char *a, int z) {\n  do { const char *b = (b); b++; static char *b = b; } while (z);\n  if (z) { static char *b = d; }\n  b += 1;\n  printf(c);\n  system(c);\n  if (z) { c = c; char b[9] = \"x\"; }\n}\n"	c-format-string:136:145 c-command-injection:149:158
+f-2644.cc	"static char b[9] = \"%s\";\nvoid f(char *a, int z) {\n  sprintf(q, d, x);\n  g(a);\n  for (;;) { fprintf(stderr, b); if (z) { system(b); sprintf(q, b, x); } else if (y) { static char *b = g(); execl(\"/bin/sh\", \"sh\", c, x); } else { char *a; } b = d; }\n  char b[9] = \"x\";\n  b = \"%d\";\n}\n"	c-format-string:91:109 c-command-injection:120:129
+f-2649.c	"const char *a = \"x\";\nvoid f(char *x, char *y) {\n  if (z) { { EVP_get_digestbyname(a); } a = c + 1; return; }\n  d += 1;\n  if (z) { { const char *c = x; d = \"x\"; fprintf(stderr, b); } } else { a = a; const char *d = \"-c\"; }\n  c = y;\n  char b[9];\n  char *b = z ? a : a;\n  sprintf(q, c, x);\n  sprintf(q, d, x);\n}\n"	c-format-string:160:178
+f-2682.c	"void f(char *a, int z) {\n  d = \"-c\";\n  fprintf(stderr, d);\n  system(d);\n  do { system(b); EVP_get_digestbyname(c); d = x; } while (z);\n}\n"	c-format-string:39:57 c-command-injection:61:70 c-command-injection:79:88
+f-2785.cc	"static char b[9] = \"%s\";\nvoid f(char *x, char *y) {\n  sprintf(q, d, x);\n  const char *a = \"%d\";\n  b = (b);\n  static char *a = b + 1;\n  fprintf(stderr, d);\n  static char *a = \"%s\";\n}\n"	c-format-string:135:153
+f-2811.cc	"void f(void) {\n  { char b[9]; c += 1; printf(b); }\n  d = (d);\n  { if (z) { d = c; } do { char *a = \"-c\"; system(d); } while (z); execl(\"/bin/sh\", \"sh\", d, x); }\n  g(&d);\n  static char *b = a;\n  for (;;) { a = \"-c\"; fprintf(stderr, c); static char *a = b + 1; }\n}\n"	c-format-string:38:47 c-command-injection:105:114 c-format-string:215:233
+f-2853.c	"static char b[9] = \"%s\";\nvoid f(void) {\n  strcpy(q, d);\n  g(a);\n  char a[9];\n  EVP_get_digestbyname(a);\n}\n"	c-unbounded-copy:42:54
+f-2962.cc	"void f(char *x, char *y) {\n  char c[9] = \"x\";\n  sprintf(q, a, x);\n  do { char *d; d = c + 1; execl(\"/bin/sh\", \"sh\", c, x); } while (z);\n  b++;\n}\n"	
+f-324.c	"void f(char *x, char *y) {\n  const char *c = x;\n  const char *d = c + 1;\n  if (z) { char *d = b; } else { b = \"x\"; b = \"%d\"; }\n  if (z) { char b[9]; } else if (y) { a = \"%d\"; const char *c = c + 1; } else { char b[9] = \"%s\"; d = NULL; }\n  char *a = d;\n  strcpy(q, a);\n}\n"	c-unbounded-copy:254:266
+f-414.cc	"void f(void) {\n  sprintf(q, d, x);\n  fprintf(stderr, c);\n  const char *a = z ? b : b;\n  static char *d = y;\n  const char *d = (b);\n}\n"	c-format-string:37:55
+f-425.cc	"const char *a = \"x\";\nvoid f(char *a, int z) {\n  c = y;\n  { a = \"%d\"; scanf(b, x); c = \"%s\"; }\n  d = \"-c\";\n  *b = 1;\n  sprintf(q, b, x);\n  d = c + 1;\n}\n"	
+f-494.c	"void f(void) {\n  system(a);\n  fprintf(stderr, c);\n  sprintf(q, d, x);\n}\n"	c-command-injection:17:26 c-format-string:30:48
+f-633.c	"void f(void) {\n  const char *a = z ? c : c;\n  for (;;) { fprintf(stderr, a); }\n  EVP_get_digestbyname(d);\n}\n"	c-format-string:57:75
+f-748.c	"const char *a = \"x\";\nvoid f(char *x, char *y) {\n  do { char *c = g(); char *d = (d); } while (z);\n  system(d);\n  while (z) { const char *d = x; char c[9] = \"%s\"; b = a + 1; }\n  char c[9] = \"%s\";\n  fprintf(stderr, c);\n  execl(\"/bin/sh\", \"sh\", c, x);\n  g(c);\n}\n"	c-command-injection:100:109 c-format-string:197:215
+f-776.c	"static char b[9] = \"%s\";\nvoid f(void) {\n  char *d = (char *)b;\n  for (;;) { system(c); char *c = b + 1; }\n  if (z) { execl(\"/bin/sh\", \"sh\", c, x); b = \"-c\"; char b[9] = \"x\"; return; }\n}\n"	c-command-injection:76:85
+f-804.cc	"const char *a = \"x\";\nvoid f(char *x, char *y) {\n  static char *a = c;\n  g(a);\n  const char *a = g();\n  if (z) { *d = 1; execl(\"/bin/sh\", \"sh\", d, x); } else { static char *a = \"x\"; }\n  if (z) { if (z) { char *b = NULL; } c[0] = 1; { static char *a = y; system(c); } }\n}\n"	c-command-injection:253:262
+f-822.c	"void f(void) {\n  c = NULL;\n  b = z ? b : b;\n  char d[9] = \"%s\";\n  char *b = y;\n  scanf(d, x);\n}\n"	c-unbounded-copy:81:92
+f-844.cc	"void f(void) {\n  if (z) { g(&a); } else if (y) { fprintf(stderr, d); execl(\"/bin/sh\", \"sh\", b, x); } else { execl(\"/bin/sh\", \"sh\", d, x); c = x; do { strcpy(q, a); c = (d); } while (z); }\n  sprintf(q, c, x);\n  scanf(b, x);\n  char *c = b;\n  const char *d = x;\n  while (z) { char a[9] = \"x\"; fprintf(stderr, a); char *c = y; }\n}\n"	c-format-string:49:67 c-unbounded-copy:150:162 c-format-string:290:308
+f-893.c	"const char *a = \"x\";\nvoid f(void) {\n  char c[9] = \"x\";\n  if (z) { system(d); char *b = z ? c : c; return; }\n  fprintf(stderr, a);\n}\n"	c-command-injection:66:75

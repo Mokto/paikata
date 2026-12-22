@@ -14,6 +14,10 @@ pub(super) enum Kind {
     Meta,
     /// `...`
     Dots,
+    /// `<... x ...>`
+    Deep,
+    /// A string literal, by its contents.
+    Lit,
     /// Unordered fields: a YAML mapping or a Terraform body.
     Map,
     Pair,
@@ -51,10 +55,14 @@ impl Node {
         }
     }
     fn same(&self, other: &Node) -> bool {
-        self.kind == other.kind
-            && self.text == other.text
-            && self.kids.len() == other.kids.len()
-            && self.kids.iter().zip(&other.kids).all(|(a, b)| a.same(b))
+        // A variable is the same one whatever string it holds.
+        let held = |n: &Node| n.kind == Kind::Str && n.kids.iter().all(|k| k.kind == Kind::Lit);
+        if self.kind != other.kind || self.text != other.text {
+            return false;
+        }
+        held(self) && held(other)
+            || self.kids.len() == other.kids.len()
+                && self.kids.iter().zip(&other.kids).all(|(a, b)| a.same(b))
     }
     fn get(&self, key: &str) -> Option<&Node> {
         self.kids
@@ -103,6 +111,44 @@ fn matches<'t>(
     }
     let mark = env.len();
     match (p.kind, n.kind) {
+        (Kind::Deep, _) => deep(left, &p.kids[0], n, env, then),
+        (Kind::Lit, Kind::Lit) if p.text == "..." && n.text != "\0mixed" || p.text == n.text => {
+            then(env)
+        }
+        (Kind::Lit, Kind::Lit) if p.text.starts_with('$') => {
+            if n.kids.first().is_some_and(|k| bind(env, &p.text, k)) {
+                then(env)
+            }
+        }
+        // A variable stands for the string it holds.
+        (Kind::Lit, Kind::Str) => {
+            if let Some(text) = n.kids.first().filter(|k| k.kind == Kind::Lit) {
+                matches(left, p, text, env, then)
+            }
+        }
+        // A call as a statement matches inside a larger simple statement.
+        (Kind::Other, Kind::Other) if p.text == "expression_statement" => {
+            if matches!(
+                &n.text[..],
+                "expression_statement" | "return_statement" | "throw_statement" | "var"
+            ) {
+                nested(left, &p.kids[0], n, env, then)
+            }
+        }
+        (Kind::Other, Kind::Other)
+            if p.text == "assignment_expression" && n.text == "init_declarator" =>
+        {
+            sequence(left, &p.kids, &n.kids, env, then)
+        }
+        // A pattern without `else` matches an `if` that has one.
+        (Kind::Other, Kind::Other)
+            if p.text == "if" && n.text == "if" && p.kids.len() < n.kids.len() =>
+        {
+            sequence(left, &p.kids, &n.kids[..p.kids.len()], env, then)
+        }
+        (Kind::Other, Kind::Other) if !p.kids.is_empty() && p.text == n.text => {
+            sequence(left, &p.kids, &n.kids, env, then)
+        }
         (Kind::Meta, _) => {
             if bind(env, &p.text, n) {
                 then(env);
@@ -132,6 +178,48 @@ fn matches<'t>(
         _ => {}
     }
     env.truncate(mark);
+}
+
+/// Like `deep`, without the operands Opengrep leaves out for a statement.
+fn nested<'t>(
+    left: &Budget,
+    p: &Node,
+    n: &'t Node,
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    if matches!(
+        &n.text[..],
+        "subscript_expression" | "lambda_expression" | "new_expression"
+    ) && n.kind == Kind::Other
+    {
+        return;
+    }
+    matches(left, p, n, env, then);
+    for k in &n.kids {
+        if k.kind == Kind::Other
+            && k.text == "conditional_expression"
+            && n.text != "init_declarator"
+            && n.text != "initializer_list"
+            && n.kind != Kind::List
+        {
+            continue;
+        }
+        nested(left, p, k, env, then)
+    }
+}
+
+fn deep<'t>(
+    left: &Budget,
+    p: &Node,
+    n: &'t Node,
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    matches(left, p, n, env, then);
+    for k in &n.kids {
+        deep(left, p, k, env, then)
+    }
 }
 
 fn fields<'t>(
@@ -200,6 +288,7 @@ fn sequence<'t>(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Language {
     Bash,
+    C,
     Docker,
     Json,
     Terraform,
@@ -209,9 +298,13 @@ pub(super) enum Language {
 #[derive(Debug)]
 enum Formula {
     Pattern(Node),
+    Inside(Box<Formula>),
+
     Regex(Regex),
     Or(Vec<Formula>),
     And {
+        outside: Vec<Formula>,
+        of: Vec<(String, Formula)>,
         all: Vec<Formula>,
         not: Vec<Formula>,
         tests: Vec<(String, Regex)>,
@@ -232,6 +325,14 @@ struct Range<'t> {
     env: Env<'t>,
 }
 
+fn inside(f: &Formula) -> bool {
+    match f {
+        Formula::Inside(_) => true,
+        Formula::Or(l) => l.iter().all(inside),
+        _ => false,
+    }
+}
+
 fn formula(n: &Node, lang: Language) -> Option<Formula> {
     let list = |n: &Node| {
         n.kids
@@ -239,6 +340,10 @@ fn formula(n: &Node, lang: Language) -> Option<Formula> {
             .map(|k| formula(k, lang))
             .collect::<Option<Vec<_>>>()
     };
+    if let Some(v) = n.get("pattern-inside") {
+        let inside = Formula::Pattern(pattern(&v.text, lang)?);
+        return Some(Formula::Inside(Box::new(inside)));
+    }
     if let Some(v) = n.get("pattern") {
         return Some(Formula::Pattern(pattern(&v.text, lang)?));
     }
@@ -249,11 +354,18 @@ fn formula(n: &Node, lang: Language) -> Option<Formula> {
         return Some(Formula::Or(list(v)?));
     }
     let (mut all, mut not, mut tests, mut focus) = (vec![], vec![], vec![], None);
+    let (mut outside, mut of) = (vec![], vec![]);
     for k in &n.get("patterns")?.kids {
         let [pair] = &k.kids[..] else { return None };
         let v = &pair.kids[1];
         match &pair.kids[0].text[..] {
             "pattern-not" => not.push(Formula::Pattern(pattern(&v.text, lang)?)),
+            "pattern-not-inside" => outside.push(Formula::Pattern(pattern(&v.text, lang)?)),
+            "metavariable-pattern" => {
+                let mut rest = v.clone();
+                rest.kids.retain(|p| p.kids[0].text != "metavariable");
+                of.push((v.get("metavariable")?.text.clone(), formula(&rest, lang)?));
+            }
             "metavariable-regex" => tests.push((
                 v.get("metavariable")?.text.clone(),
                 Regex::new(&v.get("regex")?.text).ok()?,
@@ -262,9 +374,12 @@ fn formula(n: &Node, lang: Language) -> Option<Formula> {
             _ => all.push(formula(k, lang)?),
         }
     }
+    all.sort_by_key(inside);
     Some(Formula::And {
         all,
         not,
+        outside,
+        of,
         tests,
         focus,
     })
@@ -314,6 +429,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
             let mut n = super::docker::parse(text.trim(), true)?.0;
             (n.kids.len() == 1).then(|| n.kids.pop())?
         }
+        Language::C => super::c::pattern(text),
     }
 }
 
@@ -344,7 +460,7 @@ fn dots(text: &str) -> String {
 }
 
 /// Patterns are our own and short; they need no deadline.
-fn far() -> Instant {
+pub(super) fn far() -> Instant {
     Instant::now() + Duration::from_secs(60)
 }
 
@@ -544,6 +660,27 @@ fn eval<'t>(
                         }
                         return;
                     }
+                    if p.kind == Kind::List && p.text == "run" {
+                        if n.kind == Kind::List && n.text == "block" {
+                            for i in 0..n.kids.len() {
+                                let end = n.kids.last().unwrap().end;
+                                sequence(
+                                    left,
+                                    &p.kids,
+                                    &n.kids[i..],
+                                    &mut Vec::new(),
+                                    &mut |env| {
+                                        out.push(Range {
+                                            start: n.kids[i].start,
+                                            end,
+                                            env: env.clone(),
+                                        })
+                                    },
+                                );
+                            }
+                        }
+                        return;
+                    }
                     matches(left, p, n, &mut Vec::new(), &mut |env| {
                         out.push(Range {
                             start: n.start,
@@ -568,21 +705,26 @@ fn eval<'t>(
             .iter()
             .flat_map(|f| eval(left, f, roots, src, lang))
             .collect(),
+        Formula::Inside(f) => eval(left, f, roots, src, lang),
         Formula::And {
             all,
             not,
+            outside,
+            of,
             tests,
             focus,
         } => {
-            let mut parts = all.iter().map(|f| eval(left, f, roots, src, lang));
-            let mut out = parts.next().unwrap_or_default();
-            for next in parts {
+            let mut parts = all
+                .iter()
+                .map(|f| (inside(f), eval(left, f, roots, src, lang)));
+            let mut out = parts.next().unwrap_or_default().1;
+            for (within, next) in parts {
                 let mut both = Vec::new();
                 for a in &out {
                     for b in &next {
                         let small = if a.start >= b.start && a.end <= b.end {
                             a
-                        } else if b.start >= a.start && b.end <= a.end {
+                        } else if !within && b.start >= a.start && b.end <= a.end {
                             b
                         } else {
                             continue;
@@ -598,6 +740,29 @@ fn eval<'t>(
                 }
                 out = both;
             }
+            for f in outside {
+                if out.is_empty() {
+                    break;
+                }
+                let bad = eval(left, f, roots, src, lang);
+                out.retain(|a| {
+                    !bad.iter().any(|b| {
+                        a.start >= b.start && a.end <= b.end && unify(&a.env, &b.env).is_some()
+                    })
+                });
+            }
+            out.retain(|r| {
+                of.iter().all(|(name, f)| {
+                    r.env
+                        .iter()
+                        .find(|(n, _)| *n == name[..])
+                        .is_some_and(|(_, v)| {
+                            eval(left, f, std::slice::from_ref(*v), src, lang)
+                                .iter()
+                                .any(|r| r.start == v.start && r.end == v.end)
+                        })
+                })
+            });
             for f in not {
                 let bad = eval(left, f, roots, src, lang);
                 out.retain(|a| {

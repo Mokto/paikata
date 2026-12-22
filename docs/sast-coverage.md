@@ -197,8 +197,8 @@ constant propagation and taint tracking. Paikata uses it as follows:
   built at run time, whatever its source; a `printf`-family call whose only
   argument after the stream or buffer is a non-literal format is a format
   string finding. `v*printf` calls are not reported, because variadic
-  logging wrappers pass their own format parameter. Opengrep does not
-  expand macros, so `#define SYSTEM system` hides the call. A noise check on
+  logging wrappers pass their own format parameter. Macros are not
+  expanded, so `#define SYSTEM system` hides the call. A noise check on
   curl, redis, nginx, git and aria2 (3,638 C and C++ files) gave 22, 13, 8,
   23 and 7 findings, mostly OpenSSL SHA-1 use (`INFO`), libcurl examples
   that turn off verification, and `strcpy` between buffers of known size.
@@ -429,7 +429,7 @@ validation or framework route discovery for other languages.
 - Opengrep's Ruby parser rejects Ruby 3.1's anonymous block argument `&`
   when a line break follows it in an argument list. Paikata rescans a copy
   with `_` in its place.
-- Opengrep's C and C++ parser doesn't expand Windows SAL annotations
+- The C and C++ parsers don't expand Windows SAL annotations
   (`_In_`, `_Out_opt_` and similar ones without arguments), the calling
   conventions `WINAPI`, `APIENTRY`, `CALLBACK`, `__stdcall`, `__cdecl`,
   `__fastcall` and `__vectorcall`, or GLib's `g_autoptr(T)`. Paikata rescans
@@ -458,25 +458,17 @@ validation or framework route discovery for other languages.
   other rules and files are kept.
 - Opengrep can report one taint match once per identical trace; Paikata keeps
   one finding per rule and location.
-- Opengrep's C and C++ parser does not expand macros and gives a partial
-  parse for many valid files: in the noise check above, 693 of 3,638 C and
-  C++ files (19%), for example `"%" FMT_OFF_T` string pasting and
-  attribute macros such as `CURL_DEPRECATED(...)`. Its Bash parser rejects
-  some valid scripts (127 of 1,917, 7%), such as a line starting with `&&`
-  or a one-line `case` arm. A partial parse marks `sast` incomplete, so most
-  C and C++ repositories, and many repositories with shell scripts, report
-  `sast` as incomplete; findings elsewhere in those files are kept, and each
-  affected file is named in `configuration_issues` (`unparsed_source_file`,
-  with the first skipped line). The parser also accepts some invalid scripts
-  silently (a stray `fi`).
-  Treating a partial parse as complete when the skipped tokens hold no
-  policy identifier was measured and rejected. Skipped spans are short (8,418
-  of 8,849 cover one line), but even counting only sink names every C
-  repository above kept 3 to 43 files with a sink on a skipped line, so no
-  repository would become complete. The project macros behind those spans
-  (`CURLOPT(...)`, `OSSL_PACKAGE` string pasting, `CXX11_OVERRIDE`) differ
-  from project to project, so no general repair was found. Only the Windows
-  and GLib platform macros listed above are repaired.
+- C and C++ run in Rust, and macros are not expanded. A file whose macros
+  break the parse stays complete if every function that a policy names was
+  still read as a call or a declaration. Otherwise it is named in
+  `configuration_issues` (`unparsed_source_file`) and `sast` is incomplete.
+  Policies that also depend on the code around the call (`access`, `rand`)
+  need the whole function body to parse. Errors that a macro can't cause,
+  such as unbalanced brackets or a stray literal, always leave the file
+  incomplete. Of 1,761 public C and C++ files, 34 are incomplete;
+  Opengrep left 853 incomplete. An earlier attempt based on the lines
+  Opengrep skipped made no repository complete, because those lines often
+  hold a call that did parse.
 - Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
 
 ## Held-out evaluation

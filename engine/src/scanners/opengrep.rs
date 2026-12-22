@@ -1923,6 +1923,7 @@ fn native_policies_come_from_the_embedded_rules() {
     let mut formats = Vec::new();
     for (language, ids) in [
         ("bash", formats::BASH),
+        ("c, cpp", formats::C),
         ("dockerfile", formats::DOCKER),
         ("json", formats::JSON),
         ("terraform", formats::TERRAFORM),
@@ -1948,7 +1949,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "9ce6df3cec6b17f73fea7852763c335c19c3b8aacc68b66cc7d3b83bda7ca723",
+        digest, "a0f32667e2566cf0162f8b0982a3abf6b37b0c1ce4ebd5424b66751e382a3103",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1965,6 +1966,7 @@ fn native_policies_come_from_the_embedded_rules() {
                         | "    languages: [ruby]"
                         | "    languages: [csharp]"
                         | "    languages: [bash]"
+                        | "    languages: [c, cpp]"
                         | "    languages: [dockerfile]"
                         | "    languages: [json]"
                         | "    languages: [terraform]"
