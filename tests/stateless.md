@@ -2102,6 +2102,13 @@ the earlier build on exit status, incomplete scopes, library counts, JSON and
 SARIF. Complete scans stayed at 17 and 18 of 42. Symlinks were not copied. The
 saved rechecks read the inventory of the forced scan.
 
+After merging `bab5715`, three jobs on the unseen panel differed: both `jadx`
+scans and one Seal scan. On a busy host, Opengrep reached its time limit on
+`SmaliTokenMaker.java` or `PreferenceUtil.kt` and the report recorded
+`source_analysis_limit_reached`. With less CPU, `bab5715` alone produced the
+same two reports byte for byte. Findings didn't change. The other 711 of 714
+jobs on the three panels matched, and complete scans were 19 of 42 on both.
+
 The first build of the Swift and Elixir readers returned no Trivy advisories:
 the database lookup skipped bucket names it didn't know. OSV reported the same
 vulnerabilities, so counts matched and only the report hashes differed. An
