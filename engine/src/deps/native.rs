@@ -41,7 +41,9 @@ fn reader(manifest: &str) -> &'static str {
         "Gemfile.lock" => "reader_bundler",
         "pubspec.lock" => "reader_pub",
         "go.mod" => "reader_go",
-        "Cargo.lock" | "Cargo.toml" => "reader_cargo",
+        "Cargo.lock" => "reader_cargo",
+        "Package.resolved" => "reader_swift",
+        "mix.lock" => "reader_mix",
         "bun.lock" => "reader_bun",
         "package-lock.json" => "reader_npm",
         "pnpm-lock.yaml" => "reader_pnpm",
@@ -82,7 +84,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     let mut rows = Vec::new();
     let mut osv = Some(crate::scanners::osv::Scan::default());
     let mut checked = BTreeSet::new();
-    let cargo = files.iter().any(|f| f == Path::new("Cargo.lock"));
+    let mut crates = BTreeSet::new();
     for file in &files {
         *reason = "limit";
         if Instant::now() >= deadline || count > PACKAGES {
@@ -100,8 +102,8 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                 | "composer.json"
                 | "Gemfile"
                 | "pubspec.yaml"
-        ) || (cargo && name == "Cargo.toml")
-        {
+                | "Cargo.toml"
+        ) {
             continue;
         }
         *reason = "local_cache";
@@ -110,10 +112,17 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
         }
         *reason = reader(name);
         let target = file.to_str()?;
-        let (kind, mut packages) = if file == Path::new("Cargo.lock") {
-            let (packages, scan) = super::cargo::parse(&files, &mut read)?;
-            osv = Some(scan);
-            ("cargo", packages)
+        let (kind, mut packages) = if name == "Cargo.lock" {
+            let cargo = super::cargo::parse(file, &files, &mut read)?;
+            if !cargo.shared || target.len() > 1024 {
+                osv = None;
+            } else if let Some(scan) = &mut osv {
+                for (name, version, registry) in &cargo.locked {
+                    scan.locked("cargo", name, version, target, *registry)?;
+                }
+            }
+            crates.extend(cargo.manifests);
+            ("cargo", cargo.packages)
         } else {
             let limit = PACKAGES;
             let text = read(file)?;
@@ -138,6 +147,19 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
             let mut include_root = false;
             let (kind, packages, shared) = match name {
                 "packages.lock.json" => ("nuget", super::nuget::lock(&text, limit)?, true),
+                // OSV's extractor also records the revisions these locks pin.
+                "Package.resolved" | "mix.lock" => {
+                    let (kind, mut packages) = if name == "mix.lock" {
+                        ("hex", super::mix::parse(&text, limit)?)
+                    } else {
+                        ("swift", super::swift::parse(&text, limit)?)
+                    };
+                    if packages.is_empty() {
+                        return None;
+                    }
+                    sort(&mut packages);
+                    (kind, packages, false)
+                }
                 "packages.config" | "Directory.Packages.props" => {
                     let (packages, entries) = super::nuget::xml(&text, target, limit, &mut osv)?;
                     count += entries - packages.len();
@@ -245,6 +267,13 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     *reason = "limit";
     if count > PACKAGES {
         return None;
+    }
+    // Trivy ignores a manifest outside every lock's workspace. OSV's review of it must not.
+    if files
+        .iter()
+        .any(|file| file.ends_with("Cargo.toml") && !crates.contains(file))
+    {
+        osv = None;
     }
     Some(Prepared {
         deadline,
@@ -378,13 +407,13 @@ pub(super) fn package_url(eco: &str, name: &str, version: &str) -> String {
         match eco {
             "pypi" => name.to_ascii_lowercase().replace('_', "-"),
             "maven" => name.replace(':', "/"),
-            "cargo" | "nuget" | "gem" | "pub" => name.to_owned(),
+            "cargo" | "nuget" | "gem" | "pub" | "swift" => name.to_owned(),
             _ => name.to_ascii_lowercase().replace('@', "%40"),
         }
     );
     if !version.is_empty() {
         purl.push('@');
-        if eco == "pub" && version.contains('+') {
+        if matches!(eco, "cargo" | "pub" | "swift" | "hex") && version.contains('+') {
             purl.push_str(&version.replace('+', "%2B"));
         } else {
             purl.push_str(version);
@@ -478,7 +507,10 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
             let (packages, shared) = super::node::pnpm(text, limit)?;
             ("pnpm", packages, shared)
         }
-        "pubspec.lock" => ("pub", super::dart::parse(text, limit)?, true),
+        "pubspec.lock" => {
+            let (packages, shared) = super::dart::parse(text, limit)?;
+            ("pub", packages, shared)
+        }
         "go.mod" => ("gomod", modules(text, limit)?, true),
         "requirements.txt" | "gradle.lockfile" => {
             let pip = file == "requirements.txt";
@@ -1215,7 +1247,9 @@ pub(super) fn detect(
         }
         let eco = upgrade::ecosystem(row.package_type.as_deref()?)?;
         for pkg in row.packages.as_ref()? {
-            if pkg.relationship.as_deref() != Some("root") || eco != "golang" {
+            if pkg.metadata.contains_key("Name")
+                && (pkg.relationship.as_deref() != Some("root") || eco != "golang")
+            {
                 *requested.entry(coordinate(eco, pkg)?).or_insert(0usize) += 1;
             }
         }
@@ -1254,7 +1288,9 @@ pub(super) fn detect(
         let eco = upgrade::ecosystem(row.package_type.as_deref()?)?;
         let found = row.vulnerabilities.get_or_insert_default();
         for pkg in row.packages.as_ref()? {
-            if pkg.relationship.as_deref() == Some("root") && eco == "golang" {
+            if !pkg.metadata.contains_key("Name")
+                || (pkg.relationship.as_deref() == Some("root") && eco == "golang")
+            {
                 continue;
             }
             let vulns = results.get(&coordinate(eco, pkg)?)?;
@@ -1622,21 +1658,33 @@ mod tests {
             fs::remove_dir_all(root.join("nested")).unwrap();
         }
         for (file, reason) in [
-            ("gems.locked", "unsupported_file"),
             ("package_config.json", "unsupported_file"),
             ("Dockerfile.cdx.json", "unsupported_file"),
             ("environment.yml", "unsupported_file"),
             ("inventory.SpDX.yaml", "unsupported_file"),
-            ("requirements-dev.txt", "unsupported_file"),
             ("settings-gradle.lockfile", "unsupported_file"),
             ("app.csproj", "unpaired_manifest"),
             ("App.CSPROJ", "unsupported_file"),
-            ("Directory.Build.props", "unsupported_file"),
             ("Pipfile.lock", "unsupported_file"),
             ("bom.json", "unsupported_file"),
         ] {
             fs::write(root.join(file), "").unwrap();
             assert_eq!(files().err(), Some(reason), "{file}");
+            fs::remove_file(root.join(file)).unwrap();
+        }
+        assert!(files().unwrap().1);
+        for file in [
+            "gems.locked",
+            "requirements-dev.txt",
+            "Directory.Build.props",
+            "npm-shrinkwrap.json",
+        ] {
+            fs::write(root.join(file), "").unwrap();
+            let (found, shared) = files().unwrap();
+            assert!(
+                !shared && found == [Path::new("requirements.txt")],
+                "{file}"
+            );
             fs::remove_file(root.join(file)).unwrap();
         }
         for dir in [

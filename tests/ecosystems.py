@@ -1218,6 +1218,74 @@ def check_native_cargo(root):
     assert marker.exists() and "deps:workspace" in json.loads((out / "findings.json").read_bytes())["failed_scopes"]
 
 
+def check_native_locks(root):
+    repo = root / "locks"
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    registry = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+    files = {
+        "rust/Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n[workspace.package]\nversion = "1.0.0"\n'
+                           '[workspace.dependencies]\nchannel = { package = "crossbeam-channel", version = "0.5" }\n',
+        "rust/crates/app/Cargo.toml": '[package]\nname = "app"\nversion.workspace = true\n'
+                                      '[dependencies]\nchannel.workspace = true\nlib = { path = "../lib" }\n'
+                                      '[dev-dependencies]\nremove_dir_all = "0.5"\n',
+        "rust/crates/lib/Cargo.toml": '[package]\nname = "lib"\nversion = "1.0.0"\n'
+                                      "[target.'cfg(unix)'.dependencies]\ntoml_writer = \"1\"\n",
+        "rust/Cargo.lock": 'version = 4\n\n[[package]]\nname = "app"\nversion = "1.0.0"\n'
+                           'dependencies = ["crossbeam-channel", "lib", "remove_dir_all"]\n'
+                           '\n[[package]]\nname = "crossbeam-channel"\nversion = "0.5.12"\n' + registry +
+                           '\n[[package]]\nname = "lib"\nversion = "1.0.0"\ndependencies = ["toml_writer"]\n'
+                           '\n[[package]]\nname = "remove_dir_all"\nversion = "0.5.3"\n' + registry +
+                           '\n[[package]]\nname = "toml_writer"\nversion = "1.1.2+spec-1.1.0"\n' + registry,
+        "swift/Package.resolved": json.dumps({"originHash": "a", "pins": [{
+            "identity": "sparkle", "kind": "remoteSourceControl",
+            "location": "https://github.com/sparkle-project/Sparkle",
+            "state": {"revision": "0" * 40, "version": "2.6.4"}}], "version": 3}, indent=2),
+        "elixir/mix.lock": '%{\n  "phoenix": {:hex, :phoenix, "1.8.4", "' + "a" * 64 + '", [:mix], [], "hexpm", "'
+                           + "b" * 64 + '"},\n  "icons": {:git, "https://github.com/example/icons.git", "'
+                           + "0" * 40 + '", [tag: "v1"]},\n}\n',
+        "dart/pubspec.lock": 'packages:\n  fork:\n    dependency: "direct main"\n    description:\n      path: "."\n'
+                             '      ref: main\n      resolved-ref: "' + "1" * 40 + '"\n'
+                             '      url: "https://github.com/example/fork.git"\n    source: git\n'
+                             '    version: "1.0.0-beta.3"\n',
+        "android/gradle/libs.versions.toml": '[versions]\nlog4j = "2.14.1"\n[libraries]\n'
+                                             'log4j = { module = "org.apache.logging.log4j:log4j-core", '
+                                             'version.ref = "log4j" }\n',
+        "python/requirements-dev.txt": "jinja2==2.4.1\n",
+    }
+    for name, body in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(body)
+    (repo / "table.bin.gz").write_bytes(b"\x1f\x8bnot a chart")
+    commit(repo)
+    guard = root / "guard"
+    guard.mkdir()
+    (guard / "trivy").write_text('#!/bin/sh\ntouch "$MARKER"\nexit 2\n')
+    (guard / "trivy").chmod(0o700)
+    marker = guard / "called"
+    for mode in ("scan", "sbom", "recheck"):
+        outputs = []
+        for forced in (False, True):
+            out = root / f"locks-{mode}-{forced}"
+            env = {**os.environ, "MARKER": str(marker), "PATH": f"{guard}:{os.environ['PATH']}"}
+            if forced:
+                env["TRIVY_BIN"] = "/usr/local/bin/trivy"
+            path = root / f"locks-scan-{forced}/sbom.cdx.json" if mode == "recheck" else repo
+            subprocess.run(["paikata", "scan" if mode == "scan" else "sbom", path, "--target", "locks",
+                            "--offline", "--out", out], env=env, check=True, timeout=90)
+            report = json.loads((out / "findings.json").read_bytes())
+            assert not report["failed_scopes"] and not marker.exists(), (mode, forced)
+            if mode != "sbom":
+                # OSV-Scanner reports these too, which would hide a missing native match.
+                matched = {f["package"] for f in report["findings"]
+                           for source in f.get("sources") or [f] if source["tool"] == "trivy"}
+                assert {"crossbeam-channel", "github.com/sparkle-project/Sparkle", "phoenix", "jinja2",
+                        "org.apache.logging.log4j:log4j-core"} <= matched, matched
+            bom = None if mode == "recheck" else normalized_inventory(
+                out, forced, ("pkg:cargo/", "pkg:pypi/", "pkg:maven/"))
+            outputs.append((bom, report))
+        assert outputs[0] == outputs[1], mode
+
+
 def check_cargo_supplements(root):
     repo = root / "cargo"
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
@@ -1341,6 +1409,7 @@ exec /usr/local/bin/trivy "$@"
     check_saved_gem_prereleases(root, probe)
     check_free_text_license(root)
     check_native_cargo(root)
+    check_native_locks(root)
     for mode in ("external", "fallback"):
         markers = root / (mode + "-markers")
         markers.mkdir()

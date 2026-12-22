@@ -1,7 +1,8 @@
 use super::{Package, native};
 use crate::scanners::osv;
 
-pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
+/// The packages, and whether they all come from a registry or the SDK.
+pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     for (i, line) in text.lines().enumerate() {
         if i >= 100_000 || line.len() > 8192 || line.chars().any(char::is_control) {
             return None;
@@ -32,19 +33,29 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         return None;
     }
     let mut packages = Vec::with_capacity(entries.len());
+    let mut shared = true;
     for (name, pkg) in entries {
         if !native::plain(name) || pkg.as_object()?.len() != 4 {
             return None;
         }
         let relation = match pkg["dependency"].as_str()? {
-            "direct main" | "direct dev" => "direct",
-            "transitive" => "indirect",
+            "direct main" | "direct dev" => Some("direct"),
+            "transitive" => Some("indirect"),
+            "direct overridden" => None,
             _ => return None,
         };
         let desc = &pkg["description"];
         match pkg["source"].as_str()? {
             "sdk" if matches!(desc.as_str()?, "flutter" | "dart") => (),
             "hosted" if desc == name => (),
+            "git"
+                if desc.as_object()?.iter().all(|(key, value)| {
+                    matches!(key.as_str(), "path" | "ref" | "resolved-ref" | "url")
+                        && value.is_string()
+                }) =>
+            {
+                shared = false;
+            }
             "hosted" => {
                 let fields = desc.as_object()?;
                 if desc["name"].as_str()? != name
@@ -71,11 +82,11 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
             "pub",
             name,
             pkg["version"].as_str()?,
-            Some(relation),
+            relation,
             vec![],
         )?);
     }
-    Some(packages)
+    Some((packages, shared))
 }
 
 #[test]
@@ -96,7 +107,14 @@ fn flutter_sdk_and_hosted_packages_preserve_versions_without_guessing_edges() {
 sdks:
   flutter: ">=3.0.0"
 "#;
-    let packages = parse(text, 2).unwrap();
+    let (packages, shared) = parse(text, 2).unwrap();
+    assert!(shared);
+    let git = text
+        .replace("source: hosted", "source: git")
+        .replace("      name: archive\n", "      resolved-ref: abc\n");
+    let (forked, shared) = parse(&git, 2).unwrap();
+    assert!(!shared);
+    assert_eq!(forked.len(), 2);
     let pkg = |name| {
         packages
             .iter()

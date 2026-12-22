@@ -164,7 +164,7 @@ impl Release {
         // PEP 440, RubyGems and Maven pad missing release parts with zeros.
         let parts = match eco {
             "pypi" | "gem" | "maven" => 1..=4,
-            "nuget" if installed => 1..=4,
+            "nuget" | "hex" | "swift" if installed => 1..=4,
             _ => 3..=3,
         };
         let mut number = &raw[..raw.len() - suffix.len()];
@@ -197,8 +197,21 @@ impl Release {
                 .next()?
                 .trim_end_matches('.');
         }
-        // Preserve padded Maven versions in inventories, never synthesize them for upgrades.
-        let version = if installed && eco == "maven" && number.len() <= 40 {
+        // The same applies to Cargo, Pub, Hex and Swift prereleases and builds.
+        if installed
+            && matches!(eco, "cargo" | "pub" | "hex" | "swift")
+            && advisories::exact::handled(eco, raw)
+        {
+            if raw.len() > 64 {
+                return None;
+            }
+            number = raw
+                .split(|c: char| !c.is_ascii_digit() && c != '.')
+                .next()?;
+        }
+        // Preserve padded versions in inventories, never synthesize them for upgrades.
+        let version = if installed && matches!(eco, "maven" | "hex" | "swift") && number.len() <= 40
+        {
             Self::numeric_parts(number, parts)?
         } else {
             Self::parts(number, parts)?

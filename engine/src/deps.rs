@@ -16,10 +16,12 @@ mod composer;
 mod dart;
 mod license;
 mod maven;
+mod mix;
 mod native;
 mod node;
 mod nuget;
 mod python;
+mod swift;
 pub(crate) use native::prepare;
 pub(crate) use node::valid_name as valid_node_name;
 
@@ -118,28 +120,48 @@ pub fn recheck(
     Ok(findings)
 }
 
-/// Findings for flat npm packages, which Trivy checks under `Node.js` like a saved inventory's
-/// unreferenced components, or None to leave them to Trivy.
-pub(crate) fn flat_npm(ctx: &Context, packages: &[(&str, &str)]) -> Option<Vec<Finding>> {
+/// Packages without a lock, grouped as Trivy groups a saved inventory's unreferenced components.
+fn flat_rows<'a>(packages: impl Iterator<Item = (&'a str, &'a str, &'a str)>) -> Option<Vec<Row>> {
+    let mut rows = BTreeMap::new();
+    for (eco, name, version) in packages {
+        let (eco, target, kind) = match eco {
+            "npm" if node::valid_name(name) => ("npm", "Node.js", "node-pkg"),
+            "maven" => ("maven", "Java", "jar"),
+            "pypi" => ("pypi", "Python", "python-pkg"),
+            "composer" => ("composer", "", "composer"),
+            _ => return None,
+        };
+        if version.len() > 64 {
+            return None;
+        }
+        rows.entry(target)
+            .or_insert_with(|| (kind, Vec::new()))
+            .1
+            .push(native::package(eco, name, version, None, vec![])?);
+    }
+    Some(
+        rows.into_iter()
+            .map(|(target, (kind, packages))| Row {
+                target: target.into(),
+                package_type: Some(kind.into()),
+                class: Some("lang-pkgs".into()),
+                packages: Some(packages),
+                vulnerabilities: None,
+                licenses: None,
+            })
+            .collect(),
+    )
+}
+
+/// Findings for packages only OSV-Scanner located, or None to leave them to Trivy.
+pub(crate) fn flat<'a>(
+    ctx: &Context,
+    packages: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
+) -> Option<Vec<Finding>> {
     if !ctx.cli.cached_databases() || crate::upgrade::advisories::custom_settings() {
         return None;
     }
-    let mut rows = vec![Row {
-        target: "Node.js".into(),
-        package_type: Some("node-pkg".into()),
-        class: Some("lang-pkgs".into()),
-        packages: Some(
-            packages
-                .iter()
-                .map(|(name, version)| {
-                    (node::valid_name(name) && version.len() <= 64)
-                        .then(|| native::package("npm", name, version, None, vec![]))?
-                })
-                .collect::<Option<_>>()?,
-        ),
-        vulnerabilities: None,
-        licenses: None,
-    }];
+    let mut rows = flat_rows(packages)?;
     let deadline =
         std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
     native::detect(ctx, &mut rows, deadline)?;

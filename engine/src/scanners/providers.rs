@@ -21,6 +21,7 @@ pub(crate) fn dependency_manifests(
     let mut dirs = vec![(root.to_owned(), false)];
     let mut files = Vec::new();
     let mut installed = false;
+    let mut share_osv = true;
     let mut remaining = 100_000usize;
     while let Some((dir, in_install)) = dirs.pop() {
         for entry in std::fs::read_dir(dir).map_err(|_| "unreadable")? {
@@ -90,6 +91,8 @@ pub(crate) fn dependency_manifests(
                     | "Directory.Packages.props"
                     | "Cargo.toml"
                     | "Cargo.lock"
+                    | "Package.resolved"
+                    | "mix.lock"
                     | "go.mod"
                     | "go.sum"
                     | "package-lock.json"
@@ -105,6 +108,8 @@ pub(crate) fn dependency_manifests(
                 files.push(rel.to_owned());
             } else if read_by_reference(rel.to_str().ok_or("unreadable")?) {
                 return Err("unsupported_file");
+            } else if read_by_osv(name) {
+                share_osv = false;
             }
         }
     }
@@ -114,7 +119,7 @@ pub(crate) fn dependency_manifests(
     if installed && (yarn || files.iter().any(|file| file.ends_with("go.mod"))) {
         return Err("installed");
     }
-    let mut share_osv = !installed;
+    share_osv &= !installed;
     for file in &files {
         let has = |name: &str| {
             let path = file.with_file_name(name);
@@ -166,9 +171,10 @@ pub(crate) fn dependency_manifests(
     Ok((files, share_osv))
 }
 
-/// Whether `trivy fs --scanners vuln,license` or `osv-scanner scan source --offline` reads a file
-/// that the native readers don't. A superset of the pinned analyzers' `Required` and extractors'
-/// `FileRequired` checks; executables are irrelevant because both disable binary analysis here.
+/// Whether `trivy fs --scanners vuln,license` reads a file that the native readers don't. A
+/// superset of the pinned analyzers' `Required` checks. It also covers names that only OSV-Scanner
+/// extracts and that nothing has compared separately. Executables are irrelevant because both
+/// disable binary analysis here.
 fn read_by_reference(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     let lower = name.to_ascii_lowercase();
@@ -183,26 +189,16 @@ fn read_by_reference(rel: &str) -> bool {
         || rel.split('/').any(|d| d.ends_with(".egg-info"))
         || matches!(
             name,
-            "npm-shrinkwrap.json"
-                | "conan.lock"
+            "conan.lock"
                 | "Manifest.toml"
                 | "Project.toml"
                 | "Pipfile.lock"
                 | "pdm.lock"
-                | "renv.lock"
-                | "gems.locked"
                 | "Podfile.lock"
                 | "environment.yml"
                 | "environment.yaml"
-                | "mix.lock"
                 | "build.sbt.lock"
-                | "Package.resolved"
                 | "package_config.json"
-                | "Directory.Build.props"
-                | "cabal.project.freeze"
-                | "stack.yaml.lock"
-                | "osv-scanner-custom.json"
-                | "verification-metadata.xml"
                 | "METADATA"
                 | "PKG-INFO"
         )
@@ -225,7 +221,23 @@ fn read_by_reference(rel: &str) -> bool {
         .any(|suffix| lower.ends_with(suffix))
         || lower.contains(".spdx.")
         || (lower.starts_with("pylock.") && lower.ends_with(".toml"))
-        || (lower.ends_with(".txt") && lower.contains("requirements"))
+}
+
+/// Files OSV-Scanner extracts that no pinned Trivy analyzer requires. They leave Trivy's inventory
+/// unchanged, but OSV must extract the tree itself.
+fn read_by_osv(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        name,
+        "npm-shrinkwrap.json"
+            | "renv.lock"
+            | "gems.locked"
+            | "Directory.Build.props"
+            | "cabal.project.freeze"
+            | "stack.yaml.lock"
+            | "osv-scanner-custom.json"
+            | "verification-metadata.xml"
+    ) || (lower.ends_with(".txt") && lower.contains("requirements"))
 }
 
 /// An external scanner whose policies providers take over.
