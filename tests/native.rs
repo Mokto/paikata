@@ -884,6 +884,7 @@ fn php_never_starts_opengrep() {
     let run = scan(
         &[
             page,
+            ("artisan", "#!/usr/bin/env php\n<?php md5($data);"),
             ("lib.php", "<?php md5($data);"),
             ("view.tpl", "<?= $_GET['name'] ?>"),
             ("vendor/dep.php", "<?php md5($x);"),
@@ -895,6 +896,7 @@ fn php_never_starts_opengrep() {
     assert_eq!(
         sast(&run.report),
         [
+            ("php-weak-hash".into(), "artisan".into(), 2),
             ("php-weak-hash".into(), "lib.php".into(), 1),
             page_match.clone(),
             ("php-reflected-xss".into(), "view.tpl".into(), 1),
@@ -904,6 +906,12 @@ fn php_never_starts_opengrep() {
     assert!(!failed.iter().any(|s| s == "sast:test"));
 
     for (file, source, code, findings) in [
+        (
+            "artisan",
+            "#!/usr/bin/php -d display_errors=0\n<?php function broken(",
+            "unparsed_source_file",
+            vec![page_match.clone()],
+        ),
         (
             "failed.php",
             "<?php function broken(",

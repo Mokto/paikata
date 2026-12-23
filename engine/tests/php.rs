@@ -156,6 +156,16 @@ fn previously_deferred_flows_match_recorded_opengrep_ranges() {
             expected
         );
     }
+    let aliases = format!(
+        "<?php use {} as A; {}",
+        "X".repeat(8192),
+        "A();".repeat(1024)
+    );
+    assert!(
+        provider
+            .analyse(path, aliases.as_bytes(), deadline)
+            .is_none()
+    );
     let nested = format!("<?php {}1{};", "(".repeat(2100), ")".repeat(2100));
     assert!(
         provider

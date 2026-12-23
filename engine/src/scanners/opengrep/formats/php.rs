@@ -154,7 +154,7 @@ fn constants(n: &mut Node, vars: &mut Values, left: &mut usize) -> Option<()> {
         (Kind::Other, "if_php" | "conditional_expression", [test, arms @ ..]) => {
             constants(test, vars, left)?;
             for branch in arms {
-                *left = left.checked_sub(vars.len())?;
+                *left = left.checked_sub(vars.capacity())?;
                 let mut other = vars.clone();
                 constants(branch, &mut other, left)?;
                 vars.retain(|name, v| {
@@ -211,9 +211,11 @@ impl<'a> Lower<'a> {
             left: 200_000,
         }
     }
+
     fn text(&self, n: ts::Node) -> &'a str {
         &self.src[n.byte_range()]
     }
+
     fn node(&mut self, n: ts::Node, depth: usize) -> Option<Node> {
         if depth > 512 {
             return None;
@@ -248,10 +250,11 @@ impl<'a> Lower<'a> {
                     return Some(at(Kind::Dots, ""));
                 }
                 let name = raw.trim_start_matches('\\');
-                return Some(at(
-                    Kind::Str,
-                    self.aliases.get(name).copied().unwrap_or(name),
-                ));
+                if let Some(full) = self.aliases.get(name) {
+                    self.left = self.left.checked_sub(full.len() / 32)?;
+                    return Some(at(Kind::Str, full));
+                }
+                return Some(at(Kind::Str, name));
             }
             "relative_scope" => return Some(at(Kind::Str, raw)),
             "boolean" => return Some(at(Kind::Bool(raw.eq_ignore_ascii_case("true")), "")),
