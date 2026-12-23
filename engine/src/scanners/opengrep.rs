@@ -17,7 +17,6 @@ pub(crate) mod formats;
 pub(crate) mod javascript;
 pub(crate) mod php;
 mod python;
-pub(crate) mod ruby;
 pub(crate) mod rust;
 use super::perl;
 
@@ -77,6 +76,7 @@ pub struct Sast {
     scripts: Vec<PathBuf>,
     /// The same for Python.
     python_scripts: Vec<PathBuf>,
+    ruby_scripts: Vec<PathBuf>,
     issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
 }
 
@@ -134,6 +134,11 @@ impl Sast {
                     self.python_scripts.push(entry.path());
                     self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
                     ext = "py";
+                }
+                Some(Shebang::Ruby) => {
+                    self.ruby_scripts.push(entry.path());
+                    self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
+                    ext = "rb";
                 }
                 Some(Shebang::Perl) if ext.is_empty() => return,
                 Some(Shebang::None) => return,
@@ -279,6 +284,7 @@ impl Sast {
         let state = formats::State {
             scripts: relative(&self.scripts),
             python: relative(&self.python_scripts),
+            ruby: relative(&self.ruby_scripts),
             trees: Some(&ctx.python),
             ..Default::default()
         };
@@ -321,10 +327,7 @@ impl Sast {
             if formats::owns(provider.policies()) {
                 return self.languages.len() < GROUPS.len();
             }
-            if provider.policies() != rust::RULES
-                && provider.policies() != php::RULES
-                && provider.policies() != ruby::RULES
-            {
+            if provider.policies() != rust::RULES && provider.policies() != php::RULES {
                 return true;
             }
             if self.languages.len() < GROUPS.len()
@@ -961,6 +964,7 @@ fn extensionless(path: &str) -> bool {
 enum Shebang {
     Shell,
     Python,
+    Ruby,
     Perl,
     Other,
     None,
@@ -989,6 +993,8 @@ fn shebang(path: &Path) -> Option<Shebang> {
         Some("python" | "python2" | "python3")
     ) {
         Shebang::Python
+    } else if interpreter(&String::from_utf8_lossy(line)) == Some("ruby") {
+        Shebang::Ruby
     } else {
         Shebang::Other
     })
@@ -1730,11 +1736,12 @@ fn selects_complete_language_groups() -> Result<()> {
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     assert_eq!(select(), RULES);
     fs::remove_file(&script)?;
-    // A shell or Python script, an executable Dockerfile or a binary doesn't make every language possible.
+    // A known script, an executable Dockerfile or a binary doesn't make every language possible.
     for (name, body, group) in [
         ("mvn", "#!/bin/sh\n", "bash"),
         ("run", "#!/usr/bin/env bash\n", "bash"),
         ("manage", "#!/usr/bin/env python3\n", "python"),
+        ("rake", "#!/usr/bin/env -S ruby -W0\n", "ruby"),
         ("Dockerfile", "FROM scratch\n", "dockerfile"),
         ("tool", "\x7fELF", ""),
     ] {
@@ -1815,7 +1822,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter(|r| r.contains("\n    languages: [ruby]\n"))
         .filter_map(|r| r.lines().next())
         .collect();
-    assert_eq!(ruby, ruby::RULES.iter().copied().collect());
+    assert_eq!(ruby, formats::RUBY.iter().copied().collect());
     let csharp: BTreeSet<_> = RULES
         .split("\n  - id: ")
         .filter(|r| r.contains("\n    languages: [csharp]\n"))

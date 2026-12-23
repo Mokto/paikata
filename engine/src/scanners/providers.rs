@@ -341,7 +341,6 @@ const LANGUAGES: &[&dyn Provider] = &[
     &crate::scanners::opengrep::javascript::JavaScript,
     &crate::scanners::opengrep::rust::Rust(None),
     &crate::scanners::opengrep::php::Php,
-    &crate::scanners::opengrep::ruby::Ruby,
     &crate::scanners::opengrep::csharp::CSharp,
 ];
 

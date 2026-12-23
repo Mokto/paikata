@@ -39,9 +39,10 @@ fn live(mask: Mask) -> Mask {
 pub(super) struct Marks {
     pub(super) sources: Vec<(usize, usize, Mask)>,
     pub(super) sanitizers: Vec<(usize, usize, Mask)>,
+    pub(super) exact: HashMap<(usize, usize), Mask>,
     pub(super) sinks: HashMap<(usize, usize), Mask>,
-    /// Sinks inside another one, with the outermost one's range. Opengrep keeps those that are
-    /// places in a lambda.
+    /// Sinks inside another one, with the outermost one's range. A Ruby
+    /// block has its own sinks even when its return value doesn't propagate.
     pub(super) inner: HashMap<(usize, usize), (Mask, (usize, usize))>,
     /// Places that a call fills with untrusted data.
     pub(super) filled: HashMap<(usize, usize), Mask>,
@@ -273,6 +274,7 @@ struct Effect {
 }
 
 struct Frame {
+    assigned: Mask,
     value: Cell,
     targets: Vec<Target>,
     /// The states in which a call in each `try` may throw.
@@ -333,6 +335,7 @@ struct Run<'a> {
 impl Frame {
     fn new() -> Self {
         Frame {
+            assigned: 0,
             value: Cell::default(),
             targets: Vec::new(),
             thrown: Vec::new(),
@@ -684,7 +687,12 @@ impl<'a> Run<'a> {
         if source != 0 {
             value.mark(source)
         }
-        let safe = Self::marked(&marks.sanitizers, e);
+        let safe = Self::marked(&marks.sanitizers, e)
+            | marks
+                .exact
+                .get(&(e.start, e.end))
+                .copied()
+                .unwrap_or_default();
         if safe != 0 {
             value.drop(safe)
         }
@@ -697,14 +705,23 @@ impl<'a> Run<'a> {
                 E::Gather(..) if self.looped.0 == e.start => self.looped.1,
                 _ => 0,
             };
-            let hit = sink & live(value.all() | looped);
+            let mut hit = sink & live(value.all() | looped);
+            if hit != 0
+                && self.frame.assigned != 0
+                && self.program.ruby_standalone.contains(&(e.start, e.end))
+            {
+                hit &= !self.frame.assigned;
+            }
             if hit != 0 {
                 self.found.insert((e.start, e.end, hit));
             }
         }
         if let Some((sink, outer)) = marks.inner.get(&(e.start, e.end)) {
             let hit = sink & live(value.all());
-            if hit != 0 && self.program.lambdas.contains(outer) && self.place(e).is_some() {
+            if hit != 0
+                && self.program.lambdas.contains(outer)
+                && (self.program.language == Language::Ruby || self.place(e).is_some())
+            {
                 self.found.insert((e.start, e.end, hit));
             }
         }
@@ -1009,6 +1026,9 @@ impl<'a> Run<'a> {
                 if self.active.iter().all(top) {
                     self.module.insert(var, value.clone());
                 }
+            }
+            if self.program.language == Language::Ruby {
+                self.frame.assigned |= live(value.all());
             }
             self.put(var, &path, value)
         }
@@ -2070,7 +2090,13 @@ impl<'a> Run<'a> {
                 catches,
                 last,
             } => {
-                self.frame.thrown.push(None);
+                self.frame
+                    .thrown
+                    .push(if self.program.language == Language::Ruby {
+                        self.state.clone()
+                    } else {
+                        None
+                    });
                 self.body(with, false);
                 let v = self.body(body, value);
                 add(self, v);

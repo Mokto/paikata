@@ -7191,3 +7191,77 @@ runs are not part of the benchmark above.
 
 Of 4,500 generated programs, 275 differ from Opengrep. 3,000 of them were
 generated after the port was written; 182 of those differ.
+
+## Ruby policies on the shared engine
+
+The shared matcher and flow engine run all 26 Ruby policies. Prism still
+parses the source. The previous Ruby provider left 252 of 31,604 files to
+Opengrep in the 48-repository sample. Opengrep is still in the image for
+other languages and file selection.
+
+In eight Ruby projects, the shipped scanner and standalone Opengrep disagreed
+on 34 findings. The shipped scanner reported 975, including 11 SQL findings
+absent from Opengrep. Opengrep reported 987, including 23 absent from the
+scanner. The new engine reported their union, 998, by file, rule and line
+including multiplicity. It reproduced all 987 Opengrep byte ranges on 31,583
+Ruby files and all 107 recorded ranges on the 19 repository fixtures.
+
+A separate byte-range comparison used the former provider directly where it
+returned a result and the recorded Opengrep answer elsewhere. This is not a
+replay of the packaged scanner's timeouts. Six occurrences have two reference
+ends for the same start: five SQL expressions and one CSRF match. The shared
+engine uses the Opengrep end in each case, 1 to 23 bytes earlier. It keeps
+the former provider's focus on the inner string for two SQL matches inside
+splatted blocks. It doesn't count the two alternative ends as two findings.
+
+Packaged scans of the same projects covered 45,450 files across languages.
+Of 1,022 SAST records, 1,021 stayed identical. In Spree a restored SQL
+finding at line 283 took the third occurrence number for that file and rule.
+The finding at line 285 moved to fourth, changing its fingerprint. The
+scanner still numbers occurrences in [source order](../README.md#occurrences-and-issues).
+All 23 additions were in the Opengrep results. The comparison requiring
+identical records therefore failed. SAST completed
+on five projects instead of four, with no new failures. Four projects still
+opened Opengrep, down from seven. These comparisons cover SAST, not the
+completeness of unrelated scopes.
+
+Four generated sets (7,000 programs) reproduced all 2,420 distinct ranges
+from either reference and no others. That includes 868 matches in 2,500
+programs generated after the initial port. These are development checks,
+not a held-out accuracy estimate. Another 4,897 targeted controls and reduced
+examples retained every occurrence, using the Opengrep end for 28 disputed
+ranges. They produced 15 additional `ruby-code-injection` matches: 13 in
+module blocks or lambdas and two where a method assigns the result of
+`require`. The latter include a bare name sharing an instance variable's
+name. Neither reference reported those 15. Prism also rejected one malformed
+redirect expression accepted by Opengrep.
+
+### Ruby timings
+
+On the 19 fixtures `scan` saved 227.7 ms of wall time, 223.5 ms of CPU and
+111.7 MiB of peak process RSS. On `client.rb` alone, which the previous
+provider already handled without Opengrep, `scan` cost 10.2 ms more wall
+time, 10.7 ms more CPU and 4.3 MiB more peak RSS. The stripped arm64 binary
+grew by 65,664 bytes (70,819,752 to 70,885,416). Compressed image layers
+fell by 2,396 bytes (157,190,520 to 157,188,124). No runtime was removed.
+
+Medians of nine alternating pairs of fresh offline Linux arm64 containers
+per row, two CPUs and 2 GiB. Before is the Python port; after includes the
+Ruby changes. Each bundle contains one commit. Worker times are per job
+for ten jobs per container after readiness. CPU includes children. RSS is
+the largest process peak, not their sum. Cgroup peak includes the harness
+and file cache. All jobs completed and JSON and SARIF were byte-identical
+in every pair.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 4.2 → 4.2 | 6.5 → 6.6 | 19.6 → 19.5 | 12.0 → 12.1 |
+| `scan` | One Ruby file | 12.0 → 22.2 | 14.4 → 25.1 | 20.9 → 25.2 | 12.3 → 14.8 |
+| `scan` | Ruby fixtures | 261.6 → 33.9 | 267.1 → 43.6 | 144.4 → 32.7 | 95.5 → 20.4 |
+| `run` | Ruby fixtures | 287.6 → 34.9 | 293.7 → 47.3 | 144.3 → 31.7 | 96.0 → 20.1 |
+| `worker` | One Ruby file | 13.7 → 23.0 | 15.6 → 25.2 | 22.0 → 25.8 | 17.7 → 17.4 |
+| `worker` | Ruby fixtures | 254.7 → 33.4 | 260.1 → 45.2 | 144.6 → 32.7 | 99.8 → 24.5 |
+
+Worker private memory sampled after the last result rose from 1.4 to
+9.4 MiB on the one-file jobs and from 9.2 to 9.6 MiB on the fixtures.
+These are snapshots, not steady-state measurements.
