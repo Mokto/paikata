@@ -5,8 +5,8 @@ use fancy_regex::Regex;
 use granit_parser::{Event, Parser, ScalarStyle, Span};
 use std::{
     cell::Cell,
-    collections::{BTreeSet, HashMap},
-    sync::{Arc, OnceLock},
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::{Arc, LazyLock, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -152,6 +152,11 @@ pub(super) const SEGMENT: char = '\u{1}';
 /// The type that a name was declared with, which belongs to no expression.
 pub(super) const TYPE: &str = "\0type";
 
+/// What an import calls a Python name, spelled out like a pattern.
+pub(super) const IMPORT: &str = "\0import";
+/// A Python function, whose pattern leaves out decorators and `async`.
+pub(super) const DEF: &str = "\0def";
+
 type Env<'t> = Vec<(String, &'t Node)>;
 
 fn bind<'t>(env: &mut Env<'t>, name: &str, node: &'t Node) -> bool {
@@ -163,20 +168,34 @@ fn bind<'t>(env: &mut Env<'t>, name: &str, node: &'t Node) -> bool {
 }
 
 /// Work left for a file. Repeated keys could otherwise multiply the ways to match.
-pub(super) struct Budget(Cell<u64>);
+pub(super) struct Budget {
+    left: Cell<u64>,
+    /// Whether words that stand alone are no expressions.
+    words: bool,
+    /// The words of the file, where a pattern needs its own to be among them.
+    seen: Option<HashSet<u64>>,
+}
 
 impl Budget {
-    fn new(lang: Language) -> Self {
+    fn new(lang: Language, src: &str) -> Self {
         // These try far more patterns on each node.
-        let jvm = matches!(lang, Language::Go | Language::Java | Language::Kotlin);
-        Budget(Cell::new(if jvm { 250_000_000 } else { 50_000_000 }))
+        let left = if lang.is_code() {
+            250_000_000
+        } else {
+            50_000_000
+        };
+        Budget {
+            left: Cell::new(left),
+            words: lang == Language::Python,
+            seen: (lang == Language::Python).then(|| words(src).collect()),
+        }
     }
     fn spend(&self) -> bool {
-        self.0.set(self.0.get().saturating_sub(1));
-        self.0.get() > 0
+        self.left.set(self.left.get().saturating_sub(1));
+        self.left.get() > 0
     }
     pub(super) fn exhausted(&self) -> bool {
-        self.0.get() == 0
+        self.left.get() == 0
     }
 }
 
@@ -249,6 +268,58 @@ fn matches<'t>(
                     .any(|k| k.kind == Kind::Lit && k.text == p.text) =>
         {
             then(env)
+        }
+        (Kind::Str | Kind::Other, Kind::Name(_)) if n.kids.iter().any(|k| k.text == IMPORT) => {
+            for full in n.kids.iter().filter(|k| k.text == IMPORT) {
+                matches(left, p, &full.kids[0], env, then)
+            }
+            if (p.kind == Kind::Str && p.text == n.text)
+                || dotted(p).is_some_and(|p| n.kids.iter().any(|k| k.text == p[..]))
+            {
+                then(env)
+            }
+        }
+        (Kind::Other, Kind::Other) if p.text == DEF && n.text == DEF => {
+            let ([noted, waits, rest @ ..], [notes, waited, parts @ ..]) =
+                (&p.kids[..], &n.kids[..])
+            else {
+                return;
+            };
+            if waits.kind == Kind::Bool(true) && waited.kind != waits.kind {
+                return;
+            }
+            let Some(noted) = noted.kids.first() else {
+                return sequence(left, rest, parts, env, then);
+            };
+            for note in &notes.kids {
+                let mut rest = |env: &mut Env<'t>| sequence(left, rest, parts, env, then);
+                // `@a.b(...)` is `@a.b` as well.
+                match &noted.kids[..] {
+                    [name, args] if note.text == "dot" && args.text == "args" => {
+                        matches(left, name, note, env, &mut rest)
+                    }
+                    _ => matches(left, noted, note, env, &mut rest),
+                }
+            }
+        }
+        // `a and b and c` is `a` and the rest as well as the rest and `c`.
+        (Kind::Other, Kind::Other)
+            if p.text == n.text
+                && matches!(&p.text[..], "and" | "or")
+                && matches!(&p.kids[..], [_, rest] if rest.kind == Kind::Meta) =>
+        {
+            sequence(left, &p.kids, &n.kids, env, then);
+            let mut first = &n.kids[0];
+            while let Some(next) = split(first, &n.text) {
+                first = next
+            }
+            if !std::ptr::eq(first, &n.kids[0]) {
+                matches(left, &p.kids[0], first, env, &mut |env| {
+                    if bind(env, &p.kids[1].text, &n.kids[1]) {
+                        then(env)
+                    }
+                })
+            }
         }
         (Kind::Other, Kind::Name(_)) if p.text == "dot" && !n.kids.is_empty() => {
             if let Some(full) = dotted(p)
@@ -383,7 +454,11 @@ fn matches<'t>(
         }
         (Kind::Meta, _) => {
             // The text between a template's values isn't a value.
-            if n.text != "named" && !n.text.starts_with(SEGMENT) && bind(env, &p.text, n) {
+            if n.text != "named"
+                && (n.kind != Kind::Other || n.text != "keyword")
+                && !n.text.starts_with(SEGMENT)
+                && bind(env, &p.text, n)
+            {
                 then(env);
             }
             // A cast also counts as the value in it.
@@ -411,6 +486,47 @@ fn matches<'t>(
         {
             body(left, &p.kids, &n.kids, env, then)
         }
+        // `{...}` is a set or a dictionary.
+        (Kind::List, Kind::List)
+            if p.text == "set"
+                && n.text == "dict"
+                && matches!(&p.kids[..], [only] if only.kind == Kind::Dots) =>
+        {
+            then(env)
+        }
+        // Keywords come in any order.
+        (Kind::List, Kind::List)
+            if p.text == "args"
+                && n.text == "args"
+                && p.kids.iter().any(|k| k.text == "keyword") =>
+        {
+            let want = p.kids.iter().partition(|k| k.text != "keyword");
+            let (order, named): (Vec<_>, Vec<_>) = want;
+            keywords(
+                left,
+                &order,
+                &named,
+                &n.kids.iter().collect::<Vec<_>>(),
+                env,
+                then,
+            )
+        }
+        (Kind::Other, Kind::Other)
+            if p.text == "parameter"
+                && matches!(
+                    &n.text[..],
+                    "default_parameter" | "typed_parameter" | "typed_default_parameter"
+                ) =>
+        {
+            matches(left, &p.kids[0], &n.kids[0], env, then)
+        }
+        (Kind::Other, Kind::Other)
+            if p.text == "default_parameter" && n.text == "typed_default_parameter" =>
+        {
+            matches(left, &p.kids[0], &n.kids[0], env, &mut |env| {
+                matches(left, &p.kids[1], &n.kids[2], env, then)
+            })
+        }
         (Kind::List | Kind::Block, _) if p.kind == n.kind && p.text == n.text => {
             sequence(left, &p.kids, &n.kids, env, then)
         }
@@ -424,6 +540,15 @@ fn matches<'t>(
         _ => {}
     }
     env.truncate(mark);
+}
+
+/// The left side of the same operator.
+fn split<'t>(n: &'t Node, op: &str) -> Option<&'t Node> {
+    match n.kind {
+        Kind::Value => split(&n.kids[1], op),
+        Kind::Other if n.text == *op => n.kids.first(),
+        _ => None,
+    }
 }
 
 fn modifiers(p: &Node, n: &Node) -> bool {
@@ -669,8 +794,12 @@ fn deep<'t>(
     env: &mut Env<'t>,
     then: &mut dyn FnMut(&mut Env<'t>),
 ) {
+    // The names of keywords and attributes and the text of strings aren't values.
+    if p.kind == Kind::Meta && n.kind == Kind::Str && n.text != IMPORT && left.words {
+        return;
+    }
     matches(left, p, n, env, then);
-    if n.text == "func_literal" {
+    if n.text == "func_literal" || matches!(n.kind, Kind::Name(_)) && left.words {
         return;
     }
     for k in &n.kids {
@@ -713,6 +842,41 @@ fn fields<'t>(
     }
 }
 
+fn keywords<'t>(
+    left: &Budget,
+    order: &[&Node],
+    named: &[&Node],
+    n: &[&'t Node],
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    if let Some((first, named)) = named.split_first() {
+        for (i, kid) in n.iter().enumerate().filter(|(_, k)| k.text == "keyword") {
+            let rest: Vec<_> = [&n[..i], &n[i + 1..]].concat();
+            matches(left, first, kid, env, &mut |env| {
+                keywords(left, order, named, &rest, env, then)
+            })
+        }
+        return;
+    }
+    match order.split_first() {
+        None if n.is_empty() => then(env),
+        None => {}
+        Some((first, rest)) if first.kind == Kind::Dots => {
+            for i in 0..=n.len() {
+                keywords(left, rest, &[], &n[i..], env, then)
+            }
+        }
+        Some((first, rest)) => {
+            if let Some((head, tail)) = n.split_first() {
+                matches(left, first, head, env, &mut |env| {
+                    keywords(left, rest, &[], tail, env, then)
+                })
+            }
+        }
+    }
+}
+
 fn sequence<'t>(
     left: &Budget,
     p: &[Node],
@@ -750,13 +914,23 @@ pub(super) enum Language {
     Java,
     Json,
     Kotlin,
+    Python,
     Terraform,
     Yaml,
 }
 
+impl Language {
+    /// Whether it is read with both the matcher and the taint engine.
+    pub(super) fn is_code(self) -> bool {
+        use Language::*;
+        matches!(self, Go | Java | Kotlin | Python)
+    }
+}
+
 #[derive(Debug)]
 enum Formula {
-    Pattern(Lazy<Node>),
+    /// With the words that it needs.
+    Pattern(Lazy<Node>, Vec<u64>),
     Inside(Box<Formula>),
     Regex(Lazy<Regex>),
     Or(Vec<Formula>),
@@ -765,7 +939,7 @@ enum Formula {
         of: Vec<(String, Formula)>,
         all: Vec<Formula>,
         not: Vec<Formula>,
-        tests: Vec<(String, Lazy<Regex>)>,
+        tests: Vec<Test>,
         focus: Option<String>,
     },
 }
@@ -774,6 +948,7 @@ enum Formula {
 pub(super) struct Rule {
     pub(super) id: String,
     include: Vec<String>,
+    exclude: Vec<String>,
     formula: Formula,
 }
 
@@ -851,6 +1026,13 @@ impl Compiler {
         )
     }
 
+    fn needs(&self, text: &str) -> Vec<u64> {
+        match self.lang {
+            Language::Python => needs(text),
+            _ => Vec::new(),
+        }
+    }
+
     fn expression(&mut self, text: &str) -> Option<Lazy<Regex>> {
         if cfg!(test) && !self.expressions.contains_key(text) {
             Regex::new(text).ok()?;
@@ -865,6 +1047,83 @@ impl Compiler {
     }
 }
 
+/// What a variable's text has to look like.
+#[derive(Debug)]
+struct Test {
+    name: String,
+    re: Lazy<Regex>,
+    /// The same without its anchors for Python, which some text in the file has to match.
+    loose: Option<Lazy<Regex>>,
+}
+
+/// The words of a file or a pattern, without variables, strings and numbers. Hashes that collide
+/// only cost time.
+fn words(text: &str) -> impl Iterator<Item = u64> {
+    let mut rest = text.as_bytes();
+    std::iter::from_fn(move || {
+        let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_' || !b.is_ascii();
+        let start = rest.iter().position(word)?;
+        let len = rest[start..].iter().position(|b| !word(b));
+        let (found, after) = rest[start..].split_at(len.unwrap_or(rest.len() - start));
+        rest = after;
+        let hash = |h: u64, b: &u8| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
+        Some(found.iter().fold(0xcbf2_9ce4_8422_2325, hash))
+    })
+}
+
+/// The words that a file needs to have for a pattern to match.
+fn needs(text: &str) -> Vec<u64> {
+    static SKIP: LazyLock<Regex> = LazyLock::new(|| {
+        let keywords = "True|False|None|and|as|async|def|else|for|if|in|is|lambda|not|or|return";
+        let skip = format!(r#"(?s)[rbf]*".*?"|\$\.*\w+|\b(?:{keywords}|\d\w*)\b"#);
+        Regex::new(&skip).unwrap()
+    });
+    words(&SKIP.replace_all(text, " ")).collect()
+}
+
+/// Whether a formula can match at all.
+fn may(left: &Budget, f: &Formula, src: &str) -> bool {
+    let Some(seen) = &left.seen else {
+        return true;
+    };
+    match f {
+        Formula::Pattern(_, needs) => needs.iter().all(|w| seen.contains(w)),
+        Formula::Inside(f) => may(left, f, src),
+        Formula::Or(all) => all.iter().any(|f| may(left, f, src)),
+        Formula::Regex(re) => re.get().is_match(src).unwrap_or(true),
+        Formula::And { all, tests, .. } => {
+            all.iter().all(|f| may(left, f, src))
+                && (all.iter().any(names)
+                    || tests
+                        .iter()
+                        .filter_map(|t| t.loose.as_ref())
+                        .all(|re| re.get().is_match(src).unwrap_or(true)))
+        }
+    }
+}
+
+/// Whether every way to match a formula needs some word.
+fn names(f: &Formula) -> bool {
+    match f {
+        Formula::Pattern(_, needs) => !needs.is_empty(),
+        Formula::Inside(f) => names(f),
+        Formula::Or(all) => all.iter().all(names),
+        Formula::And { all, .. } => all.iter().any(names),
+        Formula::Regex(_) => true,
+    }
+}
+
+/// Whether any policy can match in a file.
+pub(super) fn relevant(rules: &[Rule], flows: &Flows, lang: Language, src: &str) -> bool {
+    let left = Budget::new(lang, src);
+    let any = |part: usize| may(&left, &flows.parts[part], src);
+    rules.iter().any(|r| may(&left, &r.formula, src))
+        || flows
+            .list
+            .iter()
+            .any(|f| f.sinks.iter().any(|s| any(s.0)) && f.sources.iter().any(|s| any(s.0)))
+}
+
 fn formula(n: &Node, to: &mut Compiler) -> Option<Formula> {
     let list = |n: &Node, to: &mut Compiler| {
         let all = n.kids.iter().map(|k| formula(k, to));
@@ -873,13 +1132,13 @@ fn formula(n: &Node, to: &mut Compiler) -> Option<Formula> {
     // A pattern, or a formula of its own.
     let either = |v: &Node, to: &mut Compiler| match v.kind {
         Kind::Map => formula(v, to),
-        _ => Some(Formula::Pattern(to.pattern(&v.text)?)),
+        _ => Some(Formula::Pattern(to.pattern(&v.text)?, to.needs(&v.text))),
     };
     if let Some(v) = n.get("pattern-inside") {
         return Some(Formula::Inside(Box::new(either(v, to)?)));
     }
     if let Some(v) = n.get("pattern") {
-        return Some(Formula::Pattern(to.pattern(&v.text)?));
+        return Some(Formula::Pattern(to.pattern(&v.text)?, to.needs(&v.text)));
     }
     if let Some(v) = n.get("pattern-regex") {
         return Some(Formula::Regex(to.expression(&format!("(?m){}", &*v.text))?));
@@ -900,10 +1159,21 @@ fn formula(n: &Node, to: &mut Compiler) -> Option<Formula> {
                 rest.kids.retain(|p| p.kids[0].text != "metavariable");
                 of.push((v.get("metavariable")?.text.to_string(), formula(&rest, to)?));
             }
-            "metavariable-regex" => tests.push((
-                v.get("metavariable")?.text.to_string(),
-                to.expression(&v.get("regex")?.text)?,
-            )),
+            "metavariable-regex" => {
+                let re = &v.get("regex")?.text;
+                let loose = match to.lang {
+                    Language::Python => {
+                        let open = re.replace("[^", "\0").replace(['^', '$'], "");
+                        Some(to.expression(&open.replace('\0', "[^"))?)
+                    }
+                    _ => None,
+                };
+                tests.push(Test {
+                    name: v.get("metavariable")?.text.to_string(),
+                    re: to.expression(re)?,
+                    loose,
+                })
+            }
             "focus-metavariable" => focus = Some(v.text.to_string()),
             _ => all.push(formula(k, to)?),
         }
@@ -1039,7 +1309,7 @@ pub(super) fn flows(text: &str, lang: Language) -> Option<Flows> {
 /// Where each policy's sources, sanitizers and sinks are, or `None` when the search ran out of
 /// budget. A policy without a source or a sink has no marks at all.
 pub(super) fn marks(flows: &Flows, lang: Language, src: &str, root: &Node) -> Option<Marks> {
-    let left = Budget::new(lang);
+    let left = Budget::new(lang, src);
     let mut out = Marks::default();
     let roots = std::slice::from_ref(root);
     let mut known: Vec<Option<Vec<(usize, usize)>>> = vec![None; flows.parts.len()];
@@ -1054,6 +1324,10 @@ pub(super) fn marks(flows: &Flows, lang: Language, src: &str, root: &Node) -> Op
     for flow in &flows.list {
         if flow.mask.count_ones() > 1 {
             out.labels.push(flow.mask)
+        }
+        let any = |part: usize| may(&left, &flows.parts[part], src);
+        if !flow.sinks.iter().any(|s| any(s.0)) || !flow.sources.iter().any(|s| any(s.0)) {
+            continue;
         }
         let mut sinks = Vec::new();
         for (part, mask) in &flow.sinks {
@@ -1123,6 +1397,8 @@ pub(super) fn rules(text: &str, lang: Language) -> Option<Vec<Rule>> {
         .filter(|r| !follows(r))
         .map(|r| {
             let include = r.get("paths").and_then(|p| p.get("include"));
+            let exclude = r.get("paths").and_then(|p| p.get("exclude"));
+            let globs = |n: &Node| n.kids.iter().map(|k| k.text.to_string()).collect();
             // A policy for both languages is written in Java.
             let shared = |n: &Node| n.kids.iter().any(|k| k.text == "java");
             let to = match r.get("languages").is_some_and(shared) {
@@ -1131,9 +1407,8 @@ pub(super) fn rules(text: &str, lang: Language) -> Option<Vec<Rule>> {
             };
             Some(Rule {
                 id: r.get("id")?.text.to_string(),
-                include: include.map_or(Vec::new(), |n| {
-                    n.kids.iter().map(|k| k.text.to_string()).collect()
-                }),
+                include: include.map_or(Vec::new(), globs),
+                exclude: exclude.map_or(Vec::new(), globs),
                 formula: formula(r, to)?,
             })
         })
@@ -1165,6 +1440,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
         }
         Language::C => super::c::pattern(text),
         Language::Go => super::go::pattern(text),
+        Language::Python => super::python::pattern(text),
         Language::Java | Language::Kotlin => super::jvm::pattern(text, lang),
     }
 }
@@ -1395,7 +1671,8 @@ fn eval<'t>(
     lang: Language,
 ) -> Vec<Range<'t>> {
     match f {
-        Formula::Pattern(p) => {
+        Formula::Pattern(..) if !may(left, f, src) => Vec::new(),
+        Formula::Pattern(p, _) => {
             let p = p.get();
             let mut out = Vec::new();
             for root in roots {
@@ -1422,10 +1699,7 @@ fn eval<'t>(
                         }
                         return;
                     }
-                    if p.kind == Kind::List
-                        && p.text == "run"
-                        && matches!(lang, Language::Go | Language::Java | Language::Kotlin)
-                    {
+                    if p.kind == Kind::List && p.text == "run" && lang.is_code() {
                         if n.kind == Kind::List && n.text == "block" {
                             let list: Vec<_> = n.kids.iter().map(|k| (k, k.end)).collect();
                             for (i, (k, end)) in list.iter().enumerate() {
@@ -1465,6 +1739,10 @@ fn eval<'t>(
                                 );
                             }
                         }
+                        return;
+                    }
+                    // A parameter is no expression.
+                    if lang == Language::Python && n.start == n.end {
                         return;
                     }
                     matches(left, p, n, &mut Vec::new(), &mut |env| {
@@ -1538,12 +1816,14 @@ fn eval<'t>(
                 out = both;
             }
             out.retain(|r| {
-                tests.iter().all(|(name, re)| {
+                tests.iter().all(|Test { name, re, .. }| {
                     r.env
                         .iter()
                         .find(|(n, _)| *n == name[..])
                         .is_some_and(|(_, v)| {
-                            re.get().is_match(content(v, src, lang)).unwrap_or(false)
+                            let fits = |text: &str| re.get().is_match(text).unwrap_or(false);
+                            fits(content(v, src, lang))
+                                || lang == Language::Python && imported(v).iter().any(|t| fits(t))
                         })
                 })
             });
@@ -1593,12 +1873,35 @@ fn eval<'t>(
                 for r in &mut out {
                     if let Some(v) = bound(r, name) {
                         let last = bound(r, &format!("{name} end")).unwrap_or(v);
-                        (r.start, r.end) = (v.start, last.end)
+                        (r.start, r.end) = (v.start, last.end);
+                        // Opengrep leaves out the parentheses around a name here.
+                        let name = if v.kind == Kind::Value { &v.kids[1] } else { v };
+                        if lang == Language::Python
+                            && matches!(name.kind, Kind::Name(_))
+                            && let Some(at) = src[r.start..r.end].find(&*name.text)
+                        {
+                            r.start += at;
+                            r.end = r.start + name.text.len()
+                        }
                     }
                 }
             }
             out
         }
+    }
+}
+
+/// The modules behind a Python name, or behind what an import puts in front of it. Opengrep doesn't
+/// try those with a dot.
+fn imported(n: &Node) -> Vec<&str> {
+    match n.kind {
+        Kind::Value => imported(&n.kids[1]),
+        Kind::Name(_) => {
+            let all = n.kids.iter().filter(|k| k.text == IMPORT);
+            all.flat_map(|k| imported(&k.kids[0])).collect()
+        }
+        Kind::Str => vec![&n.text],
+        _ => Vec::new(),
     }
 }
 
@@ -1611,6 +1914,12 @@ fn content<'a>(n: &'a Node, src: &'a str, lang: Language) -> &'a str {
         && !n.text.starts_with('"')
     {
         return &n.text;
+    }
+    if lang == Language::Python {
+        let name = if n.kind == Kind::Value { &n.kids[1] } else { n };
+        if matches!(name.kind, Kind::Name(_)) {
+            return &name.text;
+        }
     }
     // Opengrep's text for a bare `${x}` fits none of the policies.
     if n.kind == Kind::Str && n.text == "${" {
@@ -1631,11 +1940,13 @@ pub(super) fn search<'r>(
     src: &str,
     roots: &[Node],
 ) -> Option<BTreeSet<(usize, usize, &'r str)>> {
-    let left = Budget::new(lang);
+    let left = Budget::new(lang, src);
     let mut out = BTreeSet::new();
     for rule in rules
         .iter()
+        .filter(|r| may(&left, &r.formula, src))
         .filter(|r| r.include.is_empty() || r.include.iter().any(|g| included(g, path)))
+        .filter(|r| !r.exclude.iter().any(|g| included(g, path)))
     {
         for r in eval(&left, &rule.formula, roots, src, lang) {
             out.insert((r.start, r.end, &rule.id[..]));

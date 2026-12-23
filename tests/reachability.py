@@ -207,11 +207,11 @@ exec opengrep "$@"
     probe.chmod(0o700)
     counts = root / "counts"
     report = scan(out, "--metrics", OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="0")
-    assert counts.read_text().splitlines() == ["3:3:0", "0:0:2"], counts.read_text()
+    assert counts.read_text().splitlines() == ["3:0:0", "0:0:2"], counts.read_text()
     counts.unlink()
     fallback = root / "fallback"
     scan(fallback, OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="1")
-    assert counts.read_text().splitlines() == ["3:3:0", "0:0:2", "0:0:1", "0:0:1"], counts.read_text()
+    assert counts.read_text().splitlines() == ["3:0:0", "0:0:2", "0:0:1", "0:0:1"], counts.read_text()
     for name in ("findings.json", "findings.sarif"):
         assert (fallback / name).read_bytes() == (out / name).read_bytes()
     assert not report["failed_scopes"], report["failed_scopes"]

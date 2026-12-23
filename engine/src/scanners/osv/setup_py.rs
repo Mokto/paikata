@@ -232,11 +232,7 @@ fn literal<'a>(src: &'a str, node: Node) -> Option<&'a str> {
 
 #[test]
 fn setup_shares_the_ruff_document_with_sast_and_usage() {
-    use crate::scanners::{opengrep::python::Python, providers::Provider};
-    use std::{
-        path::Path,
-        sync::{Arc, Mutex},
-    };
+    use std::sync::Arc;
 
     let trees = Trees::default();
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
@@ -250,15 +246,10 @@ fn setup_shares_the_ruff_document_with_sast_and_usage() {
         first.syntax(src, deadline, &trees),
         Ok(crate::parsers::py::Syntax::Ruff(_))
     ));
-    let pending = Mutex::default();
-    let matches = Python(Some((&trees, &pending)))
-        .analyse(Path::new("setup.py"), src.as_bytes(), deadline)
-        .unwrap();
-    assert!(
-        matches
-            .iter()
-            .any(|m| m.rule == "python-requests-timeout" && m.line == 4)
-    );
+    // As static analysis reads it.
+    trees.analyse(src, deadline, true, |doc| {
+        assert!(std::ptr::eq(doc, &*first))
+    });
     let usage = trees.usages(src, deadline).unwrap();
     assert!(
         usage

@@ -1,7 +1,7 @@
 //! Follows untrusted values through one file, from the sources to the sinks that
 //! the policies' patterns matched. The oddities are Opengrep's, whose results this repeats.
 use super::matcher::Language;
-use super::program::{Case, E, Expr, Function, Loop, Name, On, Program, Role, S, Var};
+use super::program::{Case, Clause, E, Expr, Function, Loop, Name, On, Program, Role, S, Var};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     rc::Rc,
@@ -58,6 +58,8 @@ pub(super) struct Marks {
 /// is taken as final.
 const MAX_ROUNDS: usize = 8;
 const MAX_DEPTH: usize = 24;
+/// How deep a part can be that a call changes. `self.a.b.f()` in `f` would add a level each time.
+const MAX_PATH: usize = 6;
 const MAX_WORK: usize = 3_000_000;
 /// What copying a part of a value costs. This also bounds the memory that values take.
 const PART: usize = 16;
@@ -90,6 +92,18 @@ impl Cell {
     /// How many parts it has.
     fn size(&self) -> usize {
         self.parts.values().map(|p| 1 + p.size()).sum()
+    }
+
+    /// The value without the parts that are nested deeper than this.
+    fn shallow(&self, depth: usize) -> Cell {
+        let parts = self.parts.iter().filter(|_| depth > 0);
+        let parts = parts.map(|(k, p)| (k.clone(), p.shallow(depth - 1)));
+        Cell {
+            taint: self.taint,
+            clean: self.clean,
+            parts: parts.collect(),
+            code: self.code,
+        }
     }
 
     fn all(&self) -> Mask {
@@ -308,6 +322,12 @@ struct Run<'a> {
     /// What the calls being read pass on, or the places that wait for it.
     passing: HashMap<usize, Mask>,
     waiting: HashMap<usize, (Var, Vec<Key>)>,
+    /// What the module sets its variables to that are set once. Every function sees these.
+    module: HashMap<Var, Cell>,
+    /// The policies with a sink in each Python function, apart from the functions in it.
+    sinks: HashMap<usize, Mask>,
+    /// Where the last comprehension is, and the taint it loops over.
+    looped: (usize, Mask),
 }
 
 impl Frame {
@@ -354,9 +374,29 @@ pub(super) fn run(
         leak: 0,
         passing: HashMap::new(),
         waiting: HashMap::new(),
+        looped: (0, 0),
+        module: HashMap::new(),
+        sinks: HashMap::new(),
         before: HashMap::new(),
         guessed: HashSet::new(),
     };
+
+    let mut spans: Vec<_> = program.spans.iter().collect();
+    spans.sort_by_key(|(_, span)| (span.0, std::cmp::Reverse(span.1)));
+    let mut sinks: Vec<_> = marks.sinks.iter().collect();
+    sinks.sort_unstable_by_key(|(at, _)| **at);
+    // The innermost function around each sink.
+    let (mut around, mut next): (Vec<(usize, usize)>, _) = (Vec::new(), spans.iter().peekable());
+    for ((start, _), mask) in sinks {
+        while let Some((id, span)) = next.next_if(|(_, span)| span.0 <= *start) {
+            around.retain(|f| f.1 > span.0);
+            around.push((**id, span.1))
+        }
+        around.retain(|f| f.1 > *start);
+        if let Some((id, _)) = around.last() {
+            *run.sinks.entry(*id).or_default() |= mask
+        }
+    }
     for class in &program.classes {
         run.fields.extend(class.fields.values());
         run.shared.extend(class.fields.values())
@@ -445,6 +485,7 @@ impl<'a> Run<'a> {
             self.put(*var, &[], value)
         }
         let start = self.state.take().unwrap_or_default();
+        let module = id == 0 && program.language == Language::Python;
         let mut after: State = None;
         self.fixed[id] = start.clone();
         for f in &class.made {
@@ -452,6 +493,9 @@ impl<'a> Run<'a> {
             if program.functions[*f].role == Role::Constructor {
                 after = join(after, self.state.take());
             }
+        }
+        if module {
+            return;
         }
         let mut env = after.unwrap_or(start);
         Rc::make_mut(&mut env).retain(|var, _| self.fields.contains(var));
@@ -470,6 +514,11 @@ impl<'a> Run<'a> {
         let called = !self.open.is_empty() || f.role != Role::Method;
         let fields = if called { &self.fixed } else { &self.made };
         let mut env = (*fields[f.class]).clone();
+        // A class's own code doesn't see them.
+        let sees = f.class == 0 || f.role != Role::Start;
+        for (var, value) in self.module.iter().filter(|_| sees) {
+            env.entry(*var).or_insert_with(|| value.clone());
+        }
         for (i, (var, rest)) in f.params.iter().enumerate() {
             let value = match rest {
                 true => {
@@ -568,6 +617,10 @@ impl<'a> Run<'a> {
 
     /// Adds what a call does to a place.
     fn change(&mut self, var: Var, path: &[Key], more: &Cell) {
+        let Some(depth) = MAX_PATH.checked_sub(path.len()) else {
+            return;
+        };
+        let more = &more.shallow(depth);
         let live = more.all() & !(LAYER << OPEN) != 0;
         if live && self.state.is_some() {
             let whole = self.frame.changes.entry(var).or_default();
@@ -639,7 +692,12 @@ impl<'a> Run<'a> {
             self.pass(e, &mut value)
         }
         if let Some(sink) = marks.sinks.get(&(e.start, e.end)) {
-            let hit = sink & live(value.all());
+            // A comprehension reaches a sink with what it loops over.
+            let looped = match &e.kind {
+                E::Gather(..) if self.looped.0 == e.start => self.looped.1,
+                _ => 0,
+            };
+            let hit = sink & live(value.all() | looped);
             if hit != 0 {
                 self.found.insert((e.start, e.end, hit));
             }
@@ -715,7 +773,8 @@ impl<'a> Run<'a> {
             E::Var(var) | E::Own(var) => self.get(*var),
             // An array's length has its own taint.
             E::Field(object, name)
-                if **name == *"length" && self.program.language != Language::Go =>
+                if **name == *"length"
+                    && !matches!(self.program.language, Language::Go | Language::Python) =>
             {
                 Cell::of(self.eval(object).all())
             }
@@ -758,7 +817,59 @@ impl<'a> Run<'a> {
                     ..Default::default()
                 }
             }
-            E::All(parts) => {
+            E::Defined(id) => {
+                // Opengrep reads it here only if there is a sink around it.
+                if self.outer() != 0 {
+                    let before = self.state.clone();
+                    self.quiet(*id);
+                    self.state = before
+                }
+                Cell {
+                    code: Some(*id),
+                    ..Default::default()
+                }
+            }
+            E::Yield(value) => {
+                if let Some(value) = value {
+                    let value = self.eval(value);
+                    self.frame.value = self.frame.value.join(&value)
+                }
+                Cell::default()
+            }
+            E::Gather(clauses, values) => {
+                let mut looped = 0;
+                for clause in clauses {
+                    match clause {
+                        Clause::Each(vars, of) => {
+                            let of = Cell::of(self.eval(of).all());
+                            looped |= of.taint;
+                            for var in vars {
+                                self.put(*var, &[], of.clone())
+                            }
+                        }
+                        Clause::Test(test) => {
+                            self.eval(test);
+                        }
+                    }
+                }
+                self.looped = (e.start, looped);
+                let values = self.values(values);
+                Cell::of(values.iter().fold(0, |m, v| m | v.all()))
+            }
+            E::Record(items) => {
+                // A key that isn't there can be any of them.
+                let mut out = Cell::default();
+                for (key, value) in items {
+                    let value = self.eval(value);
+                    let all = value.all();
+                    if let Some(key) = key {
+                        out.set(&[Key::Name(key.clone())], value)
+                    }
+                    out.taint |= all
+                }
+                out
+            }
+            E::Sum(parts) | E::All(parts) => {
                 let values = self.values(parts);
                 Cell::of(values.iter().fold(0, |m, v| m | v.all()))
             }
@@ -769,8 +880,14 @@ impl<'a> Run<'a> {
             E::Tuple(parts) => {
                 let values = self.values(parts);
                 let mut out = Cell::of(values.iter().fold(0, |m, v| m | v.all()));
-                for (i, value) in values.into_iter().enumerate() {
-                    out.set(&[Key::At(i as i64)], value)
+                let python = self.program.language == Language::Python;
+                for (i, (value, item)) in values.into_iter().zip(parts).enumerate() {
+                    let key = Key::At(i as i64);
+                    out.set(std::slice::from_ref(&key), value);
+                    if python && matches!(item.kind, E::Tuple(_) | E::Record(_)) {
+                        // One in another isn't clean by itself, only its values are.
+                        out.slot(&[key]).clean = 0
+                    }
                 }
                 out
             }
@@ -817,6 +934,21 @@ impl<'a> Run<'a> {
             E::Assign(left, right) => {
                 let value = self.eval(right);
                 self.assign(left, value.clone());
+                if let E::Var(var) = left.kind
+                    && self.module.contains_key(&var)
+                    && self.active.len() == 1
+                {
+                    // Functions see what it is set to whatever else happens in the module.
+                    let mut known = Env::default();
+                    let others = self.module.iter().filter(|(v, _)| **v != var);
+                    Rc::make_mut(&mut known).extend(others.map(|(v, c)| (*v, c.clone())));
+                    let state = self.state.replace(known);
+                    let found = self.found.clone();
+                    let value = self.eval(right);
+                    self.found = found;
+                    self.state = state;
+                    self.module.insert(var, value);
+                }
                 value
             }
             E::Update(left, right) => {
@@ -831,6 +963,12 @@ impl<'a> Run<'a> {
     }
 
     fn assign(&mut self, left: &'a Expr, value: Cell) {
+        if let E::Tuple(all) = &left.kind {
+            for (i, left) in all.iter().enumerate() {
+                self.assign(left, value.part(&Key::At(i as i64)))
+            }
+            return;
+        }
         if self.place(left).is_none() || matches!(left.kind, E::Index(..)) {
             match &left.kind {
                 E::Field(object, _) => {
@@ -862,6 +1000,15 @@ impl<'a> Run<'a> {
                 let old = self.get(var).all();
                 value.taint |= ((layer(old, 0) | layer(old, REPLACED)) & open) << REPLACED;
                 value.taint |= (layer(old, GIVEN) & open) << GIVEN;
+            }
+            if self.program.once.contains(&var) && path.is_empty() {
+                let top = |f: &usize| {
+                    let f = &self.program.functions[*f];
+                    f.role == Role::Start && f.class == 0
+                };
+                if self.active.iter().all(top) {
+                    self.module.insert(var, value.clone());
+                }
             }
             self.put(var, &path, value)
         }
@@ -918,7 +1065,8 @@ impl<'a> Run<'a> {
     fn only(&self, name: &str) -> Option<usize> {
         let mut found = None;
         // A Go function isn't a method.
-        let first = usize::from(self.program.language == Language::Go);
+        let flat = matches!(self.program.language, Language::Go | Language::Python);
+        let first = usize::from(flat);
         for class in &self.program.classes[first..] {
             if let Some(id) = class.functions.get(name)
                 && found.replace(*id).is_some_and(|other| other != *id)
@@ -937,10 +1085,12 @@ impl<'a> Run<'a> {
     /// The function in this file that a call runs.
     fn resolve(&self, on: &On, name: &str) -> Option<usize> {
         let program = self.program;
+        // A plain name is never a method there.
+        let flat = matches!(program.language, Language::Go | Language::Python);
         match on {
-            On::Code(_) if program.language == Language::Go => self.find(0, name),
+            On::Code(_) if flat => self.find(0, name),
             On::Safe(_) | On::Code(_) => None,
-            On::Bare if program.language == Language::Go => self.find(0, name),
+            On::Bare if flat => self.find(0, name),
             On::Bare => {
                 // Opengrep doesn't look outside the class for a constructor's calls.
                 let made = self.active.last();
@@ -958,7 +1108,8 @@ impl<'a> Run<'a> {
             }
             On::This | On::Super => {
                 let own = self.find(self.here(), name);
-                own.or_else(|| self.only(name))
+                let python = program.language == Language::Python;
+                own.or_else(|| self.only(name).filter(|_| !python))
             }
             On::Value(object) => {
                 let mut object = &**object;
@@ -970,7 +1121,10 @@ impl<'a> Run<'a> {
                         if let Some(class) = program.starts.get(var).and_then(|t| self.named(t)) {
                             return self.find(class, name);
                         }
-                        if let Some(ty) = program.types.get(var) {
+                        let ty = program.types.get(var);
+                        // A class from elsewhere says nothing in Python.
+                        let python = program.language == Language::Python;
+                        if let Some(ty) = ty.filter(|t| !python || self.named(t).is_some()) {
                             return self.find(self.named(ty)?, name);
                         }
                         let class = program
@@ -983,11 +1137,12 @@ impl<'a> Run<'a> {
                             None => self.only(name),
                         }
                     }
+                    E::Text(_) if program.language == Language::Python => None,
                     E::New(ty, _) => self.find(self.named(ty)?, name),
-                    E::Call(On::Bare, ty, _)
-                        if program.language == Language::Go && self.named(ty).is_some() =>
-                    {
-                        self.find(self.named(ty)?, name)
+                    E::Call(On::Bare | On::Code(_), ty, _) if flat && self.named(ty).is_some() => {
+                        let own = self.find(self.named(ty)?, name);
+                        let python = program.language == Language::Python;
+                        own.or_else(|| self.only(name).filter(|_| python))
                     }
                     _ => self.only(name),
                 }
@@ -995,8 +1150,47 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The policies with a sink in the function being read.
+    fn outer(&self) -> Mask {
+        // What a call is given counts everywhere.
+        if !self.open.is_empty() {
+            return LAYER;
+        }
+        let sinks = self.active.last().and_then(|f| self.sinks.get(f));
+        sinks.copied().unwrap_or(0)
+    }
+
+    /// Runs a function without values, for what it does and for the sinks of the policies that
+    /// have one around it.
+    fn quiet(&mut self, id: usize) {
+        let outer = self.outer();
+        let found = std::mem::take(&mut self.found);
+        self.lambda(id, &[]);
+        let inside = std::mem::replace(&mut self.found, found);
+        let inside = inside.into_iter().map(|(a, b, mask)| (a, b, mask & outer));
+        self.found.extend(inside.filter(|f| f.2 != 0))
+    }
+
+    /// Whether nothing says what class a call's object is of.
+    fn kept(&self, on: &On) -> bool {
+        match on {
+            On::Value(object) => match &object.kind {
+                E::Var(var) => {
+                    let ty = self.program.starts.get(var).or(self.program.types.get(var));
+                    ty.is_none_or(|t| self.named(t).is_none())
+                }
+                _ => true,
+            },
+            _ => false,
+        }
+    }
+
     fn call(&mut self, on: &'a On, name: &'a str, args: &'a [Expr], safe: Mask) -> Cell {
         let known = self.resolve(on, name);
+        // It can look up a key as well.
+        let looks = matches!((self.program.language, name), (Language::Python, "get"))
+            && !args.is_empty()
+            && self.kept(on);
         let higher = known.is_none() && self.higher(on, name, args);
         let target = match on {
             On::Value(object) | On::Safe(object) => Some(&**object),
@@ -1009,7 +1203,10 @@ impl<'a> Run<'a> {
             _ => Cell::default(),
         };
         let made = match on {
-            On::Bare if known.is_none() && self.program.language == Language::Kotlin => {
+            On::Bare | On::Code(_)
+                if known.is_none()
+                    && matches!(self.program.language, Language::Kotlin | Language::Python) =>
+            {
                 self.named(name)
             }
             _ => None,
@@ -1062,6 +1259,13 @@ impl<'a> Run<'a> {
                 self.lambda(id, &[]);
             }
         }
+        if self.program.language == Language::Python && known.is_none() {
+            for id in values.iter().filter_map(|v| v.code) {
+                if self.program.functions[id].alone && name != "map" {
+                    self.quiet(id)
+                }
+            }
+        }
         if higher && whole(name) {
             object = safe_object
         }
@@ -1070,7 +1274,10 @@ impl<'a> Run<'a> {
         }
         // Opengrep turns these into plain reads and writes.
         let plain = self.keyed(on, args)
-            && matches!((name, args.len()), ("get", 1) | ("put" | "getOrDefault", 2));
+            && matches!((name, args.len()), ("get", 1) | ("put" | "getOrDefault", 2))
+            // Not a call to Opengrep.
+            || self.program.language == Language::Python
+                && matches!((on, name), (On::Bare, "eval" | "getattr"));
         if !plain {
             self.may_throw();
         }
@@ -1090,10 +1297,19 @@ impl<'a> Run<'a> {
                 // An implicit `it` gets nothing.
                 let names = &self.program.functions[id].names;
                 let implicit = value && names.len() == 1 && *names[0] == *"it";
+                let python = self.program.language == Language::Python;
+                let named = args.iter().any(|a| matches!(a.kind, E::Named(..)));
+                if python && named {
+                    values = arrange(&self.program.functions[id], args, values).1
+                }
                 let values = if implicit { &[][..] } else { &values };
                 let before = self.state.clone();
                 let (mut given, last) = self.lambda(id, values);
-                if self.program.language == Language::Go {
+                if self.program.language == Language::Python {
+                    let after = self.state.replace(Env::default());
+                    given = self.lambda(id, values).0;
+                    self.state = after
+                } else if self.program.language == Language::Go {
                     // Its result doesn't depend on the variables around it. But Opengrep takes the
                     // outer function's parameters for its own ones at the same place.
                     let functions = &self.program.functions;
@@ -1114,6 +1330,24 @@ impl<'a> Run<'a> {
                 return if value { given.join(&last) } else { given };
             }
         }
+        if self.program.language == Language::Python
+            && matches!((on, name, args), (On::Bare, "map", [_, _, ..]))
+        {
+            let all = values[1..].iter().fold(0, |m, v| m | v.all());
+            let own = match &args[0].kind {
+                E::Var(var) => {
+                    let found = self.program.names.get(var);
+                    found.and_then(|name| self.find(0, name))
+                }
+                _ => None,
+            };
+            if let Some(id) = own {
+                self.enter(id, on, &object, &args[1..], values.split_off(1), safe);
+            } else if let Some(id) = values[0].code {
+                self.lambda(id, &[Cell::of(all)]);
+            }
+            return Cell::of(all);
+        }
         match known {
             Some(id) => {
                 // Opengrep doesn't know the result yet when a Go method calls itself.
@@ -1124,9 +1358,18 @@ impl<'a> Run<'a> {
                     && current == Some(&id)
                     && matches!(on, On::Value(_) | On::This);
                 let given = values.iter().fold(0, |m, v| m | v.all());
-                let mut value = self.enter(id, on, &object, args, values, safe);
+                // As a lookup, it says nothing about the object's fields.
+                let fields = Cell {
+                    taint: 0,
+                    ..object.clone()
+                };
+                let on_object = if looks { &fields } else { &object };
+                let mut value = self.enter(id, on, on_object, args, values, safe);
                 if again {
                     value.mark(given)
+                }
+                if looks {
+                    value.mark(object.taint)
                 }
                 value
             }
@@ -1171,7 +1414,7 @@ impl<'a> Run<'a> {
     fn higher(&self, on: &On, name: &str, args: &[Expr]) -> bool {
         let java = self.program.language == Language::Java;
         args.len() == 1
-            && self.program.language != Language::Go
+            && !matches!(self.program.language, Language::Go | Language::Python)
             && matches!(on, On::Value(object) if !own(object))
             && (matches!(name, "filter" | "flatMap" | "forEach" | "map")
                 || !java
@@ -1195,25 +1438,13 @@ impl<'a> Run<'a> {
         if self.state.is_none() || self.active.len() >= MAX_DEPTH {
             return Cell::default();
         }
-        // Arguments by the parameter they are for.
-        let mut order: Vec<Option<usize>> = (0..args.len()).map(Some).collect();
-        for (i, arg) in args.iter().enumerate() {
-            if let E::Named(name, _) = &arg.kind {
-                order[i] = f.names.iter().position(|n| n == name);
-            }
-        }
-        let count = order.iter().flatten().max().map_or(0, |m| m + 1);
-        let mut given_values = vec![Cell::default(); count];
-        for (at, value) in order.iter().zip(values) {
-            if let Some(at) = at {
-                given_values[*at] = value
-            }
-        }
-        let values = given_values;
+        let (order, values) = arrange(f, args, values);
         // The object's fields, as the function will see them.
         let mut given = BTreeMap::new();
         let same = matches!(on, On::Bare | On::This | On::Super);
-        if same {
+        if same && program.language == Language::Python {
+            // Opengrep doesn't pass on what this method did to the object.
+        } else if same {
             given.clone_from(&self.frame.given);
             if let Some(state) = &self.state {
                 for (var, value) in state.iter().filter(|(v, _)| self.fields.contains(v)) {
@@ -1363,6 +1594,10 @@ impl<'a> Run<'a> {
         if self.state.is_none() || self.active.len() >= MAX_DEPTH {
             return Cell::default();
         }
+        let values = match self.program.language {
+            Language::Python => arrange(&self.program.functions[id], args, values).1,
+            _ => values,
+        };
         let effect = self.effect(id, &values, &BTreeMap::new(), Cell::default());
         for (arg, more) in args.iter().zip(&effect.params) {
             if let Some((var, path)) = self.place(arg) {
@@ -1403,7 +1638,9 @@ impl<'a> Run<'a> {
         let default = Cell::of(object.all() | given);
         let target = match on {
             _ if self.program.language == Language::Go => return default,
-            On::Value(target) if !own(target) => target,
+            On::Value(target) if !own(target) || self.program.language == Language::Python => {
+                target
+            }
             _ => return default,
         };
         let raw = self.raw(Some(target), object.clone());
@@ -1418,6 +1655,18 @@ impl<'a> Run<'a> {
                 run.change(*var, path, &Cell::of(last))
             }
         };
+        if self.program.language == Language::Python {
+            let named = matches!(args.last().map(|a| &a.kind), Some(E::Named(..)));
+            return match name {
+                "get" | "pop" => Cell::of(object.taint),
+                "items" | "keys" | "values" | "copy" if args.is_empty() => Cell::of(object.taint),
+                "add" | "append" | "extend" | "insert" | "update" if !named => {
+                    store(self);
+                    Cell::default()
+                }
+                _ => default,
+            };
+        }
         match (name, args.len()) {
             ("put", 2) if key.is_some() => {
                 let value = values.into_iter().next_back().unwrap_or_default();
@@ -1522,6 +1771,20 @@ impl<'a> Run<'a> {
             match s {
                 S::Loop(l) if l.always != Some(false) => {}
                 S::Each(..) => {}
+                S::Try { .. } if self.dead && self.program.language == Language::Python => {
+                    self.choose(s, false);
+                    return;
+                }
+                // A comprehension is a loop too.
+                S::Expr(e) if self.program.language == Language::Python && loops(e) => {
+                    let dead = self.dead;
+                    self.state = Some(Env::default());
+                    self.eval(e);
+                    if !dead {
+                        self.state = None
+                    }
+                    return;
+                }
                 S::If(..) | S::Block(_) if self.dead => {
                     let (yes, no) = match s {
                         S::If(_, _, yes, no) => (&yes[..], &no[..]),
@@ -1545,6 +1808,9 @@ impl<'a> Run<'a> {
         match s {
             S::Expr(e) => {
                 self.eval(e);
+                if matches!(e.kind, E::Sum(_)) {
+                    self.may_throw()
+                }
             }
             S::Let(vars, value) => {
                 let value = value
@@ -1565,8 +1831,16 @@ impl<'a> Run<'a> {
             }
             S::Loop(l) => self.repeat(l),
             S::Each(vars, of, body) => {
-                let first = |run: &mut Self| {
-                    let mut of = Cell::of(run.eval(of).all());
+                // Python evaluates it once, but Opengrep reads a variable again.
+                let once = self.program.language == Language::Python && !plain(of);
+                let mut value = None;
+                let mut first = |run: &mut Self| {
+                    let all = match value {
+                        Some(all) if once => all,
+                        _ => run.eval(of).all(),
+                    };
+                    value = Some(all);
+                    let mut of = Cell::of(all);
                     if run.program.language == Language::Go {
                         of.taint &= !(LAYER << NESTED)
                     }
@@ -1792,6 +2066,7 @@ impl<'a> Run<'a> {
             S::Try {
                 with,
                 body,
+                other,
                 catches,
                 last,
             } => {
@@ -1800,8 +2075,9 @@ impl<'a> Run<'a> {
                 let v = self.body(body, value);
                 add(self, v);
                 let thrown = self.frame.thrown.pop().flatten();
-                let mut after = self.state.take();
                 self.frame.thrown.push(None);
+                self.body(other, false);
+                let mut after = self.state.take();
                 for (var, body) in catches {
                     self.state = thrown.clone();
                     if let Some(var) = var {
@@ -1844,6 +2120,23 @@ impl Cell {
     }
 }
 
+/// The parameter that each argument is for, and the values by parameter.
+fn arrange(f: &Function, args: &[Expr], values: Vec<Cell>) -> (Vec<Option<usize>>, Vec<Cell>) {
+    let place = |(i, arg): (usize, &Expr)| match &arg.kind {
+        E::Named(name, _) => f.names.iter().position(|n| n == name),
+        _ => Some(i),
+    };
+    let order: Vec<_> = args.iter().enumerate().map(place).collect();
+    let count = order.iter().flatten().max().map_or(0, |m| m + 1);
+    let mut out = vec![Cell::default(); count];
+    for (at, value) in order.iter().zip(values) {
+        if let Some(at) = at {
+            out[*at] = value
+        }
+    }
+    (order, out)
+}
+
 /// Whether an expression only reads variables.
 fn plain(e: &Expr) -> bool {
     match &e.kind {
@@ -1853,6 +2146,17 @@ fn plain(e: &Expr) -> bool {
         E::All(parts) | E::Array(parts) | E::Tuple(parts) | E::Lost(parts) => {
             parts.iter().all(plain)
         }
+        _ => false,
+    }
+}
+
+/// Whether an assignment or a value on its own is a comprehension.
+fn loops(e: &Expr) -> bool {
+    match &e.kind {
+        E::Gather(..) => true,
+        E::Assign(_, e) | E::Paren(e) | E::Spread(_, e) | E::Same(e) | E::Named(_, e) => loops(e),
+        E::Call(on, _, args) => matches!(on, On::Value(e) if loops(e)) || args.iter().any(loops),
+        E::Tuple(all) | E::All(all) | E::Sum(all) => all.iter().any(loops),
         _ => false,
     }
 }

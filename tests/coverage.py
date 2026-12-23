@@ -888,14 +888,9 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         if languages and not ignore.exists():
             if js_targets:
                 native.update(rule["id"] for rule in javascript)
-                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "json", "kotlin", "terraform", "yaml"}
+                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "json", "kotlin", "python", "terraform", "yaml"}
                 native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
-            if jobs > 1 and "python" in languages:
-                native.update(r["id"] for r in rules if "python" in r["languages"])
         expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
-        if "python-sql-injection" in native:
-            expected.append({"id": "python-targets", "languages": ["python"], "message": "Target selection.",
-                             "severity": "INFO", "pattern-regex": r"\A(?!)"})
         if js_fallback:
             assert not expected
             expected = javascript
@@ -921,8 +916,10 @@ assert "docker-mutable-base" in compare_rules({"dockerfile", "terraform"})
 script = tiny / "script"
 script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n(cursor.execute)(request.GET['q'])\n")
 script.chmod(0o755)
+assert {"python-requests-timeout", "python-sql-injection"} <= compare_rules({"dockerfile", "terraform", "python"})
 all_languages = {lang for rule in rules for lang in rule["languages"]}
-assert {"python-requests-timeout", "python-sql-injection"} <= compare_rules(all_languages, jobs=3, js_targets=False)
+script.write_text("#!/usr/bin/env node\n")
+compare_rules(all_languages, jobs=3, js_targets=False)
 script.unlink()
 (tiny / "main.tf").unlink()
 (tiny / "app.js").write_text("const https = require('https');\nhttps.get(url, {rejectUnauthorized: false}, cb);\n")

@@ -804,6 +804,7 @@ impl<'a, 's> Build<'a, 's> {
             }
         }
         S::Try {
+            other: Vec::new(),
             with,
             body,
             catches,

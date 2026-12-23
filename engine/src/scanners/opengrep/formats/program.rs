@@ -34,11 +34,20 @@ pub(super) enum E {
     New(Name, Vec<Expr>),
     Named(Name, Box<Expr>),
     Lambda(usize),
+    /// A function declared inside another one.
+    Defined(usize),
+    Yield(Option<Box<Expr>>),
+    /// `[value for x in y if test]`
+    Gather(Vec<Clause>, Vec<Expr>),
+    /// `{"a": x}`, with the keys that are known.
+    Record(Vec<(Option<Name>, Expr)>),
     /// Tainted when any part is.
     All(Vec<Expr>),
     Array(Vec<Expr>),
     /// Values returned or set together. Each keeps its own taint, but a single variable gets all.
     Tuple(Vec<Expr>),
+    /// The same, for an operator that may throw if it stands alone.
+    Sum(Vec<Expr>),
     /// Read, but with a result that nothing is known about.
     Lost(Vec<Expr>),
     Paren(Box<Expr>),
@@ -54,6 +63,12 @@ pub(super) enum E {
     Update(Box<Expr>, Box<Expr>),
     /// A statement that has a value.
     Do(Box<S>),
+}
+
+#[derive(Debug)]
+pub(super) enum Clause {
+    Each(Vec<Var>, Expr),
+    Test(Expr),
 }
 
 #[derive(Debug)]
@@ -105,6 +120,8 @@ pub(super) enum S {
     Try {
         with: Vec<S>,
         body: Vec<S>,
+        /// What runs after the body, but isn't guarded.
+        other: Vec<S>,
         catches: Vec<(Option<Var>, Vec<S>)>,
         last: Option<Vec<S>>,
     },
@@ -171,6 +188,12 @@ pub(super) struct Program {
     pub(super) starts: HashMap<Var, Name>,
     /// Numbers for names that nothing declares.
     pub(super) others: HashMap<Name, Var>,
+    /// The module's variables that are set once, which every function sees in Python.
+    pub(super) once: HashSet<Var>,
+    /// Where Python's functions are, by number.
+    pub(super) spans: HashMap<usize, (usize, usize)>,
+    /// The names of the module's functions in Python.
+    pub(super) names: HashMap<Var, Name>,
 }
 
 impl Program {
@@ -183,6 +206,9 @@ impl Program {
             types: HashMap::new(),
             starts: HashMap::new(),
             others: HashMap::new(),
+            once: HashSet::new(),
+            spans: HashMap::new(),
+            names: HashMap::new(),
         }
     }
 }
