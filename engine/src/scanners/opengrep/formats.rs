@@ -22,6 +22,7 @@ mod jvm;
 mod matcher;
 mod program;
 mod python;
+mod ruby;
 mod shell;
 mod taint;
 
@@ -176,6 +177,34 @@ pub(super) const PYTHON: &[&str] = &[
     "python-insecure-temp-file",
     "python-sensitive-logging",
 ];
+pub(super) const RUBY: &[&str] = &[
+    "ruby-openssl-peer",
+    "rails-production-ssl",
+    "ruby-sql-injection",
+    "ruby-command-injection",
+    "ruby-code-injection",
+    "ruby-unsafe-reflection",
+    "ruby-path-traversal",
+    "ruby-ssrf",
+    "ruby-open-redirect",
+    "ruby-reflected-xss",
+    "ruby-unsafe-html-safe",
+    "ruby-template-injection",
+    "ruby-unsafe-deserialization",
+    "ruby-regex-injection",
+    "rails-mass-assignment",
+    "rails-csrf-disabled",
+    "ruby-insecure-random",
+    "ruby-weak-hash",
+    "ruby-weak-cipher",
+    "ruby-jwt-unverified",
+    "ruby-hardcoded-secret",
+    "ruby-cookie-insecure",
+    "ruby-cors-any-origin-credentials",
+    "rails-production-debug-errors",
+    "sinatra-show-exceptions",
+    "ruby-xml-external-entities",
+];
 pub(super) const TERRAFORM: &[&str] = &[
     "terraform-aws-rds-final-snapshot",
     "terraform-aws-ebs-default-encryption",
@@ -222,7 +251,7 @@ pub(super) const YAML: &[&str] = &[
 ];
 
 static STATE: LazyLock<State<'static>> = LazyLock::new(State::default);
-pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 10]> = LazyLock::new(|| formats(&STATE));
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 11]> = LazyLock::new(|| formats(&STATE));
 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
@@ -231,6 +260,7 @@ pub(super) struct State<'a> {
     pub(super) scripts: BTreeSet<PathBuf>,
     /// The same for Python.
     pub(super) python: BTreeSet<PathBuf>,
+    pub(super) ruby: BTreeSet<PathBuf>,
     /// The parsed Python files of the job, and what links them.
     pub(super) trees: Option<&'a Trees>,
     pub(super) project: Mutex<Project>,
@@ -243,24 +273,24 @@ pub(crate) struct Format<'a> {
     state: &'a State<'a>,
 }
 
-pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 10] {
+pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 11] {
     use Language::*;
     [
-        Bash, C, Docker, Go, Java, Json, Kotlin, Python, Terraform, Yaml,
+        Bash, C, Docker, Go, Java, Json, Kotlin, Python, Ruby, Terraform, Yaml,
     ]
     .map(|language| Format { language, state })
 }
 
 pub(super) fn owns(policies: &[&str]) -> bool {
     [
-        BASH, C, DOCKER, GO, JAVA, JSON, KOTLIN, PYTHON, TERRAFORM, YAML,
+        BASH, C, DOCKER, GO, JAVA, JSON, KOTLIN, PYTHON, RUBY, TERRAFORM, YAML,
     ]
     .contains(&policies)
 }
 
 fn rules(language: Language) -> &'static [Rule] {
     use Language::*;
-    static ALL: [LazyLock<Vec<Rule>>; 10] = [
+    static ALL: [LazyLock<Vec<Rule>>; 11] = [
         LazyLock::new(|| load(BASH, Bash)),
         LazyLock::new(|| load(self::C, Language::C)),
         LazyLock::new(|| load(DOCKER, Docker)),
@@ -269,6 +299,7 @@ fn rules(language: Language) -> &'static [Rule] {
         LazyLock::new(|| load(JSON, Json)),
         LazyLock::new(|| load(KOTLIN, Kotlin)),
         LazyLock::new(|| load(PYTHON, Python)),
+        LazyLock::new(|| load(RUBY, Ruby)),
         LazyLock::new(|| load(TERRAFORM, Terraform)),
         LazyLock::new(|| load(YAML, Yaml)),
     ];
@@ -279,6 +310,7 @@ fn flows(language: Language) -> &'static Flows {
     static GO: LazyLock<Flows> = LazyLock::new(|| load(self::GO, Language::Go));
     static JAVA: LazyLock<Flows> = LazyLock::new(|| load(self::JAVA, Language::Java));
     static KOTLIN: LazyLock<Flows> = LazyLock::new(|| load(self::KOTLIN, Language::Kotlin));
+    static RUBY: LazyLock<Flows> = LazyLock::new(|| load(self::RUBY, Language::Ruby));
     static PYTHON: LazyLock<Flows> = LazyLock::new(|| load(self::PYTHON, Language::Python));
     fn load(ids: &'static [&'static str], language: Language) -> Flows {
         let text = policies(RULES, |id| ids.contains(&id));
@@ -288,6 +320,7 @@ fn flows(language: Language) -> &'static Flows {
         Language::Go => &GO,
         Language::Java => &JAVA,
         Language::Python => &PYTHON,
+        Language::Ruby => &RUBY,
         _ => &KOTLIN,
     }
 }
@@ -336,6 +369,7 @@ impl Provider for Format<'_> {
             Language::Json => JSON,
             Language::Kotlin => KOTLIN,
             Language::Python => PYTHON,
+            Language::Ruby => RUBY,
             Language::Terraform => TERRAFORM,
             Language::Yaml => YAML,
         }
@@ -363,6 +397,7 @@ impl Provider for Format<'_> {
                 "package.json" | "package-lock.json" | "npm-shrinkwrap.json"
             ),
             Language::Python => matches!(ext, "py" | "pyi") || self.state.python.contains(path),
+            Language::Ruby => ext == "rb" || self.state.ruby.contains(path),
             Language::Terraform => matches!(ext, "tf" | "tfvars" | "hcl"),
             Language::Yaml => matches!(ext, "yml" | "yaml"),
         }
@@ -376,6 +411,9 @@ impl Provider for Format<'_> {
     }
 
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
+        if self.language == Language::Ruby && std::str::from_utf8(src).is_err() {
+            return None;
+        }
         let src = text(src);
         let rel = path.to_str()?;
         let mut followed = Vec::new();
@@ -400,10 +438,15 @@ impl Provider for Format<'_> {
             {
                 (Vec::new(), None)
             }
-            Language::Go | Language::Java | Language::Kotlin | Language::Python => {
+            Language::Go
+            | Language::Java
+            | Language::Kotlin
+            | Language::Python
+            | Language::Ruby => {
                 let (root, error, program) = match self.language {
                     Language::Go => go::parse(&src, deadline)?,
                     Language::Python => python::parse(&src, deadline)?,
+                    Language::Ruby => ruby::parse(&src, deadline)?,
                     _ => jvm::parse(&src, self.language, deadline)?,
                 };
                 followed = follow(self.language, &src, &root, &program, deadline)?;
@@ -667,6 +710,9 @@ fn reads_files_opengrep_misreads() {
     let open = "resource \"aws_s3_bucket\" \"a\" {\n  force_destroy = true\n";
     let rule = "terraform-aws-s3-force-destroy";
     assert_eq!(found("a.tf", open), (vec![(rule, 0, 54)], None));
+    let refs =
+        format!("{open}}}\nlocals {{ refs = [rb.call, rb.dot, rb.def, rb.block, rb.symbol] }}\n");
+    assert_eq!(found("a.tf", &refs), (vec![(rule, 0, 55)], None));
     assert_eq!(found("a.hcl", "a = = 1\n"), (vec![], None));
     let (rows, error) = found("a.tf", late);
     assert_eq!(rows, [("terraform-aws-s3-force-destroy", 8, 63)]);
@@ -1003,6 +1049,17 @@ fn python_screen_and_type_defaults_preserve_parse_errors() {
         "import hashlib as h\nh.md5(x)\n",
     ] {
         assert_eq!(found("a.py", src).0.len(), 1, "{src}");
+    }
+}
+
+#[test]
+fn ruby_partial_trees_keep_findings_and_parse_errors() {
+    assert_eq!(
+        found("input.rb", "eval(params[:q]); def broken("),
+        (vec![("ruby-code-injection", 5, 15)], Some(1))
+    );
+    for src in ["foo(:☠)", "a.b /\n c.d"] {
+        assert_eq!(found("input.rb", src), (vec![], None));
     }
 }
 

@@ -798,7 +798,7 @@ subprocess.run(["paikata", "scan", binary, "--offline", "--out", root / "binary-
 report = json.loads((root / "binary-test-data/findings.json").read_bytes())
 assert "sast:binary" not in report["failed_scopes"] and "configuration_issues" not in report, report
 
-# Opengrep parse errors on valid code that Paikata repairs in a same-length copy and rescans.
+# Valid syntax Opengrep rejects, including anonymous Ruby arguments parsed from the original source.
 repaired = root / "repaired"
 repaired.mkdir()
 sources = {
@@ -826,7 +826,7 @@ assert found == [("component.rb", 7, "ruby-weak-hash"), ("main.cpp", 5, "c-gets"
                  ("mvn", 4, "shell-tls-verification-disabled"),
                  ("words.sh", 2, "shell-tls-verification-disabled")], found
 assert all((repaired / name).read_text() == body for name, body in sources.items())
-# Controls: a second, real syntax error keeps each file incomplete.
+# Controls: a real syntax error keeps each file incomplete.
 for name, old, new in [("mvn", 'curl -k "$1"\n', 'curl -k "$1" )\n'), ("words.sh", 'curl -k "$1"\n', 'curl -k "$1" )\n'),
                        ("component.rb", "  def digest", "  def broken(a,\n  def digest"),
                        ("main.cpp", "  return 0;", "  return 0 0;")]:
@@ -888,7 +888,7 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         if languages and not ignore.exists():
             if js_targets:
                 native.update(rule["id"] for rule in javascript)
-                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "json", "kotlin", "python", "terraform", "yaml"}
+                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "json", "kotlin", "python", "ruby", "terraform", "yaml"}
                 native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
         expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
         if js_fallback:
@@ -926,6 +926,10 @@ script.unlink()
 assert compare_rules({"javascript", "dockerfile"}) == {"node-https-request-tls", "docker-mutable-base"}
 (tiny / ".semgrepignore").write_text("*.js\n")
 assert compare_rules(all_languages, jobs=3) == {"docker-mutable-base"}
+
+tiny = fixture_repo("ruby")
+(tiny / "main.rb").write_text("eval(params[:code])\n")
+assert compare_rules({"ruby"}) == {"ruby-code-injection"}
 
 tiny = fixture_repo("go")
 for path in Path("/tests/sast/go").glob("*.go"):

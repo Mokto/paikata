@@ -182,6 +182,8 @@ pub(super) struct Program {
     pub(super) classes: Vec<Class>,
     /// Where the lambdas are.
     pub(super) lambdas: HashSet<(usize, usize)>,
+    /// Ruby calls the former provider handled only before a tainted assignment.
+    pub(super) ruby_standalone: HashSet<(usize, usize)>,
     /// Declared types, without packages and arguments.
     pub(super) types: HashMap<Var, Name>,
     /// The classes of the objects that variables start with.
@@ -203,6 +205,7 @@ impl Program {
             functions: Vec::new(),
             classes: Vec::new(),
             lambdas: HashSet::new(),
+            ruby_standalone: HashSet::new(),
             types: HashMap::new(),
             starts: HashMap::new(),
             others: HashMap::new(),

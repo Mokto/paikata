@@ -39,15 +39,14 @@ fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
     })
 }
 
-/// The stub reports every file as scanned except `omitted.rb` on fallback.
 /// Opengrep picks the files itself for scripts without an extension.
 const SCRIPT: &str = "#!/usr/bin/env node\n";
 
-/// Opengrep picks the Ruby files itself when one is too large; the others stay native.
 fn large() -> String {
     "#".repeat(1_000_001)
 }
 
+/// The stub reports every file as scanned except `omitted.php` on fallback.
 fn scan(
     files: &[(&str, &str)],
     main: impl Fn(&Path) -> Vec<Value>,
@@ -74,7 +73,7 @@ fn scan(
     };
     fs::write(dir.path().join("main.json"), answer(main(&root), &scanned)).unwrap();
     let mut scanned = scanned;
-    scanned.retain(|p| !p.ends_with("omitted.rb"));
+    scanned.retain(|p| !p.ends_with("omitted.php"));
     fs::write(
         dir.path().join("fallback.json"),
         answer(fallback(&root), &scanned),
@@ -90,9 +89,9 @@ n=0
 while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 1; done
 cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
-for arg do case "$arg" in */failed.php|*/failed.rb) exit 2 ;; esac; done
+for arg do case "$arg" in */failed.php) exit 2 ;; esac; done
 if [ -d "$arg" ]; then
-    test ! -f "$arg/main-error.rb" || exit 2
+    test ! -f "$arg/main-error.php" || exit 2
     cat "{dir}/main.json"
 else
     cat "{dir}/fallback.json"
@@ -760,7 +759,7 @@ fn unknown_ignore_rules_still_leave_csharp_incomplete() {
 #[test]
 fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
     for extra in [
-        ("broken.rb", "def unfinished("),
+        ("broken.php", "<?php function broken("),
         (".semgrepignore", "excluded/"),
     ] {
         let run = scan(
@@ -789,7 +788,7 @@ fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
 #[test]
 fn a_failed_non_javascript_scan_keeps_native_findings() {
     let run = scan(
-        &[("app.js", ROUTE), ("main-error.rb", &large())],
+        &[("app.js", ROUTE), ("main-error.php", &large())],
         |_| vec![],
         |_| vec![],
     );
@@ -814,7 +813,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
         &[
             ("app.js", ROUTE),
             ("src/broken.ts", broken),
-            ("tool.rb", &large()),
+            ("tool.php", &large()),
         ],
         // The main run never has native policies; were it to return one, it would be kept.
         |_| vec![],
@@ -829,7 +828,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
     let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
         panic!("two Opengrep calls expected: {:?}", run.calls.len());
     };
-    assert!(javascript().iter().all(|id| !ids(main).contains(id)));
+    assert_eq!(ids(main), policies(&["php"]));
     assert_eq!(main_targets, &[""]);
     assert_eq!(ids(fallback), policies(&["javascript, typescript"]));
     assert_eq!(targets, &["/src/broken.ts"]);
@@ -843,7 +842,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
 }
 
 #[test]
-fn ruby_only_sends_unresolved_files_to_opengrep() {
+fn ruby_never_starts_opengrep() {
     let source = ("main.rb", "eval(params[:code])");
     let run = scan(
         &[source, ("vendor/gem.rb", "eval(params)")],
@@ -853,6 +852,9 @@ fn ruby_only_sends_unresolved_files_to_opengrep() {
     let expected = [("ruby-code-injection".into(), "main.rb".into(), 1)];
     assert!(run.calls.is_empty());
     assert_eq!(sast(&run.report), expected);
+    let failed = run.report["failed_scopes"].as_array().unwrap();
+    assert!(!failed.iter().any(|s| s == "sast:test"));
+
     let run = scan(
         &[
             source,
@@ -862,17 +864,17 @@ fn ruby_only_sends_unresolved_files_to_opengrep() {
         |_| vec![],
         |_| vec![],
     );
-    assert_eq!(run.calls.len(), 1);
-    let (config, targets) = &run.calls[0];
-    assert_eq!(targets, &["/failed.rb", "/guard.rb"]);
-    assert_eq!(ids(config).len(), 26);
+    assert!(run.calls.is_empty());
     assert_eq!(sast(&run.report), expected);
+    for key in ["failed_scopes", "skipped_scopes"] {
+        let scopes = run.report[key].as_array().unwrap();
+        assert!(scopes.iter().any(|s| s == "sast:test"));
+    }
+    let issues = run.report["configuration_issues"].as_array().unwrap();
     assert!(
-        run.report["failed_scopes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s == "sast:test")
+        issues.iter().any(|issue| {
+            issue["file"] == "failed.rb" && issue["code"] == "unparsed_source_file"
+        })
     );
 }
 
@@ -1005,11 +1007,13 @@ fn a_missing_fallback_target_keeps_native_findings_but_fails_coverage() {
     let run = scan(
         &[
             ("app.py", "requests.get(url)\n"),
-            ("omitted.rb", "eval(params[:q]) if false\n"),
+            ("omitted.php", "<?php function broken("),
         ],
         |_| vec![],
         |_| vec![],
     );
+    assert_eq!(run.calls.len(), 1);
+    assert_eq!(run.calls[0].1, ["/omitted.php"]);
     assert_eq!(
         sast(&run.report),
         [("python-requests-timeout".into(), "app.py".into(), 1)]

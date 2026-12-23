@@ -170,8 +170,7 @@ fn bind<'t>(env: &mut Env<'t>, name: &str, node: &'t Node) -> bool {
 /// Work left for a file. Repeated keys could otherwise multiply the ways to match.
 pub(super) struct Budget {
     left: Cell<u64>,
-    /// Whether words that stand alone are no expressions.
-    words: bool,
+    lang: Language,
     /// The words of the file, where a pattern needs its own to be among them.
     seen: Option<HashSet<u64>>,
 }
@@ -186,8 +185,9 @@ impl Budget {
         };
         Budget {
             left: Cell::new(left),
-            words: lang == Language::Python,
-            seen: (lang == Language::Python).then(|| words(src).collect()),
+            lang,
+            seen: matches!(lang, Language::Python | Language::Ruby)
+                .then(|| words(src.trim_start_matches('\u{feff}')).collect()),
         }
     }
     fn spend(&self) -> bool {
@@ -448,6 +448,33 @@ fn matches<'t>(
                 && p.kids.len() < n.kids.len() =>
         {
             sequence(left, &p.kids, &n.kids[..p.kids.len()], env, then)
+        }
+        (Kind::Str, Kind::Other)
+            if left.lang == Language::Ruby && n.text.strip_prefix("rb.key:") == Some(&p.text) =>
+        {
+            then(env)
+        }
+        (Kind::Str, Kind::Other)
+            if left.lang == Language::Ruby && n.text == "rb.symbol" && p.text == n.kids[0].text =>
+        {
+            then(env)
+        }
+        (Kind::Str | Kind::Other, Kind::Other)
+            if left.lang == Language::Ruby
+                && n.text == "rb.call"
+                && n.kids[1].kids.is_empty()
+                && (p.kind == Kind::Str || p.text == "rb.dot") =>
+        {
+            matches(left, p, &n.kids[0], env, then)
+        }
+        (Kind::Other, Kind::Str | Kind::Other)
+            if left.lang == Language::Ruby
+                && p.text == "rb.call"
+                && n.text != "rb.call"
+                && (n.kind == Kind::Str || n.text == "rb.dot")
+                && p.kids[1].kids.iter().all(|k| k.kind == Kind::Dots) =>
+        {
+            matches(left, &p.kids[0], n, env, then)
         }
         (Kind::Other, Kind::Other) if !p.kids.is_empty() && p.text == n.text => {
             sequence(left, &p.kids, &n.kids, env, then)
@@ -795,11 +822,16 @@ fn deep<'t>(
     then: &mut dyn FnMut(&mut Env<'t>),
 ) {
     // The names of keywords and attributes and the text of strings aren't values.
-    if p.kind == Kind::Meta && n.kind == Kind::Str && n.text != IMPORT && left.words {
+    if p.kind == Kind::Meta
+        && n.kind == Kind::Str
+        && n.text != IMPORT
+        && left.lang == Language::Python
+    {
         return;
     }
     matches(left, p, n, env, then);
-    if n.text == "func_literal" || matches!(n.kind, Kind::Name(_)) && left.words {
+    if n.text == "func_literal" || matches!(n.kind, Kind::Name(_)) && left.lang == Language::Python
+    {
         return;
     }
     for k in &n.kids {
@@ -915,6 +947,7 @@ pub(super) enum Language {
     Json,
     Kotlin,
     Python,
+    Ruby,
     Terraform,
     Yaml,
 }
@@ -923,7 +956,7 @@ impl Language {
     /// Whether it is read with both the matcher and the taint engine.
     pub(super) fn is_code(self) -> bool {
         use Language::*;
-        matches!(self, Go | Java | Kotlin | Python)
+        matches!(self, Go | Java | Kotlin | Python | Ruby)
     }
 }
 
@@ -1029,6 +1062,11 @@ impl Compiler {
     fn needs(&self, text: &str) -> Vec<u64> {
         match self.lang {
             Language::Python => needs(text),
+            Language::Ruby => {
+                static SKIP: LazyLock<Regex> =
+                    LazyLock::new(|| Regex::new(r"\b(do|end|unless)\b").unwrap());
+                needs(&SKIP.replace_all(text, " "))
+            }
             _ => Vec::new(),
         }
     }
@@ -1153,6 +1191,9 @@ fn formula(n: &Node, to: &mut Compiler) -> Option<Formula> {
         let v = &pair.kids[1];
         match &pair.kids[0].text[..] {
             "pattern-not" => not.push(either(v, to)?),
+            "pattern-not-regex" => {
+                not.push(Formula::Regex(to.expression(&format!("(?m){}", &*v.text))?))
+            }
             "pattern-not-inside" => outside.push(either(v, to)?),
             "metavariable-pattern" => {
                 let mut rest = v.clone();
@@ -1204,7 +1245,7 @@ pub(super) struct Flow {
     pub(super) mask: Mask,
     /// Whether a source changes the place it names.
     sources: Vec<(usize, Mask, bool)>,
-    sanitizers: Vec<usize>,
+    sanitizers: Vec<(usize, bool)>,
     /// What each passes on, and where to.
     passes: Vec<[usize; 2]>,
     sinks: Vec<(usize, Mask)>,
@@ -1284,7 +1325,14 @@ pub(super) fn flows(text: &str, lang: Language) -> Option<Flows> {
             },
             sanitizers: {
                 let all = all("pattern-sanitizers").iter();
-                all.map(|k| part(k, None)).collect::<Option<_>>()?
+                all.map(|k| {
+                    Some((
+                        part(k, None)?,
+                        lang == Language::Ruby
+                            && k.get("exact").is_some_and(|v| v.kind == Kind::Bool(true)),
+                    ))
+                })
+                .collect::<Option<_>>()?
             },
             passes: {
                 let all = all("pattern-propagators").iter();
@@ -1359,9 +1407,23 @@ pub(super) fn marks(flows: &Flows, lang: Language, src: &str, root: &Node) -> Op
         for (start, end, mask) in filled {
             *out.filled.entry((start, end)).or_default() |= mask
         }
-        for part in &flow.sanitizers {
-            let found = find(*part).into_iter();
-            out.sanitizers.extend(found.map(|(a, b)| (a, b, flow.mask)))
+        let mut exact = Vec::new();
+        for &(part, only) in &flow.sanitizers {
+            let found = find(part).into_iter();
+            if only {
+                exact.extend(found);
+            } else {
+                out.sanitizers.extend(found.map(|(a, b)| (a, b, flow.mask)))
+            }
+        }
+        // Like sinks, only the outermost exact sanitizer applies.
+        exact.sort_unstable_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));
+        let mut end = 0;
+        for span in exact {
+            if span.1 > end {
+                end = span.1;
+                *out.exact.entry(span).or_default() |= flow.mask;
+            }
         }
         for [from, to] in &flow.passes {
             // Both come from the same matches, in the same order.
@@ -1441,6 +1503,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
         Language::C => super::c::pattern(text),
         Language::Go => super::go::pattern(text),
         Language::Python => super::python::pattern(text),
+        Language::Ruby => super::ruby::pattern(text),
         Language::Java | Language::Kotlin => super::jvm::pattern(text, lang),
     }
 }
@@ -1635,18 +1698,35 @@ fn size(n: &Node) -> usize {
     1 + n.kids.iter().map(size).sum::<usize>()
 }
 
-fn visit<'t>(n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
+fn visit<'t>(lang: Language, n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
     match n.kind {
-        Kind::Value => return visit(&n.kids[1], f),
+        Kind::Value => return visit(lang, &n.kids[1], f),
         Kind::Other if n.text == TYPE => return,
         Kind::Other if n.text == "cast" => {
             // Three are the value inside, the type and the value on its own.
             let kids = &n.kids[usize::from(n.kids.len() == 3)..];
-            return kids.iter().for_each(|k| visit(k, f));
+            return kids.iter().for_each(|k| visit(lang, k, f));
         }
         _ => {}
     }
+    if lang == Language::Ruby && n.kind == Kind::Other && n.text.starts_with("rb.key:") {
+        return;
+    }
     f(n);
+    if lang == Language::Ruby && n.kind == Kind::Other {
+        match (&*n.text, &n.kids[..]) {
+            ("rb.call", [name, args]) => {
+                if let ("rb.dot", [obj, _]) = (&*name.text, &name.kids[..]) {
+                    visit(lang, obj, f)
+                }
+                return visit(lang, args, f);
+            }
+            ("rb.dot", [obj, _]) => return visit(lang, obj, f),
+            ("rb.symbol", _) => return,
+            ("rb.def" | "rb.block", [.., body]) => return visit(lang, body, f),
+            _ => {}
+        }
+    }
     // A parameter's type and name aren't expressions.
     let kids = match n.kind {
         Kind::Name(_) => return,
@@ -1654,7 +1734,7 @@ fn visit<'t>(n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
         _ => &n.kids[..],
     };
     for k in kids {
-        visit(k, f)
+        visit(lang, k, f)
     }
 }
 
@@ -1685,7 +1765,7 @@ fn eval<'t>(
                         })
                     })
                 }
-                visit(root, &mut |n| {
+                visit(lang, root, &mut |n| {
                     // A pattern of some stages matches the first ones.
                     if p.kind == Kind::Pipe && n.kind == Kind::Pipe {
                         for j in 1..=n.kids.len() {
@@ -1740,6 +1820,27 @@ fn eval<'t>(
                             }
                         }
                         return;
+                    }
+                    if lang == Language::Ruby {
+                        if p.kind == Kind::Str
+                            && n.text == "rb.call"
+                            && n.kind == Kind::Other
+                            && n.kids[0].kind == Kind::Str
+                            && n.kids[0].text == p.text
+                        {
+                            let name = &n.kids[0];
+                            out.push(Range {
+                                start: name.start,
+                                end: name.end,
+                                env: vec![],
+                            });
+                        }
+                        if n.kind == Kind::List
+                            && matches!(&*n.text, "block" | "args" | "rb.params")
+                            || n.kind == Kind::Other && n.text == "rb.content"
+                        {
+                            return;
+                        }
                     }
                     // A parameter is no expression.
                     if lang == Language::Python && n.start == n.end {
@@ -1797,6 +1898,13 @@ fn eval<'t>(
                 let mut both = Vec::new();
                 for a in &out {
                     for b in &next {
+                        if !within
+                            && (a.start, a.end) != (b.start, b.end)
+                            && lang == Language::Ruby
+                            && matches!(all.first(), Some(Formula::Pattern(p, _)) if p.get().kind == Kind::Meta)
+                        {
+                            continue;
+                        }
                         let small = if a.start >= b.start && a.end <= b.end {
                             a
                         } else if !within && b.start >= a.start && b.end <= a.end {
@@ -1851,6 +1959,27 @@ fn eval<'t>(
                 })
             });
             for f in not {
+                if let Formula::Regex(re) = f {
+                    out.retain(|a| {
+                        let text = &src[a.start..a.end];
+                        match re.get().find(text) {
+                            Ok(None) => true,
+                            // Prism treated a single continued method access as one expression.
+                            Ok(Some(m)) => {
+                                lang == Language::Ruby
+                                    && m.start() == 0
+                                    && text[m.end()..].strip_prefix('\n').is_some_and(|tail| {
+                                        tail.trim_start().starts_with('.') && !tail.contains('\n')
+                                    })
+                            }
+                            Err(_) => {
+                                left.left.set(0);
+                                false
+                            }
+                        }
+                    });
+                    continue;
+                }
                 if out.is_empty() {
                     break;
                 }

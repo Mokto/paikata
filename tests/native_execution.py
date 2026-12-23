@@ -26,9 +26,6 @@ MIN_FILES = {
 FALLBACK_FILES = {
     "php/guards.php",
     "php/src/Controller/ExportController.php",
-    "ruby/app/controllers/legacy_controller.rb",
-    "ruby/app/controllers/sessions_controller.rb",
-    "ruby/app/controllers/users_controller.rb",
 }
 
 

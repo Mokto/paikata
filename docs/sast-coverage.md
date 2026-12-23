@@ -266,16 +266,18 @@ The timeout rule excludes an entire server declaration when a matching
 field receives a read timeout later. This can hide a sibling server
 without a timeout. An explicit zero header timeout is a separate check.
 
-The [Ruby provider](../engine/src/scanners/opengrep/ruby.rs) checks 15
+The [Ruby front end](../engine/src/scanners/opengrep/formats/ruby.rs) runs 15
 structural and 11 taint policies. It tracks request data separately for each
 sink, so escaping a shell argument does not make it safe to evaluate as Ruby.
 Like the reference rules, it does not follow calls across method definitions.
 Prism reports a heredoc at its opening token; findings that include the
-heredoc extend through its terminator. Ambiguous flows, including potential
-allowlist guards, can defer the whole file to Opengrep. A failed fallback
-leaves SAST incomplete without discarding results from other files.
-The [range tests](../engine/tests/ruby.rs) check both sides of each policy
-without fallback. See [repository comparisons](../tests/small-jobs.md#native-ruby-policies).
+heredoc extend through its terminator. The shared engine matches allowlist
+guards and follows branches within a method. A syntax or resource error
+leaves SAST incomplete and retains independent findings. The
+[range tests](../engine/tests/ruby.rs) check both sides of every policy
+and compare all 19 fixture files with recorded Opengrep results. See the
+[repository comparison](../tests/small-jobs.md#ruby-policies-on-the-shared-engine)
+for the differences between the former provider and standalone Opengrep.
 
 The [C# provider](../engine/src/scanners/opengrep/csharp.rs) checks 20
 structural and 13 taint policies with Opengrep's semantics, including its
@@ -383,9 +385,9 @@ validation or framework route discovery for other languages.
   replaced by `_`. Extensionless scripts with a `sh`, `bash`, `dash` or `ksh`
   shebang get the same repairs. An operand with a command substitution or a
   line break is not repaired.
-- Opengrep's Ruby parser rejects Ruby 3.1's anonymous block argument `&`
-  when a line break follows it in an argument list. Paikata rescans a copy
-  with `_` in its place.
+- Prism reads Ruby 3.1's anonymous block argument `&` across line breaks.
+  When Opengrep selects files instead, its parser can reject that syntax.
+  Paikata retries those files with `_` in place of the anonymous argument.
 - The C and C++ parsers don't expand Windows SAL annotations
   (`_In_`, `_Out_opt_` and similar ones without arguments), the calling
   conventions `WINAPI`, `APIENTRY`, `CALLBACK`, `__stdcall`, `__cdecl`,
@@ -422,7 +424,7 @@ validation or framework route discovery for other languages.
   an unknown object can run the only method of that name in the file. In
   circular calls, and for lists that several functions change, the Rust
   version and Opengrep can disagree.
-- Opengrep stops a rule on a file after 5 seconds. Ruby taint rules can
+- When Opengrep selects the files, it stops a rule after 5 seconds on one file. Ruby taint rules can
   exceed that on very large RSpec files (8,000 to 12,000 lines of nested
   blocks in Discourse); the timeout marks `sast` incomplete and matches from
   other rules and files are kept.

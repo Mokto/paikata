@@ -1,5 +1,7 @@
 use engine::scanners::providers::{self, Provider, Tool};
 use std::{
+    collections::BTreeSet,
+    fs,
     path::Path,
     time::{Duration, Instant},
 };
@@ -8,6 +10,46 @@ fn ruby() -> &'static dyn Provider {
     providers::providers(Tool::Opengrep)
         .find(|p| p.selects(Path::new("main.rb")))
         .unwrap()
+}
+
+#[test]
+fn ruby_matches_recorded_opengrep_ranges_without_fallback() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/sast/ruby");
+    let provider = ruby();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut actual = BTreeSet::new();
+    let mut rules = BTreeSet::new();
+    let mut files = 0;
+    for entry in walkdir::WalkDir::new(&root) {
+        let path = entry.unwrap().into_path();
+        if path.extension().is_none_or(|ext| ext != "rb") {
+            continue;
+        }
+        files += 1;
+        let name = path.strip_prefix(&root).unwrap().to_str().unwrap();
+        assert!(provider.selects(&path), "{name}");
+        let src = fs::read(&path).unwrap();
+        let matches = provider
+            .analyse(&path, &src, deadline)
+            .unwrap_or_else(|| panic!("unexpected fallback: {name}"));
+        for m in matches {
+            rules.insert(m.rule);
+            let mut line = src[..m.start].split(|b| *b == b'\n');
+            assert_eq!(m.line, line.clone().count());
+            assert_eq!(m.column, line.next_back().unwrap().len() + 1);
+            assert!(actual.insert(format!("{name}\t{}\t{}\t{}", m.rule, m.start, m.end)));
+        }
+        assert!(provider.analyse(&path, &src, Instant::now()).is_none());
+    }
+    assert_eq!(files, 19);
+    assert_eq!(rules, provider.policies().iter().copied().collect());
+    assert_eq!(
+        actual,
+        include_str!("ruby.tsv")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    );
 }
 
 #[test]
@@ -249,7 +291,67 @@ fn chained_rescue_modifiers_stop_at_the_depth_limit() {
 }
 
 #[test]
-fn keeps_local_flows_separate_and_defers_unknowns() {
+fn ruby_statement_and_expression_flows() {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    for (source, rule, focus) in [
+        ("def f; q=params; eval(q); end", "ruby-code-injection", "q"),
+        (
+            "def f; q=params; log(q); eval(q.to_s); end",
+            "ruby-code-injection",
+            "q.to_s",
+        ),
+        (
+            "def f; q=(params); YAML.load(q); end",
+            "ruby-unsafe-deserialization",
+            "q",
+        ),
+        (
+            "require params[:key]",
+            "ruby-code-injection",
+            "params[:key]",
+        ),
+        (
+            r##"Item.select(:id, *names.map { |v| Arel.sql("id = #{v}") })"##,
+            "ruby-sql-injection",
+            "\"id = #{v}\"",
+        ),
+        (
+            "def f(item); item[:key]=params; raw(item); end",
+            "ruby-reflected-xss",
+            "item",
+        ),
+        (
+            "Item.where(\"id in (#{\n x\n .where(q)\n .to_sql\n})\")",
+            "ruby-sql-injection",
+            "\"id in (#{\n x\n .where(q)\n .to_sql\n})\"",
+        ),
+    ] {
+        let hits = ruby()
+            .analyse(Path::new("flow.rb"), source.as_bytes(), deadline)
+            .unwrap();
+        assert_eq!(hits.len(), 1, "{source}");
+        assert_eq!(hits[0].rule, rule);
+        let start = source.rfind(focus).unwrap();
+        assert_eq!(hits[0].start..hits[0].end, start..start + focus.len());
+    }
+    for source in [
+        "def f; q=params; log(q); eval(q); end",
+        "def f; q=(params); eval(q); end",
+        "def f; @item.name=params; raw(@item); end",
+        "def f; item[:key]=params; raw(item); end",
+        "Item.where(\"id in (#{\n Foo\n .where(q)\n .to_sql\n})\")",
+        "q = begin; if ok; 'a'; else; 'b'; end; end; Item.where(\"id = #{q}\")",
+        "if opts.key?(:id)\nq=<<~SQL\n a\n b\nSQL\nItem.where(\"id = #{q}\")\nend",
+    ] {
+        let hits = ruby()
+            .analyse(Path::new("flow.rb"), source.as_bytes(), deadline)
+            .unwrap();
+        assert!(hits.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn keeps_local_flows_separate_and_respects_limits() {
     let provider = ruby();
     let path = Path::new("main.rb");
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -271,6 +373,16 @@ fn keeps_local_flows_separate_and_defers_unknowns() {
             11..31,
         ),
         ("eval(eval(params[:x]))", "ruby-code-injection", 5..21),
+        (
+            "Item.where(\"a = #{v}\".count).count",
+            "ruby-sql-injection",
+            11..27,
+        ),
+        (
+            "a, b = params[:file].split('/'); File.read(b)",
+            "ruby-path-traversal",
+            43..44,
+        ),
     ] {
         let hits = run(src).unwrap();
         assert_eq!(hits.len(), 1);
@@ -278,19 +390,37 @@ fn keeps_local_flows_separate_and_defers_unknowns() {
         assert_eq!(hits[0].start..hits[0].end, range);
     }
     assert!(run("config.force_ssl = false").unwrap().is_empty());
-    assert!(run("eval(params[:q]); def broken(").is_none());
-    assert!(run("foo(:☠)").is_none());
-    assert!(run("a.b /\n c.d").is_none());
-    assert!(run("x = params[:q] if ok; eval(x)").is_none());
-    assert!(run("File.read(params[:file]) if allowed.include?(params[:file])").is_none());
-    assert!(run(&"x".repeat(131073)).is_none());
+    assert!(run("Item.where(\"a = #{v}\".count)").unwrap().is_empty());
+    assert!(
+        run("Item.where(xs.map { |x| \"id = #{x}\" })")
+            .unwrap()
+            .is_empty()
+    );
+    let hits = run("x = params[:q] if ok; eval(x)").unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "ruby-code-injection");
+    assert_eq!(hits[0].start..hits[0].end, 27..28);
+    assert!(
+        run("File.read(params[:file]) if allowed.include?(params[:file])")
+            .unwrap()
+            .is_empty()
+    );
+    for guard in ["unless allowed.include?(x)", "if !allowed.include?(x)"] {
+        let source = format!("x = params[:file]; raise Error {guard}; File.read(x)");
+        assert!(run(&source).unwrap().is_empty());
+    }
+    assert!(run(&"x".repeat(131073)).unwrap().is_empty());
     assert!(run(&"(".repeat(257)).is_none());
+    assert!(run(&format!("begin\nx\n{}end", "rescue A\nx\n".repeat(385))).is_none());
     assert!(
         provider
             .analyse(path, b"eval(params)", Instant::now())
             .is_none()
     );
     assert!(provider.analyse(path, b"\xff", deadline).is_none());
+    assert!(run("# Encoding: shift_jis\neval(params)").is_none());
+    assert!(run("a\0eval(params)").is_none());
+    assert_eq!(run("\u{feff}eval(params)").unwrap().len(), 1);
     for name in ["Gemfile", "Rakefile", "app.ru", "main.RB", "view.erb"] {
         assert!(!provider.selects(Path::new(name)));
     }
