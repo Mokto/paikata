@@ -447,6 +447,15 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     fs::create_dir(dir.join("roles")).unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
     fs::write(dir.join("play.yml"), "- s3_bucket: {}\n").unwrap();
+    assert!(matches!(
+        plan(root.path()).unwrap(),
+        Plan::Native { mixed: false, .. }
+    ));
+    fs::write(
+        dir.join("play.yml"),
+        "- hosts: all\n  tasks: [{s3_bucket: {name: demo}}]\n",
+    )
+    .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
     fs::remove_file(dir.join("play.yml")).unwrap();
     fs::remove_dir_all(dir.join("roles")).unwrap();
