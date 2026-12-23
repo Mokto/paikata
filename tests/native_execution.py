@@ -23,10 +23,6 @@ MIN_FILES = {
     "ruby": 19,
     "rust": 1,
 }
-FALLBACK_FILES = {
-    "php/guards.php",
-    "php/src/Controller/ExportController.php",
-}
 
 
 def watch_opengrep():
@@ -101,7 +97,6 @@ def check(language, baseline, events, root, source):
 def check_files(language, baseline, events):
     fixtures = FIXTURES / language
     native = []
-    external = 0
     for path in sorted(fixtures.rglob("*")):
         if path.is_symlink():
             raise SystemExit(f"{language}: unexpected fixture symlink")
@@ -114,13 +109,10 @@ def check_files(language, baseline, events):
             dest.parent.mkdir(parents=True)
             shutil.copy2(path, dest)
             if opened := check(language, baseline, events, root, source):
-                if path.relative_to(FIXTURES).as_posix() not in FALLBACK_FILES:
-                    raise SystemExit(f"{language}: unexpected Opengrep open in {', '.join(opened)}")
-                external += 1
-            else:
-                native.append(path)
-    print(f"{language}: isolated files, {len(native)} native in all modes, {external} opened Opengrep", flush=True)
-    if len(native) + external < MIN_FILES[language]:
+                raise SystemExit(f"{language}: unexpected Opengrep open in {', '.join(opened)}")
+            native.append(path)
+    print(f"{language}: isolated files, {len(native)} native in all modes", flush=True)
+    if len(native) < MIN_FILES[language]:
         raise SystemExit(f"{language}: missing fixture files")
     return native
 

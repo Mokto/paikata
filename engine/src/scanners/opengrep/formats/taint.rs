@@ -67,6 +67,7 @@ const PART: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Key {
+    Any,
     Name(Name),
     At(i64),
 }
@@ -111,9 +112,22 @@ impl Cell {
         self.parts.values().fold(self.taint, |m, c| m | c.all())
     }
 
+    // Recursive returns can copy the entire previous tree into several fields.
+    // Keep the labels even when the path no longer fits.
+    fn bound(&mut self, depth: usize) {
+        if depth == 0 {
+            self.taint = self.all();
+            self.parts.clear();
+        } else {
+            for part in self.parts.values_mut() {
+                part.bound(depth - 1)
+            }
+        }
+    }
+
     fn part(&self, key: &Key) -> Cell {
         let own = self.taint & !(LAYER << NESTED);
-        let Some(part) = self.parts.get(key) else {
+        let Some(part) = self.parts.get(key).or_else(|| self.parts.get(&Key::Any)) else {
             return Cell::of(own);
         };
         let mut part = part.clone();
@@ -419,9 +433,10 @@ pub(super) fn run(
         }
         let known = std::mem::take(&mut run.known);
         let mut guessed = std::mem::take(&mut run.guessed).into_iter();
+        let globals = program.language == Language::Php && round == 1 && !run.module.is_empty();
         if run.work == 0
             || round == MAX_ROUNDS
-            || guessed.all(|k| run.before.get(&k) == known.get(&k))
+            || !globals && guessed.all(|k| run.before.get(&k) == known.get(&k))
         {
             break;
         }
@@ -519,7 +534,11 @@ impl<'a> Run<'a> {
         let mut env = (*fields[f.class]).clone();
         // A class's own code doesn't see them.
         let sees = f.class == 0 || f.role != Role::Start;
-        for (var, value) in self.module.iter().filter(|_| sees) {
+        for (var, value) in self
+            .module
+            .iter()
+            .filter(|(v, _)| sees && (program.language != Language::Php || f.own.contains(v)))
+        {
             env.entry(*var).or_insert_with(|| value.clone());
         }
         for (i, (var, rest)) in f.params.iter().enumerate() {
@@ -657,6 +676,9 @@ impl<'a> Run<'a> {
                 match &at.kind {
                     E::Number(at) => path.push(Key::At(*at)),
                     E::Text(at) => path.push(Key::Name(at.clone())),
+                    _ if self.program.language == Language::Php && own(object) => {
+                        path.push(Key::Any)
+                    }
                     // Any part stands for the whole.
                     _ => {}
                 }
@@ -791,7 +813,10 @@ impl<'a> Run<'a> {
             // An array's length has its own taint.
             E::Field(object, name)
                 if **name == *"length"
-                    && !matches!(self.program.language, Language::Go | Language::Python) =>
+                    && !matches!(
+                        self.program.language,
+                        Language::Go | Language::Php | Language::Python
+                    ) =>
             {
                 Cell::of(self.eval(object).all())
             }
@@ -952,6 +977,7 @@ impl<'a> Run<'a> {
                 let value = self.eval(right);
                 self.assign(left, value.clone());
                 if let E::Var(var) = left.kind
+                    && self.program.language != Language::Php
                     && self.module.contains_key(&var)
                     && self.active.len() == 1
                 {
@@ -1023,7 +1049,9 @@ impl<'a> Run<'a> {
                     let f = &self.program.functions[*f];
                     f.role == Role::Start && f.class == 0
                 };
-                if self.active.iter().all(top) {
+                if self.active.iter().all(top)
+                    || self.program.language == Language::Php && self.active.len() == 1
+                {
                     self.module.insert(var, value.clone());
                 }
             }
@@ -1085,7 +1113,10 @@ impl<'a> Run<'a> {
     fn only(&self, name: &str) -> Option<usize> {
         let mut found = None;
         // A Go function isn't a method.
-        let flat = matches!(self.program.language, Language::Go | Language::Python);
+        let flat = matches!(
+            self.program.language,
+            Language::Go | Language::Php | Language::Python
+        );
         let first = usize::from(flat);
         for class in &self.program.classes[first..] {
             if let Some(id) = class.functions.get(name)
@@ -1106,7 +1137,10 @@ impl<'a> Run<'a> {
     fn resolve(&self, on: &On, name: &str) -> Option<usize> {
         let program = self.program;
         // A plain name is never a method there.
-        let flat = matches!(program.language, Language::Go | Language::Python);
+        let flat = matches!(
+            program.language,
+            Language::Go | Language::Php | Language::Python
+        );
         match on {
             On::Code(_) if flat => self.find(0, name),
             On::Safe(_) | On::Code(_) => None,
@@ -1383,7 +1417,11 @@ impl<'a> Run<'a> {
                     taint: 0,
                     ..object.clone()
                 };
-                let on_object = if looks { &fields } else { &object };
+                let on_object = if looks || self.program.language == Language::Php {
+                    &fields
+                } else {
+                    &object
+                };
                 let mut value = self.enter(id, on, on_object, args, values, safe);
                 if again {
                     value.mark(given)
@@ -1434,7 +1472,10 @@ impl<'a> Run<'a> {
     fn higher(&self, on: &On, name: &str, args: &[Expr]) -> bool {
         let java = self.program.language == Language::Java;
         args.len() == 1
-            && !matches!(self.program.language, Language::Go | Language::Python)
+            && !matches!(
+                self.program.language,
+                Language::Go | Language::Php | Language::Python
+            )
             && matches!(on, On::Value(object) if !own(object))
             && (matches!(name, "filter" | "flatMap" | "forEach" | "map")
                 || !java
@@ -1461,7 +1502,9 @@ impl<'a> Run<'a> {
         let (order, values) = arrange(f, args, values);
         // The object's fields, as the function will see them.
         let mut given = BTreeMap::new();
-        let same = matches!(on, On::Bare | On::This | On::Super);
+        let same = matches!(on, On::Bare | On::This | On::Super)
+            || program.language == Language::Php
+                && matches!(on,On::Value(e) if self.place(e).is_some_and(|(v,_)| self.fields.contains(&v)));
         if same && program.language == Language::Python {
             // Opengrep doesn't pass on what this method did to the object.
         } else if same {
@@ -1501,6 +1544,11 @@ impl<'a> Run<'a> {
             }
         }
         for (field, more) in &effect.own {
+            if program.language == Language::Php
+                && !program.classes[f.class].fields.values().any(|v| v == field)
+            {
+                continue;
+            }
             let more = &more.without(safe);
             if same {
                 self.change(*field, &[], more);
@@ -1544,26 +1592,30 @@ impl<'a> Run<'a> {
             .filter(|(k, v)| *v != none || own.contains(k))
             .collect();
         let key = (id, values, list);
-        let release = |e: &Effect| {
-            Rc::new(Effect {
-                value: e.value.release(from),
-                params: e.params.iter().map(|c| c.release(from)).collect(),
-                own: e.own.iter().map(|(k, c)| (*k, c.release(from))).collect(),
-                others: e
-                    .others
-                    .iter()
-                    .map(|(k, c)| (*k, c.release(from)))
-                    .collect(),
-            })
+        let release = |e: &Effect| Effect {
+            value: e.value.release(from),
+            params: e.params.iter().map(|c| c.release(from)).collect(),
+            own: e.own.iter().map(|(k, c)| (*k, c.release(from))).collect(),
+            others: e
+                .others
+                .iter()
+                .map(|(k, c)| (*k, c.release(from)))
+                .collect(),
         };
         if let Some(effect) = self.known.get(&key) {
-            return release(effect);
+            return Rc::new(release(effect));
         }
         if self.open.contains(&key) {
             let guess = self.before.get(&key).cloned();
             self.guessed.insert(key);
             return match guess {
-                Some(guess) => release(&guess),
+                Some(guess) => {
+                    let mut effect = release(&guess);
+                    if self.program.language == Language::Php {
+                        effect.value.bound(3);
+                    }
+                    Rc::new(effect)
+                }
                 None => Rc::new(Effect {
                     value: first,
                     ..Default::default()
@@ -1575,7 +1627,7 @@ impl<'a> Run<'a> {
         let effect = Rc::new(self.function(id, &key.1, key.2.iter().cloned().collect()));
         self.open.pop();
         self.state = state;
-        let out = release(&effect);
+        let out = Rc::new(release(&effect));
         self.known.insert(key, effect);
         out
     }
@@ -1654,6 +1706,14 @@ impl<'a> Run<'a> {
         values: Vec<Cell>,
     ) -> Cell {
         let java = self.program.language == Language::Java;
+        if self.program.language == Language::Php {
+            return Cell::of(
+                values
+                    .iter()
+                    .chain([&object])
+                    .fold(0, |m, v| m | v.taint | v.all() & !(LAYER << GIVEN)),
+            );
+        }
         let given = values.iter().fold(0, |m, v| m | v.all());
         let default = Cell::of(object.all() | given);
         let target = match on {
@@ -1886,8 +1946,14 @@ impl<'a> Run<'a> {
                 self.state = after;
             }
             S::Return(value) => {
-                if let Some(value) = value {
-                    let value = self.eval(value);
+                if let Some(expr) = value {
+                    let mut value = self.eval(expr);
+                    if self.program.language == Language::Php
+                        && let E::Own(var) = expr.kind
+                        && self.frame.given.contains_key(&var)
+                    {
+                        value.parts.clear()
+                    }
                     if self.state.is_some() {
                         self.frame.value = self.frame.value.join(&value)
                     }

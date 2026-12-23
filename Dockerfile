@@ -161,7 +161,7 @@ COPY engine/src/scanners/trivy/terraform/squealer.LICENSE /usr/share/doc/squeale
 COPY engine/src/parsers/py/ruff.LICENSE /usr/share/doc/ruff/copyright
 COPY engine/src/parsers/js/oxc.LICENSE /usr/share/doc/oxc/copyright
 COPY engine/src/parsers/ruby.LICENSE /usr/share/doc/prism/copyright
-COPY engine/src/parsers/php.LICENSE /usr/share/doc/mago/copyright
+COPY engine/src/parsers/php.LICENSE /usr/share/doc/tree-sitter-php/copyright
 COPY engine/src/parsers/scala.LICENSE /usr/share/doc/tree-sitter-scala/copyright
 COPY engine/src/scanners/opengrep/formats/bash.LICENSE /usr/share/doc/tree-sitter-bash/copyright
 COPY engine/src/scanners/opengrep/formats/c.LICENSE /usr/share/doc/tree-sitter-c/copyright

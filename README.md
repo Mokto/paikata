@@ -3086,18 +3086,17 @@ up to 1,024 documents covering 1 MiB of source, 150,000 fallback nodes
 and 150,000 usage records across 4,096 handoffs. Full caches cost another
 parse, never a skipped check. No trees or evidence survive the job.
 
-The [PHP provider](engine/src/scanners/opengrep/php.rs) checks the 12 structural
-and eight taint policies on a [Mago](https://crates.io/crates/mago-syntax/1.66.3)
-syntax tree ([MIT licence](engine/src/parsers/php.LICENSE)). It follows local
-assignments, interpolation, calls and policy-specific sanitizers. When a
-request source and a sink may be connected across branches or methods,
-a [bounded second pass](engine/src/scanners/opengrep/php/flow.rs) tracks
-positional arguments, returns and possible field writes in the same file.
-Unresolved flows or constants, exhausted analysis budgets, syntax errors,
-excessive nesting and files over 256 KiB go back to Opengrep with all 20
-rules. Both paths use the original source and byte ranges. Composer
-reachability still uses Tree-sitter.
-See [PHP parity and timings](tests/small-jobs.md#native-php-policies).
+The [PHP front end](engine/src/scanners/opengrep/formats/php.rs) uses the
+same [Tree-sitter grammar](https://github.com/tree-sitter/tree-sitter-php)
+([MIT licence](engine/src/parsers/php.LICENSE)) as Composer reachability.
+The shared matcher runs all 12 structural and eight taint policies on
+`.php`, `.phtml`, `.tpl` and executable PHP scripts. The
+[flow engine](engine/src/scanners/opengrep/formats/php/program.rs) follows
+assignments, branches, arguments, returns and fields within the file.
+Once Rust selects a file, syntax errors and exceeded budgets leave `sast`
+incomplete rather than starting Opengrep. Custom ignores and uncertain
+discovery can still leave selection to Opengrep.
+See [PHP parity and timings](tests/small-jobs.md#php-policies-on-the-shared-engine).
 
 The [Ruby front end](engine/src/scanners/opengrep/formats/ruby.rs) reads the
 original source with [Prism 2.3.0](https://crates.io/crates/ruby-prism/2.3.0)
@@ -3172,19 +3171,14 @@ python3 /tests/native_execution.py --baseline /usr/local/bin/paikata-before
 ```
 
 This checks JSON and SARIF byte for byte against the reference in each
-mode. Any candidate Opengrep open fails the check. The full command still
-fails for PHP and Ruby, which need fallback. The source CI job
-enforces zero opens on the Bash, C, C#, Go, JS/TS, Perl, Python and Rust fixtures alongside
-the mixed-language checks. Passing a fixture does not establish that all
-inputs in that language run natively.
+mode. The source CI job requires zero Opengrep opens on all ten fixture
+groups. Passing a fixture does not establish that all inputs in that
+language run natively.
 
-The source job also runs `python3 /tests/native_execution.py --file-coverage`
-on all eight native language groups. It checks one fixture file per repository,
-preserving its relative path. Reports must be complete and agree across
-`scan`, `run` and `worker`. A file counts as native only if none of the
-three jobs opened Opengrep. Only the 5 fixture paths listed in
-`FALLBACK_FILES` may open it. A new dependency on any other file fails CI,
-even if another file improved. New fixtures must run natively by default.
+The source job also runs `python3 /tests/native_execution.py --file-coverage`.
+It checks one fixture file per repository, preserving its relative path.
+Reports must be complete and agree across `scan`, `run` and `worker`.
+Opening Opengrep in any mode fails the check, including on new fixtures.
 
 | Fixture group | Minimum fixture files | Files allowed to open Opengrep |
 | --- | ---: | ---: |
@@ -3194,9 +3188,9 @@ even if another file improved. New fixtures must run natively by default.
 | Go | 10 | 0 |
 | JavaScript / TypeScript | 19 | 0 |
 | Perl | 5 | 0 |
-| PHP | 6 | 2 |
+| PHP | 6 | 0 |
 | Python | 14 | 0 |
-| Ruby | 19 | 3 |
+| Ruby | 19 | 0 |
 | Rust | 1 | 0 |
 
 The same check then runs all files that passed without Opengrep together

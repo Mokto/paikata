@@ -213,6 +213,9 @@ fn matches<'t>(
     let mark = env.len();
     match (p.kind, n.kind) {
         (Kind::Deep, _) => deep(left, &p.kids[0], n, env, then),
+        (Kind::Num(_), Kind::Value) if left.lang == Language::Php => {
+            matches(left, p, &n.kids[0], env, then)
+        }
         (Kind::Lit | Kind::Like(_) | Kind::Bool(_), Kind::Value) => {
             matches(left, p, &n.kids[0], env, then)
         }
@@ -306,6 +309,7 @@ fn matches<'t>(
         (Kind::Other, Kind::Other)
             if p.text == n.text
                 && matches!(&p.text[..], "and" | "or")
+                && n.kids.len() == 2
                 && matches!(&p.kids[..], [_, rest] if rest.kind == Kind::Meta) =>
         {
             sequence(left, &p.kids, &n.kids, env, then);
@@ -821,6 +825,13 @@ fn deep<'t>(
     env: &mut Env<'t>,
     then: &mut dyn FnMut(&mut Env<'t>),
 ) {
+    if left.lang == Language::Php
+        && n.kind == Kind::Other
+        && (n.text == "named"
+            || p.text == "function_call_expression" && super::php::statement(n).is_some())
+    {
+        return;
+    }
     // The names of keywords and attributes and the text of strings aren't values.
     if p.kind == Kind::Meta
         && n.kind == Kind::Str
@@ -946,6 +957,7 @@ pub(super) enum Language {
     Java,
     Json,
     Kotlin,
+    Php,
     Python,
     Ruby,
     Terraform,
@@ -956,7 +968,7 @@ impl Language {
     /// Whether it is read with both the matcher and the taint engine.
     pub(super) fn is_code(self) -> bool {
         use Language::*;
-        matches!(self, Go | Java | Kotlin | Python | Ruby)
+        matches!(self, Go | Java | Kotlin | Php | Python | Ruby)
     }
 }
 
@@ -1502,6 +1514,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
         }
         Language::C => super::c::pattern(text),
         Language::Go => super::go::pattern(text),
+        Language::Php => super::php::pattern(text),
         Language::Python => super::python::pattern(text),
         Language::Ruby => super::ruby::pattern(text),
         Language::Java | Language::Kotlin => super::jvm::pattern(text, lang),
@@ -1702,7 +1715,7 @@ fn visit<'t>(lang: Language, n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
     match n.kind {
         Kind::Value => return visit(lang, &n.kids[1], f),
         Kind::Other if n.text == TYPE => return,
-        Kind::Other if n.text == "cast" => {
+        Kind::Other if n.text == "cast" && lang != Language::Php => {
             // Three are the value inside, the type and the value on its own.
             let kids = &n.kids[usize::from(n.kids.len() == 3)..];
             return kids.iter().for_each(|k| visit(lang, k, f));
@@ -1766,6 +1779,23 @@ fn eval<'t>(
                     })
                 }
                 visit(lang, root, &mut |n| {
+                    if lang == Language::Php
+                        && p.kind == Kind::Other
+                        && p.text == "php.stmt"
+                        && let [call] = &p.kids[..]
+                        && call.text == "function_call_expression"
+                    {
+                        if let Some((start, end, value)) = super::php::statement(n) {
+                            deep(left, call, value, &mut Vec::new(), &mut |env| {
+                                out.push(Range {
+                                    start,
+                                    end,
+                                    env: env.clone(),
+                                })
+                            })
+                        }
+                        return;
+                    }
                     // A pattern of some stages matches the first ones.
                     if p.kind == Kind::Pipe && n.kind == Kind::Pipe {
                         for j in 1..=n.kids.len() {

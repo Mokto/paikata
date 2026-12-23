@@ -22,11 +22,6 @@ libc = "0.2"
 fancy-regex = "0.17"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 simdutf8 = "0.1.5"
-mago-allocator = "=1.66.3"
-mago-database = "=1.66.3"
-mago-span = "=1.66.3"
-mago-syntax = "=1.66.3"
-mago-syntax-core = "=1.66.3"
 memchr = "2"
 memmap2 = "0.9"
 paikata-evp = { path = "evp" }

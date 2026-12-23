@@ -244,18 +244,13 @@ mirrors their rules.yaml definitions and Opengrep's taint semantics for them;
 rules.yaml stays the reference, and Opengrep applies them to files the native
 pass can't parse. See [the comparison](../tests/small-jobs.md#native-javascript-taint-policies).
 
-The [PHP provider](../engine/src/scanners/opengrep/php.rs) evaluates all 20
-PHP policies against the original source. It tracks local request flows and
-keeps sanitizers specific to each sink. When local analysis cannot decide
-a flow, the [second pass](../engine/src/scanners/opengrep/php/flow.rs) tracks
-which positional arguments and returns can carry request data. It can
-resolve independent methods and report SQL injection and open redirects
-through supported method calls. Other possible sink paths, ambiguous
-dispatch, unsupported guards and non-converging flows defer the whole
-file to Opengrep. This pass shares the parsed tree and the file deadline
-and stops after ten traversals or 300,000 node visits.
-The [range test](../engine/tests/php.rs) checks native matches independently
-of fallback; the annotated matrix covers the combined scanner.
+The [PHP front end](../engine/src/scanners/opengrep/formats/php.rs)
+lowers PHP source and the 20 existing policies into the shared matcher.
+The [flow pass](../engine/src/scanners/opengrep/formats/php/program.rs)
+follows arguments, returns, local assignments and fields within the file.
+A syntax error leaves `sast` incomplete without discarding independent
+matches. The [range test](../engine/tests/php.rs) checks all six PHP
+fixtures against recorded Opengrep byte offsets.
 
 All 21 Go policies run on the [shared matcher](../engine/src/scanners/opengrep/formats/matcher.rs)
 and [taint engine](../engine/src/scanners/opengrep/formats/taint.rs), and never
