@@ -988,7 +988,7 @@ fn variance(src: &str) -> Option<String> {
 }
 
 /// The length of a leading `import("m")` with a single string literal argument.
-fn import_call(src: &str) -> Option<usize> {
+pub(crate) fn import_call(src: &str) -> Option<usize> {
     let module = src
         .strip_prefix("import")?
         .trim_start_matches([' ', '\t'])

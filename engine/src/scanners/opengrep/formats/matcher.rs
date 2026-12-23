@@ -417,6 +417,13 @@ fn matches<'t>(
                 }
             })
         }
+        (Kind::Other, Kind::Other | Kind::Lit)
+            if left.lang == Language::JavaScript
+                && p.text == "js.template"
+                && (n.text == "template_string" || n.kind == Kind::Lit) =>
+        {
+            then(env)
+        }
         (Kind::Lit, Kind::Lit) if p.text == "..." && n.text != "\0mixed" || p.text == n.text => {
             then(env)
         }
@@ -483,6 +490,9 @@ fn matches<'t>(
         (Kind::Other, Kind::Other) if !p.kids.is_empty() && p.text == n.text => {
             sequence(left, &p.kids, &n.kids, env, then)
         }
+        (Kind::Meta, Kind::Other)
+            if left.lang == Language::JavaScript
+                && matches!(&*n.text, "named_imports" | "js.prefix") => {}
         (Kind::Meta, _) => {
             // The text between a template's values isn't a value.
             if n.text != "named"
@@ -841,11 +851,16 @@ fn deep<'t>(
         return;
     }
     matches(left, p, n, env, then);
-    if n.text == "func_literal" || matches!(n.kind, Kind::Name(_)) && left.lang == Language::Python
+    if n.text == "func_literal"
+        || matches!(n.kind, Kind::Name(_))
+            && matches!(left.lang, Language::Python | Language::JavaScript)
     {
         return;
     }
-    for k in &n.kids {
+    for (i, k) in n.kids.iter().enumerate() {
+        if left.lang == Language::JavaScript && i == 1 && n.text == "dot" {
+            continue;
+        }
         deep(left, p, k, env, then)
     }
 }
@@ -955,6 +970,7 @@ pub(super) enum Language {
     Docker,
     Go,
     Java,
+    JavaScript,
     Json,
     Kotlin,
     Php,
@@ -968,7 +984,7 @@ impl Language {
     /// Whether it is read with both the matcher and the taint engine.
     pub(super) fn is_code(self) -> bool {
         use Language::*;
-        matches!(self, Go | Java | Kotlin | Php | Python | Ruby)
+        matches!(self, Go | Java | JavaScript | Kotlin | Php | Python | Ruby)
     }
 }
 
@@ -1514,6 +1530,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
         }
         Language::C => super::c::pattern(text),
         Language::Go => super::go::pattern(text),
+        Language::JavaScript => super::javascript::pattern(text),
         Language::Php => super::php::pattern(text),
         Language::Python => super::python::pattern(text),
         Language::Ruby => super::ruby::pattern(text),
@@ -1726,6 +1743,14 @@ fn visit<'t>(lang: Language, n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
         return;
     }
     f(n);
+    if lang == Language::JavaScript && n.kind == Kind::Other {
+        if matches!(&*n.text, "required_parameter" | "optional_parameter") {
+            return;
+        }
+        if n.text == "dot" || n.text == "js.optional" {
+            return visit(lang, &n.kids[0], f);
+        }
+    }
     if lang == Language::Ruby && n.kind == Kind::Other {
         match (&*n.text, &n.kids[..]) {
             ("rb.call", [name, args]) => {
@@ -1961,6 +1986,9 @@ fn eval<'t>(
                         .is_some_and(|(_, v)| {
                             let fits = |text: &str| re.get().is_match(text).unwrap_or(false);
                             fits(content(v, src, lang))
+                                || lang == Language::JavaScript
+                                    && v.kind == Kind::Str
+                                    && fits(&v.text)
                                 || lang == Language::Python && imported(v).iter().any(|t| fits(t))
                         })
                 })
@@ -1984,7 +2012,10 @@ fn eval<'t>(
                         .is_some_and(|(_, v)| {
                             eval(left, f, std::slice::from_ref(*v), src, lang)
                                 .iter()
-                                .any(|r| r.start == v.start && r.end == v.end)
+                                .any(|r| {
+                                    lang == Language::JavaScript
+                                        || r.start == v.start && r.end == v.end
+                                })
                         })
                 })
             });
@@ -2074,7 +2105,7 @@ fn content<'a>(n: &'a Node, src: &'a str, lang: Language) -> &'a str {
     {
         return &n.text;
     }
-    if lang == Language::Python {
+    if matches!(lang, Language::Python | Language::JavaScript) {
         let name = if n.kind == Kind::Value { &n.kids[1] } else { n };
         if matches!(name.kind, Kind::Name(_)) {
             return &name.text;

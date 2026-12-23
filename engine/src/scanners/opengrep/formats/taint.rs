@@ -384,7 +384,7 @@ pub(super) fn run(
         fields: HashSet::new(),
         // Go's package variables aren't followed from one function to another.
         shared: match program.language {
-            Language::Go => HashSet::new(),
+            Language::Go | Language::JavaScript => HashSet::new(),
             _ => program.others.values().copied().collect(),
         },
         found: BTreeSet::new(),
@@ -414,17 +414,21 @@ pub(super) fn run(
             *run.sinks.entry(*id).or_default() |= mask
         }
     }
-    for class in &program.classes {
+    for (id, class) in program.classes.iter().enumerate() {
         run.fields.extend(class.fields.values());
-        run.shared.extend(class.fields.values())
+        if program.language != Language::JavaScript || id == 0 {
+            run.shared.extend(class.fields.values())
+        }
     }
     for f in &program.functions {
         run.fields.extend(&f.own)
     }
     // Until calls that lead to themselves do the same twice.
     for round in 1..=MAX_ROUNDS {
-        for class in 0..program.classes.len() {
-            run.class(class)
+        if round == 1 || program.language != Language::JavaScript {
+            for class in 0..program.classes.len() {
+                run.class(class)
+            }
         }
         for (id, f) in program.functions.iter().enumerate() {
             if f.role == Role::Method || f.alone {
@@ -433,7 +437,12 @@ pub(super) fn run(
         }
         let known = std::mem::take(&mut run.known);
         let mut guessed = std::mem::take(&mut run.guessed).into_iter();
-        let globals = program.language == Language::Php && round == 1 && !run.module.is_empty();
+        let globals = round == 1
+            && match program.language {
+                Language::Php => !run.module.is_empty(),
+                Language::JavaScript => run.module.keys().any(|v| run.shared.contains(v)),
+                _ => false,
+            };
         if run.work == 0
             || round == MAX_ROUNDS
             || !globals && guessed.all(|k| run.before.get(&k) == known.get(&k))
@@ -441,7 +450,9 @@ pub(super) fn run(
             break;
         }
         run.before = known;
-        run.found.clear();
+        if program.language != Language::JavaScript {
+            run.found.clear();
+        }
     }
     (run.work > 0).then_some(run.found)
 }
@@ -527,6 +538,12 @@ impl<'a> Run<'a> {
         let Some(body) = &f.body else {
             return Effect::default();
         };
+        if program.language == Language::JavaScript {
+            self.spend(1 + self.module.len());
+            if self.work == 0 {
+                return Effect::default();
+            }
+        }
         self.active.push(id);
         // A call from elsewhere doesn't see what the constructors set.
         let called = !self.open.is_empty() || f.role != Role::Method;
@@ -605,6 +622,20 @@ impl<'a> Run<'a> {
             params: params.collect(),
             own: frame.own.iter().map(|v| (*v, changed(v))).collect(),
         };
+        if program.language == Language::JavaScript
+            && f.role == Role::Method
+            && self.active.is_empty()
+            && let Some(env) = &end
+        {
+            for (var, value) in env.iter() {
+                if self.shared.contains(var) {
+                    let taint = layer(value.all(), 0);
+                    if taint != 0 {
+                        self.module.entry(*var).or_default().mark(taint);
+                    }
+                }
+            }
+        }
         self.state = end;
         effect.others = frame.changes;
         let shared = |var: &Var| self.shared.contains(var);
@@ -977,7 +1008,7 @@ impl<'a> Run<'a> {
                 let value = self.eval(right);
                 self.assign(left, value.clone());
                 if let E::Var(var) = left.kind
-                    && self.program.language != Language::Php
+                    && !matches!(self.program.language, Language::Php | Language::JavaScript)
                     && self.module.contains_key(&var)
                     && self.active.len() == 1
                 {
@@ -1115,7 +1146,7 @@ impl<'a> Run<'a> {
         // A Go function isn't a method.
         let flat = matches!(
             self.program.language,
-            Language::Go | Language::Php | Language::Python
+            Language::Go | Language::Php | Language::Python | Language::JavaScript
         );
         let first = usize::from(flat);
         for class in &self.program.classes[first..] {
@@ -1139,9 +1170,12 @@ impl<'a> Run<'a> {
         // A plain name is never a method there.
         let flat = matches!(
             program.language,
-            Language::Go | Language::Php | Language::Python
+            Language::Go | Language::Php | Language::Python | Language::JavaScript
         );
         match on {
+            On::Code(var) if program.language == Language::JavaScript => {
+                self.get(*var).code.or_else(|| self.find(0, name))
+            }
             On::Code(_) if flat => self.find(0, name),
             On::Safe(_) | On::Code(_) => None,
             On::Bare if flat => self.find(0, name),
@@ -1267,7 +1301,7 @@ impl<'a> Run<'a> {
         };
         let made = made.and_then(|c| Some((c, self.maker(c)?)));
         let safe_object = object.clone();
-        if higher {
+        if higher && self.program.language != Language::JavaScript {
             object = self.raw(target, object)
         }
         let mut values = match higher {
@@ -1277,7 +1311,28 @@ impl<'a> Run<'a> {
         for arg in args {
             if higher && let Some(id) = code(arg) {
                 let whole = whole(name);
-                let first = if whole {
+                let js = self.program.language == Language::JavaScript;
+                let element = js
+                    && matches!(
+                        name,
+                        "map"
+                            | "filter"
+                            | "find"
+                            | "forEach"
+                            | "flatMap"
+                            | "every"
+                            | "some"
+                            | "findIndex"
+                    );
+                let first = if element {
+                    if let Some((var, path)) = target.and_then(|e| self.place(e)) {
+                        path.iter().fold(self.get(var), |c, k| c.part(k))
+                    } else {
+                        object.clone()
+                    }
+                } else if js {
+                    Cell::default()
+                } else if whole {
                     object.clone()
                 } else {
                     Cell::of(object.taint)
@@ -1286,21 +1341,34 @@ impl<'a> Run<'a> {
                     break;
                 }
                 let outer = std::mem::take(&mut self.frame.changes);
-                self.lambda(id, std::slice::from_ref(&first));
+                let (returned, _) = self.lambda(id, std::slice::from_ref(&first));
                 // It sees what its own calls changed.
                 let changes = std::mem::replace(&mut self.frame.changes, outer);
                 if !changes.is_empty() {
                     for (var, more) in changes {
                         self.change(var, &[], &more)
                     }
-                    self.lambda(id, std::slice::from_ref(&first));
+                    if !js {
+                        self.lambda(id, std::slice::from_ref(&first));
+                    }
                 }
                 // Its result doesn't depend on the variables around it.
-                let state = self.state.replace(Env::default());
-                let (value, last) = self.lambda(id, &[first]);
-                self.state = state;
+                let (value, last) = if js && returned.all() == 0 {
+                    Default::default()
+                } else {
+                    let state = self.state.replace(Env::default());
+                    let result = self.lambda(id, &[first]);
+                    self.state = state;
+                    result
+                };
                 if !whole {
                     self.leak |= value.all() | last.all();
+                }
+                if element && let Some(sink) = self.marks.sinks.get(&(arg.start, arg.end)) {
+                    let hit = sink & live(object.all() | value.all());
+                    if hit != 0 {
+                        self.found.insert((arg.start, arg.end, hit));
+                    }
                 }
                 values.push(if whole {
                     Cell::default()
@@ -1347,7 +1415,14 @@ impl<'a> Run<'a> {
                 name,
                 "accept" | "apply" | "call" | "get" | "invoke" | "run" | "test"
             );
-            if value || runs || matches!(on, On::Code(_)) {
+            if self.program.language == Language::JavaScript
+                && (matches!(on, On::Code(_)) || name == "invoke")
+            {
+                return self.enter(id, on, &object, args, values, safe);
+            }
+            if self.program.language != Language::JavaScript
+                && (value || runs || matches!(on, On::Code(_)))
+            {
                 // An implicit `it` gets nothing.
                 let names = &self.program.functions[id].names;
                 let implicit = value && names.len() == 1 && *names[0] == *"it";
@@ -1470,6 +1545,9 @@ impl<'a> Run<'a> {
 
     /// Whether a method passes its receiver to the lambda it is given.
     fn higher(&self, on: &On, name: &str, args: &[Expr]) -> bool {
+        if self.program.language == Language::JavaScript {
+            return matches!(on, On::Value(_)) && args.iter().any(|e| code(e).is_some());
+        }
         let java = self.program.language == Language::Java;
         args.len() == 1
             && !matches!(
@@ -1498,6 +1576,20 @@ impl<'a> Run<'a> {
         let f = &program.functions[id];
         if self.state.is_none() || self.active.len() >= MAX_DEPTH {
             return Cell::default();
+        }
+        if program.language == Language::JavaScript {
+            let passed: Vec<_> = values.iter().map(|v| Cell::of(v.all())).collect();
+            let default = Cell::of(passed.iter().fold(0, |mask, v| mask | v.all()));
+            let effect = self.effect(id, &passed, &BTreeMap::new(), default);
+            let mut result = Cell::of(effect.value.all());
+            if self
+                .active
+                .last()
+                .is_some_and(|f| program.functions[*f].alone)
+            {
+                result.mark(passed.iter().fold(0, |m, v| m | v.all()));
+            }
+            return result;
         }
         let (order, values) = arrange(f, args, values);
         // The object's fields, as the function will see them.
@@ -1606,6 +1698,12 @@ impl<'a> Run<'a> {
             return Rc::new(release(effect));
         }
         if self.open.contains(&key) {
+            if self.program.language == Language::JavaScript {
+                return Rc::new(Effect {
+                    value: first,
+                    ..Default::default()
+                });
+            }
             let guess = self.before.get(&key).cloned();
             self.guessed.insert(key);
             return match guess {
@@ -1735,6 +1833,20 @@ impl<'a> Run<'a> {
                 run.change(*var, path, &Cell::of(last))
             }
         };
+        if self.program.language == Language::JavaScript {
+            if matches!(
+                (name, args.len()),
+                ("push" | "unshift" | "add", 1) | ("set", 2)
+            ) {
+                store(self)
+            }
+            return if args.len() == 1 && matches!(name, "get" | "at" | "join" | "push" | "unshift")
+            {
+                object
+            } else {
+                default
+            };
+        }
         if self.program.language == Language::Python {
             let named = matches!(args.last().map(|a| &a.kind), Some(E::Named(..)));
             return match name {

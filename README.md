@@ -2920,14 +2920,13 @@ scope, including the `terraform-*` rules, and the native
 [Perl policies](docs/sast-coverage.md#engine-assessment) and [Rust checks](tests/rust-analysis.md).
 Trivy checks infrastructure separately under `iac`.
 
-All 36 JavaScript and TypeScript policies in rules.yaml run in Rust, with
-Opengrep's match locations, fingerprints and `tool: opengrep`. A JS/TS-only
-scan needs no Opengrep process when target selection and analysis finish
-natively. Files the provider cannot parse or evaluate reliably keep the
-original Opengrep policies and recovery path. Uncertain target selection or
-a custom ignore file leaves selection to Opengrep. A policy change must
-also update the [provider](engine/src/scanners/opengrep/javascript.rs)
-and its Opengrep parity tests. See [the JS/TS parity and timing results](tests/small-jobs.md#all-36-javascript-and-typescript-policies).
+The [JavaScript and TypeScript front end](engine/src/scanners/opengrep/formats/javascript.rs)
+runs all 36 policies from `rules.yaml` on the shared Rust matcher and taint
+engine. Findings keep `tool: opengrep` and the same fingerprint scheme.
+Once Rust selects a file, it never retries it with Opengrep. Syntax errors
+and analysis limits leave `sast` incomplete. A damaged file can still
+contribute matches. Uncertain target selection and custom ignore files
+still use Opengrep. See [the JS/TS comparison](tests/small-jobs.md#javascript-and-typescript-on-the-shared-engine).
 
 All 51 Terraform, YAML, Bash, Dockerfile and JSON policies, the 12 for C and
 C++, the 31 for Java and Kotlin and the 21 for Go also run in Rust.
@@ -3011,11 +3010,11 @@ parser errors, known grammar differences and files outside the size or
 complexity limits still take the Tree-sitter path. No parse survives the
 file. This screen does not skip npm reachability analysis.
 
-The provider shares one Tree-sitter tree between 26 structural policies
-and ten taint policies on that path. It evaluates constant
-arguments, scoped imports and configuration expressions, and follows
-request data through local bindings, calls and callbacks. The original
-rules remain the fallback for uncertain matches and incomplete parses.
+The provider lowers one Tree-sitter tree for 26 structural policies and
+ten taint policies. It evaluates constant arguments, imports and
+configuration expressions. The [flow pass](engine/src/scanners/opengrep/formats/javascript/program.rs)
+follows request data through bindings, calls, returns and callbacks
+within the file. Repairs preserve byte offsets in the original source.
 
 All 45 Python policies run on the
 [shared matcher](engine/src/scanners/opengrep/formats/matcher.rs) and

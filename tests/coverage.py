@@ -862,10 +862,9 @@ exec /usr/local/bin/opengrep "$@"
 probe.chmod(0o700)
 
 
-def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=(), reference=True):
+def compare_rules(languages, failed=False, jobs=1, js_targets=True, reference=True):
     selected = root / "selected.yaml"
     ignore = tiny / ".semgrepignore"
-    javascript = [rule for rule in rules if "javascript" in rule["languages"]]
     for mode in ("selected", "full"):
         selected.unlink(missing_ok=True)
         (root / "args").unlink(missing_ok=True)
@@ -887,18 +886,14 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         native = {rule["id"] for rule in rules if "csharp" in rule["languages"]}
         if languages and not ignore.exists():
             if js_targets:
-                native.update(rule["id"] for rule in javascript)
-                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "json", "kotlin", "php", "python", "ruby", "terraform", "yaml"}
+                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "javascript", "json", "kotlin", "php", "python", "ruby", "terraform", "typescript", "yaml"}
                 native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
         expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
-        if js_fallback:
-            assert not expected
-            expected = javascript
         if expected:
             args = (root / "args").read_text().splitlines()
             assert args[args.index("--jobs") + 1] == str(jobs)
             targets = args[next(i for i, arg in enumerate(args) if arg.startswith("--max-target-bytes=")) + 1:]
-            assert "--exclude" not in args and targets == ([str(tiny / p) for p in js_fallback] or [str(tiny)])
+            assert "--exclude" not in args and targets == [str(tiny)]
             assert yaml.safe_load(selected.read_text())["rules"] == expected
         else:
             assert not selected.exists()
@@ -1265,7 +1260,7 @@ tiny = fixture_repo("overloads")
 
 new  Function(after);
 """)
-assert compare_rules({"javascript"}, js_fallback=("overloads.ts",)) == {"js-dynamic-function"}
+assert compare_rules({"javascript"}) == {"js-dynamic-function"}
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "overloads.ts"] == [7]
 (tiny / "documented.ts").write_text("""export interface Glob {
@@ -1280,19 +1275,30 @@ assert [f["line"] for f in json.loads((root / "selected/findings.json").read_byt
 }
 new Function(documented);
 """)
-assert compare_rules({"javascript"}, js_fallback=("documented.ts", "overloads.ts")) == {"js-dynamic-function"}
+assert compare_rules({"javascript"}) == {"js-dynamic-function"}
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "documented.ts"] == [11]
 (tiny / "bad.tsx").write_text("const view = <div>{new Function(body)};\n")
-assert compare_rules({"javascript"}, failed=True,
-                     js_fallback=("bad.tsx", "documented.ts", "overloads.ts")) == {"js-dynamic-function"}
+assert compare_rules({"javascript"}, failed=True, reference=False) == {"js-dynamic-function"}
+for ext in ("json", "sarif"):
+    selected, full = [json.loads((root / mode / f"findings.{ext}").read_bytes()) for mode in ("selected", "full")]
+    if ext == "json":
+        rows = selected["findings"]
+        recovered = [r for r in rows if r.get("file") == "bad.tsx"]
+        assert [(r["rule_id"], r["line"]) for r in recovered] == [("js-dynamic-function", 1)]
+    else:
+        rows = selected["runs"][0]["results"]
+        recovered = [r for r in rows if r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "bad.tsx"]
+        assert [r["ruleId"] for r in recovered] == ["opengrep/js-dynamic-function"]
+    rows.remove(recovered[0])
+    assert selected == full
 
 tiny = fixture_repo("shadowed-binding")
 (tiny / "scoped.ts").write_text("""const verify = true;
 { const verify = false; }
 new https.Agent({ rejectUnauthorized: verify });
 """)
-assert compare_rules({"javascript"}, js_fallback=("scoped.ts",)) == {"node-https-agent-tls"}
+assert compare_rules({"javascript"}) == {"node-https-agent-tls"}
 
 tiny = fixture_repo("parse-recovery")
 docker = "FROM alpine:3.18@sha256:" + "0" * 64 + "\n\nARG URL=\n\nRUN true\n\nFROM python:3.14\n"
@@ -1333,15 +1339,15 @@ loop = 'set -eu\nfor url do\n  curl -k "$url"\ndone\n'
 (tiny / "chart/templates/pod.yaml").write_text(
     "{{- if .Values.enabled }}\napiVersion: v1\nkind: Pod\nmetadata:\n  name: {{ .Release.Name }}\n{{- end }}\n")
 languages = {"javascript", "bash", "yaml"}
-assert compare_rules(languages, js_fallback=("schema.ts",)) == {"js-dynamic-function", "shell-tls-verification-disabled"}
+assert compare_rules(languages) == {"js-dynamic-function", "shell-tls-verification-disabled"}
 assert sast_lines("schema.ts") == [5] and sast_lines("publish.sh") == [3]
 assert (tiny / "schema.ts").read_text() == schema and (tiny / "publish.sh").read_text() == loop
 # Controls, which name the line that Opengrep leaves out: the template outside a chart, then a loop and an import type in files that stay malformed.
 (tiny / "chart/Chart.yaml").rename(tiny / "Chart.yaml.txt")
-compare_rules(languages, failed=True, js_fallback=("schema.ts",), reference=False)
+compare_rules(languages, failed=True, reference=False)
 (tiny / "Chart.yaml.txt").rename(tiny / "chart/Chart.yaml")
 (tiny / "publish.sh").write_text(loop.replace('"$url"\n', '"$url" )\n'))
-compare_rules(languages, failed=True, js_fallback=("schema.ts",), reference=False)
+compare_rules(languages, failed=True, reference=False)
 (tiny / "publish.sh").write_text(loop)
 (tiny / "schema.ts").write_text(schema.replace("(),\n};", "(;\n};"))
-compare_rules(languages, failed=True, js_fallback=("schema.ts",))
+compare_rules(languages, failed=True)

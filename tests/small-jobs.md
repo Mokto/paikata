@@ -3443,7 +3443,7 @@ sources would skip 14 more of NetBox's 1,310 files, so they were left out.
 The ten JavaScript and TypeScript taint policies (the nine request-taint
 `node-*` policies and `dom-xss`) took about 31 of Outline's 37 Opengrep CPU
 seconds, and Koa's `ctx` let 1,500 of its 2,629 files through their
-prefilters. [engine/src/scanners/opengrep/javascript/taint.rs](../engine/src/scanners/opengrep/javascript/taint.rs)
+prefilters. [The former taint pass](https://github.com/Mokto/paikata/blob/052d356f9eb8be93dda61f4c80e2a4f5e11ab719/engine/src/scanners/opengrep/javascript/taint.rs)
 now evaluates them in Rust, in one pass per file, on the tree-sitter parse
 and repairs that dependency reachability uses. The other policies stay in
 Opengrep. Their rules.yaml definitions remain the reference: a scanned file
@@ -3507,7 +3507,7 @@ those files.
 
 ## All 36 JavaScript and TypeScript policies
 
-The [JavaScript provider](../engine/src/scanners/opengrep/javascript.rs)
+The [JavaScript provider at the time](https://github.com/Mokto/paikata/blob/052d356f9eb8be93dda61f4c80e2a4f5e11ab719/engine/src/scanners/opengrep/javascript.rs)
 now selects JS/TS targets and shares one parse between the structural and
 taint checks. It leaves files to Opengrep when the parse, literal flow,
 matching scope or analysis budget is uncertain. Custom ignores, oversized
@@ -7366,3 +7366,114 @@ estimates.
 Worker private memory sampled after the last result rose from 9.5 to
 9.6 MiB for one file and 9.3 to 9.4 MiB for the fixtures. These snapshots
 do not measure steady-state memory.
+
+## JavaScript and TypeScript on the shared engine
+
+The shared matcher reads the 26 structural policies and ten taint policies
+from `rules.yaml`. The former provider implemented the policies separately
+and used Opengrep for files it could not finish. The new path keeps the
+bounded Oxc negative screen and uses Tree-sitter for possible matches.
+This changes execution after target selection, not discovery or packaging.
+
+The 19 fixtures matched all 96 Opengrep ranges. The [recorded corpus](../engine/tests/javascript.rs)
+matched all 4,312 ranges in 222 files without changing the expectations.
+The default all-policy comparison excluded two files with tool errors.
+Running the reference with two jobs and a 30-second timeout reproduced
+all 4,312 ranges on all 222 files with no errors. The isolated sources,
+sanitizers and sinks also matched (217 fixture and
+16,150 corpus ranges). Two generated sets of 285 files matched all 178
+and 189 whole-policy ranges respectively. A further 59 controls compared
+module assignments, callback initializers, defaults and destructuring.
+All 23 ranges agreed. These are development comparisons, not accuracy
+estimates.
+
+On 47,819 JavaScript and TypeScript files from eight public projects, the
+former provider deferred 577. Combining its direct answers with recorded
+Opengrep results for deferred files gives 457 distinct ranges. Standalone
+Opengrep reported 459. The shared engine kept all 457, added seven from
+standalone Opengrep and retained seven SQL matches in truncated files.
+Two JWT calls keep the former provider's expression ranges instead of
+including the surrounding template delimiters. These comparisons use
+byte ranges, not a reconstruction of tool timeouts or project selection.
+
+Isolated rule parts disagreed on 441 public files. Both engines reported
+82,863 common ranges. Another 724 appeared only in Opengrep (315
+sanitizers, 219 sources, 190 sinks) and 412 only in Rust (184 sanitizers,
+56 sources, 172 sinks). These are intermediate
+matches, not additional complete-policy findings.
+
+All seven SQL matches were in files missing a closing brace. Appending
+only that brace on separate copies gave the identical seven ranges in
+Opengrep. The scanner reports the originals as incomplete, without
+modifying them. Twenty more TypeScript fragments had syntax diagnostics
+than in standalone Opengrep; one valid TSX file no longer did. Overall,
+41 files had diagnostics, compared with 22 in standalone Opengrep.
+
+In the arm64 image, `scan`, `run` and `worker` each produced byte-identical
+JSON and SARIF compared with `052d356` without opening Opengrep. This
+covered the 19 fixtures separately, together and mixed with nine other
+fixture groups. The combined fixture inventories had no components.
+
+A separate [reachability fixture](reachability.py) compared 56 components
+and 57 dependency entries in each mode. They matched after resolving
+inventory references. All finding records and fingerprints matched, but
+JSON and SARIF were not byte-identical. Two TypeScript findings that used
+to be appended after an external repair now appear in file order. That
+moves six rows. The regression test compares both reports after moving
+only those two occurrences back to the end of the SAST results.
+
+Packaged offline scans of the eight projects covered 100,235 files across
+languages. All 515 previous SAST records, including fingerprints, remained
+in order. The 524 results include the seven SQL matches above and two
+redirects in Ghost that the previous provider found in isolation but the
+packaged baseline did not report. Five projects had incomplete SAST both
+before and after. Juice Shop gained 20 parse diagnostics (19 to 39).
+Seventeen existing diagnostic locations changed there and one changed in
+webpack: 15 gained lines, two moved from line 46 to 1, and one from 5,423
+to 1. This is not byte parity on the public projects. The strict comparison
+failed on the nine additions and one remaining Opengrep open (n8n, down
+from seven projects). Two `.cjs` files with shebangs made JavaScript
+target selection uncertain there. An instrumented run confirmed one
+invocation with JS/TS policies and the same findings, not a retry of an
+individual file.
+
+The stripped Linux arm64 binary shrank by 1,245,280 bytes (70,754,472 to
+69,509,192). Compressed image layers shrank by 151,622 bytes (157,087,843
+to 156,936,221). Opengrep is still installed.
+
+### JavaScript and TypeScript timings
+
+On the 19 already-native fixtures, `scan` cost 13.3 ms more wall time,
+22.8 ms more CPU and 3.8 MiB more peak process RSS. On `command.js`
+alone, the increases were 7.8 ms, 8.4 ms and 4.7 MiB. These jobs didn't
+start Opengrep in either image. This is a regression on small native jobs.
+
+Medians of nine alternating pairs of fresh offline Linux arm64 containers
+per row, two CPUs and 2 GiB, compared with `052d356`. Each bundle has
+one commit. Worker times are per job for ten jobs after readiness. CPU
+includes children, RSS is the largest process peak and cgroup peak includes
+the harness and file cache. Every pair completed with byte-identical JSON
+and SARIF. The host was shared. These are not capacity estimates.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 3.7 → 3.7 | 6.1 → 6.0 | 19.4 → 19.3 | 12.0 → 12.1 |
+| `scan` | `command.js` | 8.2 → 16.0 | 10.2 → 18.6 | 23.2 → 27.9 | 12.1 → 13.8 |
+| `scan` | JS/TS fixtures | 10.5 → 23.8 | 15.6 → 38.4 | 27.3 → 31.1 | 12.9 → 15.9 |
+| `run` | JS/TS fixtures | 13.3 → 29.1 | 19.4 → 43.3 | 27.5 → 31.5 | 13.5 → 16.2 |
+| `worker` | `command.js` | 7.7 → 15.6 | 9.7 → 17.8 | 24.0 → 28.7 | 21.1 → 16.8 |
+| `worker` | JS/TS fixtures | 11.6 → 25.7 | 17.0 → 39.0 | 28.0 → 31.9 | 21.1 → 19.9 |
+| `scan` | TS overloads | 146.0 → 10.8 | 148.7 → 13.4 | 98.1 → 26.5 | 47.1 → 12.8 |
+| `run` | TS overloads | 144.8 → 12.2 | 147.3 → 14.6 | 98.1 → 27.2 | 47.0 → 13.0 |
+| `worker` | TS overloads | 158.3 → 14.3 | 160.8 → 16.6 | 98.2 → 27.4 | 49.4 → 18.2 |
+
+The overload case uses the single `app/overloads.ts` input from the
+reachability fixture. Avoiding external parsing and repair saved 135.2 ms
+wall time, 135.3 ms CPU and 71.6 MiB peak process RSS for `scan`.
+Both findings matched. This case is not representative of files already
+handled natively.
+
+After ten jobs, median worker private memory rose from 1.5 to 9.2 MiB on
+both already-native inputs and fell from 9.6 to 8.9 MiB on the overload
+input. Anonymous memory was 1.3 MiB in all three pairs. These are separate
+`smaps_rollup` readings after the last reply, not startup or peak memory.

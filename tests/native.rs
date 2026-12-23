@@ -671,6 +671,7 @@ fn broad_language_selection_does_not_invalidate_csharp_discovery() {
         panic!("expected one external run for the non-C# file")
     };
     assert!(!config.contains("languages: [csharp]"));
+    assert!(javascript().iter().all(|id| ids(config).contains(id)));
     assert!(
         !run.report["failed_scopes"]
             .as_array()
@@ -806,37 +807,60 @@ fn a_failed_non_javascript_scan_keeps_native_findings() {
 }
 
 #[test]
-fn unparsed_files_get_the_native_policies_from_opengrep() {
+fn malformed_typescript_keeps_native_matches_and_leaves_only_rust_to_opengrep() {
     let broken = "app.get('/', (req, res) => {\n  res.send(req.query.q)\n";
+    let app = ("app.js", ROUTE);
+    let broken = ("src/broken.ts", broken);
+    let run = scan(&[app, broken], |_| vec![], |_| vec![]);
+    assert!(run.calls.is_empty());
+    let mut expected = vec![
+        ("node-reflected-xss".into(), "app.js".into(), 2),
+        ("node-reflected-xss".into(), "src/broken.ts".into(), 2),
+    ];
+    assert_eq!(sast(&run.report), expected);
+    let failed = run.report["failed_scopes"].as_array().unwrap();
+    assert!(failed.iter().any(|s| s == "sast:test"));
+    let issues = run.report["configuration_issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0]["file"], "src/broken.ts");
+    assert_eq!(issues[0]["code"], "unparsed_source_file");
+
     let run = scan(
         &[
-            ("app.js", ROUTE),
-            ("src/broken.ts", broken),
+            app,
+            broken,
             ("tool.rs", &large()),
+            ("lib.rs", "fn f(){ md5::compute(data); }"),
         ],
-        // The main run never has native policies; were it to return one, it would be kept.
         |_| vec![],
-        |root| {
-            vec![
-                row(&root.join("src/broken.ts"), "node-reflected-xss", 2, 31, 52),
-                // A completed file keeps its native matches only.
-                row(&root.join("app.js"), "node-sql-injection", 1, 0, 3),
-            ]
-        },
+        |_| vec![],
     );
-    let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
-        panic!("two Opengrep calls expected: {:?}", run.calls.len());
+    let [(main, main_targets)] = run.calls.as_slice() else {
+        panic!("one Opengrep call expected: {:?}", run.calls.len());
     };
     assert_eq!(ids(main), policies(&["rust"]));
     assert_eq!(main_targets, &[""]);
-    assert_eq!(ids(fallback), policies(&["javascript, typescript"]));
-    assert_eq!(targets, &["/src/broken.ts"]);
+    expected.insert(0, ("rust-md5".into(), "lib.rs".into(), 1));
+    assert_eq!(sast(&run.report), expected);
+}
+
+#[test]
+fn oversized_javascript_is_incomplete_without_opengrep() {
+    let run = scan(
+        &[("app.js", ROUTE), ("large.js", &large())],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
     assert_eq!(
         sast(&run.report),
-        [
-            ("node-reflected-xss".into(), "app.js".into(), 2),
-            ("node-reflected-xss".into(), "src/broken.ts".into(), 2),
-        ]
+        [("node-reflected-xss".into(), "app.js".into(), 2)]
+    );
+    let failed = run.report["failed_scopes"].as_array().unwrap();
+    assert!(failed.iter().any(|s| s == "sast:test"));
+    assert_eq!(
+        run.report["configuration_issues"],
+        serde_json::json!([{"file": "large.js", "code": "source_analysis_limit_reached"}])
     );
 }
 
