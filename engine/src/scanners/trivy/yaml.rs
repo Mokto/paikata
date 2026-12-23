@@ -1,5 +1,5 @@
 use super::{Context, Decoded, Value};
-use granit_parser::{Event, Parser, Span};
+use granit_parser::{Event, Parser, Span, StructureStyle};
 use k8s_openapi::api::{
     admissionregistration, apps, autoscaling, batch, core, networking, policy, rbac, storage,
 };
@@ -26,6 +26,7 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
     // Classifying a file the decoder declined needs no parse budget, only its own read budget.
     let mut spare = 8 << 20;
     let mut large = 64 << 20;
+    let mut huge: u64 = 1 << 30;
     let mut events = 250_000;
     let mut documents: usize = 8192;
     let mut pending = Vec::new();
@@ -61,7 +62,12 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
         let parsing = bytes > 0 && documents > 0 && events > 0 && Instant::now() < deadline;
         let mut input = read(if parsing { &mut bytes } else { &mut spare }, 1 << 20);
         if input.is_none() && path.ends_with(".json") {
-            input = read(&mut large, 16 << 20);
+            input = read(&mut large, 16 << 20).or_else(|| {
+                let file = Path::new(&ctx.input).join(path);
+                let (file, size) = crate::file_size(&file).ok()?;
+                huge = huge.checked_sub(size)?;
+                (!large_json_keys(file.take(size)).ok()?).then(Vec::new)
+            });
         }
         let text = input.and_then(|input| {
             // yaml.v3 also reads UTF-16 with a byte order mark.
@@ -146,7 +152,6 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
         data.reviewed_manifests += usize::from(reviewed(path, &text));
         // Trivy's detector needs a top-level `Resources` key.
         if !inert
-            && !ansible
             && (text.contains("\"Resources\"") || text.lines().any(|l| l.starts_with("Resources")))
             && Instant::now() < deadline
             && let Some(state) = super::terraform::cloudformation(path, &text)
@@ -161,7 +166,7 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
 }
 
 /// Whether `trivy config` with its built-in checks provably ignores a declined YAML or JSON file
-/// outside Ansible projects, and whether a YAML file could start one. The checks cover only
+/// outside Ansible projects, and whether a YAML file could start one. The other checks cover only
 /// Kubernetes, CloudFormation, Azure ARM and Terraform plan JSON.
 fn classify(path: &str, text: &str) -> (bool, bool) {
     if path.ends_with(".json") {
@@ -171,9 +176,6 @@ fn classify(path: &str, text: &str) -> (bool, bool) {
             .any(|s| path.ends_with(s))
             || base == "modules.json";
         return (!terraform && !json_detected(text), false);
-    }
-    if !not_playbook(text) {
-        return (false, true);
     }
     // Trivy splits the file at `---` lines and parses each part on its own; a key in any part is
     // text the whole stream holds in a scalar, never in a comment. Without such a line it reads
@@ -242,7 +244,7 @@ fn classify(path: &str, text: &str) -> (bool, bool) {
         (true, false) => scalars.iter().any(|s| s.contains(word)),
         _ => text.contains(word) || hidden(text),
     };
-    (!detectable(has), false)
+    (!detectable(has), !not_playbook(text))
 }
 
 /// Whether Trivy's Kubernetes or CloudFormation detector could match a YAML file with these keys.
@@ -253,16 +255,20 @@ fn detectable(has: impl Fn(&str) -> bool) -> bool {
 /// Whether a YAML key could hold letters its text doesn't show. Only a numeric escape, an escaped
 /// line break in double quotes or a binary tag does that, never on a comment line. libyaml also
 /// breaks lines at NEL, LS and PS.
-fn hidden(text: &str) -> bool {
+pub(super) fn hidden(text: &str) -> bool {
     text.contains("%TAG")
         || text
             .split(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
             .any(|l| {
                 !l.trim_start_matches([' ', '\t']).starts_with('#')
                     && (l.ends_with('\\')
-                        || ["\\x", "\\u", "\\U", "!!b", "!!%", "!<"]
+                        || ["\\x", "\\u", "\\U", "!!b", "!!%"]
                             .iter()
-                            .any(|s| l.contains(s)))
+                            .any(|s| l.contains(s))
+                        || l.split("!<").skip(1).any(|tag| {
+                            tag.split_once('>')
+                                .is_none_or(|(tag, _)| tag.contains("binary") || tag.contains('%'))
+                        }))
             })
 }
 
@@ -280,6 +286,28 @@ fn json_keys(text: &str) -> bool {
     KEYS.is_match(text) || text.contains("apiVersion") && text.contains("kind")
 }
 
+/// `json_keys` for a file too large to hold in memory.
+fn large_json_keys(mut file: impl Read) -> std::io::Result<bool> {
+    const OVERLAP: usize = 64;
+    let mut buffer = vec![0; 1 << 20];
+    let (mut kept, mut api, mut kind) = (0, false, false);
+    loop {
+        let read = file.read(&mut buffer[kept..])?;
+        let end = kept + read;
+        let text = String::from_utf8_lossy(&buffer[..end]);
+        api |= text.contains("apiVersion");
+        kind |= text.contains("kind");
+        if json_keys(&text) || api && kind || text.contains('\0') {
+            return Ok(true);
+        }
+        if read == 0 {
+            return Ok(false);
+        }
+        kept = end.min(OVERLAP);
+        buffer.copy_within(end - kept..end, 0);
+    }
+}
+
 /// Whether Paikata's Go manifest review provably finds nothing in a declined YAML or JSON file.
 /// It skips files without both markers and Helm templates. Otherwise it reads every document with
 /// yaml.v3 and Trivy's `ManifestNode`, and inspects the pod specs of workload kinds. Reading fails
@@ -294,6 +322,13 @@ fn reviewed(path: &str, text: &str) -> bool {
     }
     if path.ends_with(".json")
         && (text.contains('\\') || serde_json::from_str::<serde::de::IgnoredAny>(text).is_err())
+    {
+        return false;
+    }
+    if !path.ends_with(".json")
+        && text
+            .lines()
+            .any(|l| tab_indented(l) || l.contains("-\t") || l.contains("- \t"))
     {
         return false;
     }
@@ -410,13 +445,12 @@ fn reviewed(path: &str, text: &str) -> bool {
 fn json_detected(text: &str) -> bool {
     let Ok(doc) = serde_json::from_str::<Value>(text) else {
         // Invalid JSON, such as JSON with comments, fails every detector but the ARM one, which
-        // strips comments first and needs a `$schema` key. Escapes could spell that key; serde
-        // stops at a depth Go accepts.
-        let folded = text.replace('ſ', "s").replace('\u{212a}', "k");
+        // strips comments first and needs a `$schema` with this host. Only `\u` escapes could hide
+        // it; serde stops at a depth Go accepts.
         return serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
-            || text.contains('\\')
+            || text.contains("\\u")
             || text.matches(['[', '{']).count() > 100
-            || folded.to_ascii_lowercase().contains("$schema");
+            || text.contains("schema.management.azure.com");
     };
     let Some(doc) = doc.as_object() else {
         return false;
@@ -559,8 +593,8 @@ fn scalar(value: Cow<'_, str>, plain: bool) -> Option<Value> {
         }
         if matches!(s.as_bytes().first(), Some(b'+' | b'-' | b'.' | b'0'..=b'9')) {
             if let Ok(n) = s.parse::<i64>() {
-                let digits = s.trim_start_matches(['+', '-']);
-                return (digits == "0" || !digits.starts_with('0')).then(|| n.into());
+                // Trivy also reads an octal `0440` with `strconv.Atoi`, so its policies see 440.
+                return Some(n.into());
             }
             // Both of Trivy's YAML resolvers (decoding and strict validation) read these as
             // floats. Rego compares numbers by value, so an integral float is an integer.
@@ -812,6 +846,7 @@ fn schema(doc: &Value) -> Option<()> {
         "PersistentVolume" => strict::<core::v1::PersistentVolume>(doc),
         "PersistentVolumeClaim" => strict::<core::v1::PersistentVolumeClaim>(doc),
         "StorageClass" => strict::<storage::v1::StorageClass>(doc),
+        "CSIDriver" => strict::<storage::v1::CSIDriver>(doc),
         "HorizontalPodAutoscaler" if doc["apiVersion"] == "autoscaling/v1" => {
             strict::<autoscaling::v1::HorizontalPodAutoscaler>(doc)
         }
@@ -940,6 +975,10 @@ fn extension(doc: &Value, body: &str, fields: &[(&str, Field)]) -> Option<()> {
         .then_some(())
 }
 
+fn tab_indented(line: &str) -> bool {
+    line[..line.len() - line.trim_start().len()].contains('\t')
+}
+
 fn parse(
     text: &str,
     events: &mut usize,
@@ -961,14 +1000,44 @@ fn parse(
     }
     let options = granit_parser::options! {
         disallow_directives: true,
-        strict_indentation: true,
         flow_nesting_limit: 64,
         block_nesting_limit: 64,
         block_scalar_eof_without_line_feed: true,
     };
+    let (mut flow, mut last) = (0usize, 0);
     let mut tokens = Parser::new_from_str_with_options(text, options).map_while(|r| {
         *events = events.checked_sub(1)?;
         let (event, span) = r.ok()?;
+        // yaml.v3 rejects tabs that indent a token or follow its `-`, and in flow collections `?`,
+        // a leading `:`, and keys and scalars over several lines.
+        let range = span.byte_range()?;
+        let gap = text.get(last.min(range.start)..range.start)?;
+        if !json
+            && gap.split('\n').enumerate().any(|(i, line)| {
+                (i > 0 || last == 0) && tab_indented(line)
+                    || i > 0 && flow > 0 && line.trim_start().starts_with(':')
+                    || line
+                        .split_once('\t')
+                        .is_some_and(|(before, _)| before.trim_end().ends_with('-'))
+            })
+        {
+            return None;
+        }
+        last = last.max(range.end);
+        match &event {
+            Event::SequenceStart { style, .. } | Event::MappingStart { style, .. } => {
+                flow += usize::from(flow > 0 || matches!(style, StructureStyle::Flow));
+            }
+            Event::SequenceEnd { .. } | Event::MappingEnd { .. } => flow = flow.saturating_sub(1),
+            Event::Scalar { value, style, .. }
+                if flow > 0
+                    && (span.start.line() != span.end.line()
+                        || style.is_plain() && (value.contains('?') || value.starts_with(':'))) =>
+            {
+                return None;
+            }
+            _ => {}
+        }
         if event.anchor_id().is_some() || event.tag().is_some() {
             return None;
         }
@@ -1175,8 +1244,29 @@ fn yaml_positions_and_fallback() {
     assert_eq!(container["securityContext"]["__defsec_metadata"], 19);
     assert!(parse(source, &mut 8, &mut 1).is_none());
     assert!(parse(source, &mut 1000, &mut 0).is_none());
+    let volumes = "  volumes:\n  - name: v\n    emptyDir: {\n      medium: Memory\n    }\n";
+    assert!(decode(&format!("{source}{volumes}")).is_some());
+    for (from, to) in [
+        ("medium: Memory", "medium: Mem\n  ory"),
+        ("medium", "medium?"),
+        ("medium:", "medium\n      :"),
+        ("- name", "- \tname"),
+        ("Memory", ":Memory"),
+        ("      medium", "\tmedium"),
+        ("    emptyDir", "\t\n    emptyDir"),
+    ] {
+        assert!(
+            decode(&format!("{source}{}", volumes.replace(from, to))).is_none(),
+            "{to}"
+        );
+    }
+    assert!(!reviewed("a.yaml", "apiVersion: v1\nkind: X\n\t\n"));
+    let (docs, ..) = decode(&source.replace("42", "0440")).unwrap();
+    assert_eq!(
+        docs[0]["spec"]["containers"][0]["securityContext"]["runAsUser"],
+        440
+    );
     for value in [
-        "042",
         "!!int 42",
         "&uid 42",
         "*uid",
@@ -1412,9 +1502,9 @@ fn declined_files_are_classified_conservatively() {
         (false, false)
     );
     assert_eq!(yaml("? !!binary UmVzb3VyY2Vz\n: {}\n"), (false, false));
-    assert_eq!(yaml("- hosts: all\n"), (false, true));
-    assert_eq!(yaml("- &a {x: 1}\n- *a\n"), (false, true));
-    assert_eq!(yaml("- {<<: {x: 1}}\n"), (false, true));
+    assert_eq!(yaml("- hosts: all\n"), (true, true));
+    assert_eq!(yaml("- &a {x: 1}\n- *a\n"), (true, true));
+    assert_eq!(yaml("- {<<: {x: 1}}\n"), (true, true));
     assert!(json("{\"compilerOptions\": {}}"));
     assert!(json("// comment\n{\"compilerOptions\": {},}"));
     assert!(json("[1, 2]"));
@@ -1432,7 +1522,30 @@ fn declined_files_are_classified_conservatively() {
     assert!(!json(
         r#"{"terraform_version": "1", "format_version": "1"}"#
     ));
-    assert!(!json("// comment\n{\"$schema\": 1}"));
+    assert!(json("// comment\n{\"$schema\": \"./a.json\"}"));
+    assert!(json(
+        "\u{feff}{\"$schema\": \"https://json.schemastore.org/a.json\"}"
+    ));
+    assert!(!json(
+        "// comment\n{\"$schema\": \"https://schema.management.azure.com/schemas/x#\"}"
+    ));
+    assert!(!json("// comment\n{\"$sch\\u0065ma\": 1}"));
+    assert_eq!(yaml("a: !<org.demo.Listener> {}\n"), (true, false));
+    assert_eq!(
+        yaml("? !<tag:yaml.org,2002:binary> UmVzb3VyY2Vz\n: {}\n"),
+        (false, false)
+    );
+    for (text, keys) in [
+        ("{\"a\": 1}".to_owned(), false),
+        (format!("{{\"a\": \"{}\"}}", "x".repeat(3 << 20)), false),
+        (
+            format!("[{}\"Resources\"]", " ".repeat((1 << 20) - 5)),
+            true,
+        ),
+        (format!("apiVersion{}kind", " ".repeat(2 << 20)), true),
+    ] {
+        assert_eq!(large_json_keys(text.as_bytes()).unwrap(), keys);
+    }
     assert!(!classify("a.tf.json", "{}").0);
     // The review skips files without both markers and reads others; pod kinds can produce issues.
     assert!(reviewed("a.yaml", "kind: X\n"));

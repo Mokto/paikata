@@ -508,6 +508,16 @@ with tempfile.TemporaryDirectory() as working:
     (repo / "infra/main.parameters.json").write_text(json.dumps({
         "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
         "contentVersion": "1.0.0.0", "parameters": {"location": {"value": "${AZURE_LOCATION}"}}}))
+    (repo / ".oxlintrc.json").write_text('{"$schema": "./schema.json", // local\n "rules": {}}')
+    (repo / "launchSettings.json").write_text('{"$schema": "https://json.schemastore.org/a.json"}', encoding="utf-8-sig")
+    (repo / "cache.yaml").write_text("listeners:\n  - !<org.demo.Listener> {}\n")
+    (repo / "broken.tar.gz").write_text("broken\n")
+    # These folders make an Ansible project for Trivy, whose only Ansible checks read `s3_bucket` tasks.
+    (repo / "app/roles/web/tasks").mkdir(parents=True)
+    (repo / "app/roles/web/tasks/main.yml").write_text("- command: ls\n")
+    (repo / "app/roles/Admin.java").write_text("class Admin {}\n")
+    (repo / "app/inventory").write_text("[web]\nexample.org\n")
+    (repo / "app/site.yml").write_text("- hosts: all\n  tasks: [{ping: }]\n  roles: [web]\n")
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     subprocess.run([GIT, "add", "."], cwd=repo, check=True)
     subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -516,6 +526,8 @@ with tempfile.TemporaryDirectory() as working:
     assert not (root / "calls").exists()
     for name, body in [
         ("site.yml", "- hosts: all\n  tasks:\n    - amazon.aws.s3_bucket: {name: demo}\n"),
+        ("app/roles/web/tasks/other.yml", "- s3_bucket: {name: demo}\n"),
+        ("app/deploy.yml", "- hosts: all\n  tasks: [{import_tasks: roles/web/tasks/main.yml}]\n"),
         ("template.yaml", "Resources:\n  Bucket:\n    Type: AWS::S3::Bucket\n"),
         ("template.json", '{"Resources": {"Bucket": {"Type": "AWS::S3::Bucket"}}}'),
         ("azuredeploy.json", json.dumps({
@@ -586,15 +598,26 @@ for group in ("fail", "pass"):
             (root / "calls").unlink(missing_ok=True)
             for path in repo.glob("*.Dockerfile"):
                 path.unlink()
-            # A lone Dockerfile with a heredoc goes to Trivy without the decoder.
-            (repo / "Dockerfile").write_text("FROM scratch\nRUN <<EOF\nid\nEOF\n")
-            decoder = root / "paikata-decode"
-            decoder.write_text('#!/bin/sh\necho decode >> "' + str(root / "calls") + '"\nexit 2\n')
-            decoder.chmod(0o700)
-            docker_only, _ = compare_iac(root, repo, mixed=True)
-            assert any(r["rule_id"] == "DS-0002" for r in docker_only["findings"])
-            assert not (root / "calls").exists()
-            decoder.unlink()
+            # Trivy joins a plain heredoc's lines with `;`, so a blank line makes its shell parser fail
+            # and hides the update without an install. It doesn't read the input of another shell.
+            for body, found in [
+                ("RUN <<EOF\napt-get update\nEOF\n", True),
+                ("RUN <<EOF\napt-get update\n\nid\nEOF\n", False),
+                ("RUN <<-'EOF' bash\n\tset -e\n\n\tif id; then\n\t  apt-get update\n\tfi\n\tEOF\n", False),
+                ("RUN <<EOF\n#!/bin/sh\napt-get update\nEOF\n", False),
+                ("RUN cat <<EOF > /a && apt-get update\n$HOME\nEOF\n", True),
+                ("COPY --chown=\"$UID:0\" <<A <<B /etc/\na\nA\nb\nB\nRUN apt-get update\n", True),
+            ]:
+                (repo / "Dockerfile").write_text(f"FROM scratch\n{body}", encoding="utf-8-sig")
+                docker_only, _ = compare_iac(root, repo)
+                assert ("DS-0017" in {r["rule_id"] for r in docker_only["findings"]}) == found, body
+                forced(root, repo, "out")
+            # Trivy crashes on a lint directive after the first instruction, which stays a gap.
+            (repo / "Dockerfile").write_text("FROM scratch\n# check=skip=all\nRUN id\n")
+            compare_iac(root, repo, mixed=True, partial=[])
+            # Trivy still reads a custom escape directive.
+            (repo / "Dockerfile").write_text("# escape=`\nFROM scratch\n")
+            (root / "calls").unlink(missing_ok=True)
             # The manifest review ignores package metadata without both Kubernetes markers.
             for name, body, review in [("package.json", "{}", []),
                                        ("package.json", '{"description": "apiVersion kind"}', ["manifests"]),
@@ -698,7 +721,18 @@ spec: {selector: {matchLabels: {app: demo}}, endpoints: [{port: metrics}]}
 
     partial = [r for r in panel["findings"] if r["scope"] == "iac:pods"]
     other = repo / "ambiguous.yaml"
-    for extra in ["  securityContext: &ctx {runAsUser: 123}", "  securityContext: {runAsUser: 0123}",
+    # Trivy's policies see an octal number's digits as decimal, and its parser lets a flow collection
+    # close under its key. A tab in the indentation is a syntax error, so that manifest stays a gap.
+    for user, high in [("012000", True), ("07777", False)]:
+        other.write_text(workload.replace("  hostUsers: false\n", "")
+                         .replace("{runAsUser: 123}", "{\n    runAsUser: " + user + "\n  }"))
+        octal, _ = compare_iac(root, repo)
+        assert any(r["file"] == other.name and r["rule_id"] == "KSV-0020" for r in octal["findings"]) != high
+        assert not (root / "calls").exists()
+    other.write_text(workload.replace("  securityContext: {runAsUser: 123}", "\t\n  securityContext: {runAsUser: 123}"))
+    compare_iac(root, repo, mixed=True, partial=partial)
+    (root / "calls").unlink()
+    for extra in ["  securityContext: &ctx {runAsUser: 123}", "  securityContext: {runAsUser: 0x7B}",
                   "  securityContext: {runAsNonRoot: yes}", "  securityContext: {runAsUser: 123, runAsUser: 0}",
                   "  securityContext: {unknown: 1}", "  securityContext: {runAsUser: !!int 123}"]:
         other.write_text(workload.replace("  securityContext: {runAsUser: 123}", extra))

@@ -916,6 +916,24 @@ The median DataX `scan` went from 1,233 to 998 ms and its `sbom` from 350 to
 three times for each of these Java scans and once for each inventory. Other work
 ran on the host. The savings don't apply to scans that still fall back.
 
+### Heredoc and small format gap timings
+
+Offline scans on arm64 Linux with two CPUs, comparing `c628cb8` with the change
+that reads [heredocs and small format gaps](stateless.md#heredocs-ansible-and-small-format-gaps)
+natively. Medians of ten alternating pairs of fresh containers after a discarded
+pair, 20 for Express. Reports were identical in every pair and no scope was
+incomplete.
+
+| Repository | Wall ms | CPU ms | Largest process RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| `nerves` | 283.9 → 76.1 | 451 → 122 | 179.3 → 59.2 | 133.0 → 60.7 |
+| `fzf` | 505.7 → 342.3 | 1,013 → 653 | 185.8 → 80.8 | 177.0 → 70.4 |
+| `Xray-core` | 1,386.7 → 1,191.1 | 2,776 → 2,382 | 193.8 → 72.9 | 187.2 → 102.6 |
+| `express`, already without Trivy | 24.9 → 24.9 | 50.0 → 49.7 | 53.2 → 53.5 | 41.7 → 41.8 |
+
+The first three no longer start Trivy. The paired median savings are 175 to
+207 ms. The local uncompressed image grew by 155,091 bytes.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

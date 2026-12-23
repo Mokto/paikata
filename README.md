@@ -310,7 +310,7 @@ configuration helper, with fixed reason names:
 | `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `installed` (packages or licences under `node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (an unsupported licence name or expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `advisories`, `supplemental` (packages only OSV-Scanner found, with an ecosystem or version native matching doesn't cover); for a saved inventory also `inventory` (another generator's or an edited file), `manifest` (a lock type native matching doesn't read), `package` (a version, licence or property it doesn't cover) and `graph` (missing or shared references) |
 | `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
-| `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
+| `config` | `plan`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
 Each check records at most one reason per job.
 Worker request duration excludes queue time and worker startup. When a job
@@ -1195,7 +1195,9 @@ still run independently. Limits are 1 MiB per file, 8 MiB per batch, 8,192
 documents, 250,000 parser events and 64 nesting levels.
 
 The decoder checks JSON syntax even for a `.yaml` file starting with `{`.
-JSON locations refer to opening braces, not parent keys. On a single line,
+JSON locations refer to opening braces, not parent keys. Trivy reads an octal
+mode such as `0440` as the decimal 440, and its policies compare that value.
+Tabs in the indentation make its YAML parser fail, so those files go to Trivy. On a single line,
 Trivy can merge repeated fixed messages but keep distinct container names.
 The decoder validates shared fields of legacy APIs against the corresponding
 stable schema without changing the API used for non-root or private user
@@ -1224,21 +1226,30 @@ Source analysis doesn't assume a cluster version or replace versioned `psa`.
 
 Rust also evaluates supported Dockerfiles and Containerfiles. A
 [Rust parser](engine/src/scanners/trivy/docker.rs) follows BuildKit's line
-joining, comments, `syntax` and `check` directives, word splitting and
+joining, comments, `syntax` and `check` directives, heredocs, word splitting and
 instruction checks as Trivy applies them strictly, including the flags BuildKit
-accepts on `FROM`, `COPY`, `ADD`, `RUN` and `HEALTHCHECK CMD` and their parse-time checks. The evaluator ports each default
+accepts, quoted or not, on `FROM`, `COPY`, `ADD`, `RUN` and `HEALTHCHECK CMD` and their parse-time checks. The evaluator ports each default
 `trivy-checks` Dockerfile policy: base images, including variables resolved
 from `ARG` defaults before the first `FROM`, stage aliases, users, ports,
 working directories, copies, instruction counts, package-manager commands
 and credential names and commands. Policies that read shell words use a
 reader that finds the same commands as mvdan.cc/sh, Trivy's parser. It covers
 lists, pipelines, subshells, `if`, `for`, `while` and `case`, nested commands
-in `$( )` or backquotes, redirects, assignments, `export`, comments and the
-common `${ }` forms. Functions, arrays, `[[ ]]`, extended patterns, process
+in `$( )` or backquotes, redirects, here-documents, assignments, `export`,
+comments and the common `${ }` forms. Functions, arrays, `[[ ]]`, extended patterns, process
 substitution and array or indirect expansions use Trivy, but only when the text
 names a package manager, because otherwise no such policy can match. See the
-[parser comparison](tests/stateless.md#configuration-files-on-unseen-repositories).
-Heredocs, a custom `escape` directive, `ONBUILD`, quoted flags,
+[parser comparisons](tests/stateless.md#heredocs-ansible-and-small-format-gaps).
+
+Trivy joins the lines of a plain heredoc such as `RUN <<EOF` with ` ; `. A
+blank line, or a block such as `if` over several lines, then fails its shell
+parser, and the policies that read shell words report nothing for that
+instruction. Paikata reproduces this. A heredoc starting with `#!` is the
+input of a shell that Trivy doesn't read, except for commands in `$( )` or
+backquotes, so otherwise only policies matching plain text apply to it.
+
+A custom `escape` directive, `ONBUILD`, a partly quoted or expanded heredoc
+name, a `# check=` comment after the first instruction, which crashes Trivy,
 `HEALTHCHECK` durations other than plain `ns` to `h` terms, inline ignore
 rules (any text with `trivy:` or `tfsec:`; Trivy matches those prefixes
 exactly, so a comment that only says "ignore" stays native), two secret names on one line, secret
@@ -1345,12 +1356,22 @@ mapping, a tagged node at its tag and a block scalar at its indicator. See
 
 In mixed repositories, Rust handles supported files and Trivy scans the
 original tree excluding only those files. If any document or instruction
-needs Trivy, the entire file goes to Trivy. Helm charts and detected Ansible
-projects stay together. The native path is bounded to 8,192 YAML documents,
+needs Trivy, the entire file goes to Trivy. Helm charts, and Ansible projects
+that need Trivy, stay together. The native path is bounded to 8,192 YAML documents,
 Dockerfile instructions and Terraform resources combined, 1 MiB per file,
 8 MiB total and 64 containers per Pod. JSON up to 16 MiB per file and 64 MiB
-total can still be shown inert. Unsafe exclusions, oversized
+total can still be shown inert, and larger JSON, up to 1 GiB, is searched for
+the detectors' keys in chunks. Unsafe exclusions, oversized
 skip lists and cached policy bundles can send the whole tree to Trivy.
+
+Trivy treats any folder that holds `roles`, `inventory`, `playbooks`,
+`group_vars` or `host_vars` as an Ansible project, even in a Java or web
+application. Its Ansible checks read one module, `s3_bucket`. When no YAML
+file or extensionless `main` contains that name, or an escape that could hide
+it, they have nothing to report and these folders are ordinary files. Trees
+with an `ansible.cfg`, `include_` or `import_` tasks, or role dependencies
+still go to Trivy: includes and dependencies that refer to each other make it
+recurse until it crashes, which must stay a reported gap.
 
 Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
 so other YAML and JSON produce no configuration findings. Rust marks a file
@@ -1362,14 +1383,16 @@ of the whole stream, so a key Trivy finds in a `---`-separated part, behind
 an escape or through a merge can't be missed, while comments don't count;
 tags, invalid UTF-8 or YAML Rust can't parse fall back to the raw text, where a
 key must appear literally unless a line other than a comment holds a numeric
-escape, an escaped line break or a tag that could mean `!!binary`. ERB
+escape, an escaped line break or a tag that could mean `!!binary`; a tag such
+as `!<org.demo.Listener>` can't. ERB
 templates and custom tags such as `!ENV` are typical. A JSON file is inert when
 its text holds none of the detectors' keys in quotes, nor an escape that could
 spell one, whether or not it is valid. Otherwise it is parsed and
 matched the way Go's `encoding/json` does, including case-insensitive
 struct fields. An ARM parameters file or template without resources is inert
-too: the Azure checks evaluate resources only. JSON with comments is invalid
-for every detector except ARM's. GitHub workflows, linter settings and
+too: the Azure checks evaluate resources only. JSON with comments or a byte
+order mark is invalid for every detector except ARM's, which needs a
+`schema.management.azure.com` schema. GitHub workflows, linter settings and
 `tsconfig.json` are typical, also beside Terraform modules; Terraform's own
 JSON forms stay with Trivy. A Dockerfile is inert when Trivy wouldn't read it
 by name or BuildKit rejects an unknown instruction, such as a template's
@@ -1377,16 +1400,16 @@ by name or BuildKit rejects an unknown instruction, such as a template's
 See [classifying declined files](tests/small-jobs.md#declined-files-without-the-go-decoder).
 A tree of inert and native files needs no `trivy config` run. Extensionless and `.ini` files feed only
 Ansible, and Helm templates, `NOTES.txt` and `.helmignore` only charts, so
-they are inert without an Ansible project marker or a `Chart.yaml`. Trivy
+they are inert without an Ansible project that needs Trivy or a `Chart.yaml`. Trivy
 looks for charts in `.tgz` and `.tar.gz` archives; Rust unpacks up to 32 MiB of
 them per scan and leaves the tree to Trivy only if one contains the name
-`Chart.yaml` or can't be read. Trivy ignores plain `.tar` files.
+`Chart.yaml` or can't be unpacked. One without a gzip header is ignored, as in Trivy. Trivy ignores plain `.tar` files.
 A YAML file whose first document is a list containing a `hosts` key, a merge
 key or an alias could be a playbook that pulls neighbouring files into a
 project. Rust rules this out only when the first document starts with
 something other than a list, alias or node property, or when it parses the
 list. Then, as for an unread YAML file, Trivy scans the whole tree with no
-exclusions. Inert files are never passed as skip-files; when Trivy runs for
+exclusions, unless its Ansible checks have nothing to report. Inert files are never passed as skip-files; when Trivy runs for
 another reason it reads them too. YAML with other names can be decoded but
 not excluded, so Trivy rescans it and Paikata drops its native findings.
 
@@ -1404,8 +1427,7 @@ decoder's syntax checks without a kind whose pod spec the review inspects.
 Package metadata without both markers doesn't count. In mixed trees it uses the same Kubernetes review on
 YAML and JSON. A parse error, unread file, invalid bucket versioning assignment,
 legacy DeploymentConfig or private namespace suppression keeps the diagnostic
-pass. With a single Dockerfile candidate and no manifests, a heredoc marker or variable
-base image can send the file straight to Trivy without starting the decoder.
+pass.
 Failed configuration scans or reviews mark `iac` incomplete without discarding
 independent findings. Run `tests/kubernetes.py` in the scanner image to
 compare JSON and SARIF byte for byte with forced full Trivy.

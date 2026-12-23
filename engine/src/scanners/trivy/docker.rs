@@ -2,15 +2,6 @@ use super::{Hit, Value, list, required};
 use anyhow::{Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn requires_trivy(root: &std::path::Path, path: &str) -> Result<bool> {
-    let root = root.canonicalize()?;
-    let file = root.join(path);
-    ensure!(file.canonicalize()? == file);
-    let data = crate::evidence(&file, 1 << 20)?;
-    let source = std::str::from_utf8(&data)?;
-    Ok(source.contains("<<"))
-}
-
 struct Cmd<'a> {
     op: &'a str,
     args: Vec<&'a str>,
@@ -572,12 +563,12 @@ fn run(c: &Cmd, flag: &mut impl FnMut(u16, Option<u64>)) -> Result<()> {
         }
     }
     // DS015, DS017 and DS025 use Trivy's shell parser. Without a package manager's name
-    // none can match, so its parse is only needed then.
+    // none can match, so its parse is only needed then. A parse error makes all three undefined.
     if ["apt", "yum", "apk", "dnf", "zypper"]
         .iter()
         .any(|m| joined.contains(m))
     {
-        let words = shell(&joined)?;
+        let words = shell(&joined)?.unwrap_or_default();
         let indexes = |managers: &[&str], verbs: &[&str]| -> Vec<usize> {
             words
                 .iter()
@@ -642,19 +633,28 @@ fn run(c: &Cmd, flag: &mut impl FnMut(u16, Option<u64>)) -> Result<()> {
 
 /// The calls `sh.parse_commands` finds with mvdan.cc/sh in its Bash mode, outer calls before the
 /// ones nested in their words. Words are the source text, which the printer can reformat only
-/// inside an expansion. Arrays, functions, `[[`, process substitution and other syntax not
-/// reproduced here are errors, so the file stays with Trivy.
-fn shell(text: &str) -> Result<Vec<Vec<String>>> {
-    ensure!(text.is_ascii() && !text.contains(['\0', '\n', '\r']));
+/// inside an expansion. `None` when that parser provably rejects the text, as it does the `; ;`
+/// Trivy makes of a blank heredoc line. Arrays, functions, `[[`, process substitution and other
+/// syntax not reproduced here are errors, so the file stays with Trivy.
+fn shell(text: &str) -> Result<Option<Vec<Vec<String>>>> {
+    ensure!(text.is_ascii() && !text.contains(['\0', '\r']));
+    // An escaped newline can join two words, and isn't one after an escaped backslash.
+    ensure!(!regex!(r"[^ \t\n\\]\\\n[^ \t\n]|\\\\\\\n").is_match(text.as_bytes()));
     let mut shell = Shell {
         text,
         i: 0,
         depth: 0,
         calls: Vec::new(),
+        heredocs: Vec::new(),
+        invalid: false,
     };
-    shell.list(&[])?;
-    ensure!(shell.i == text.len());
-    Ok(shell.calls)
+    let read = shell.list(&[]);
+    if shell.invalid {
+        return Ok(None);
+    }
+    read?;
+    ensure!(shell.i == text.len() && shell.heredocs.is_empty());
+    Ok(Some(shell.calls))
 }
 
 struct Shell<'a> {
@@ -662,6 +662,17 @@ struct Shell<'a> {
     i: usize,
     depth: usize,
     calls: Vec<Vec<String>>,
+    /// Here-documents whose bodies start after the next newline.
+    heredocs: Vec<ShellHeredoc<'a>>,
+    invalid: bool,
+}
+
+struct ShellHeredoc<'a> {
+    end: &'a str,
+    quoted: bool,
+    tabs: bool,
+    /// The number of calls up to the end of its command.
+    calls: usize,
 }
 
 impl<'a> Shell<'a> {
@@ -670,12 +681,98 @@ impl<'a> Shell<'a> {
     }
 
     fn space(&mut self) {
-        while matches!(self.peek(0), b' ' | b'\t') {
+        loop {
+            match (self.peek(0), self.peek(1)) {
+                (b' ' | b'\t', _) => self.i += 1,
+                (b'\\', b'\n') => self.i += 2,
+                (b'#', _) => {
+                    let line = self.line();
+                    self.i += line.len();
+                    // Unlike Bash, mvdan.cc/sh continues a comment line after a backslash.
+                    if self.peek(0) == b'\n' && line.ends_with('\\') && !line.ends_with("\\\\") {
+                        self.i += 1;
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// Skips blanks, comments and newlines, and the here-documents a newline starts.
+    fn newlines(&mut self) -> Result<bool> {
+        let mut found = false;
+        loop {
+            self.space();
+            if self.peek(0) != b'\n' {
+                return Ok(found);
+            }
+            found = true;
+            let calls = self.calls.len();
+            for doc in std::mem::take(&mut self.heredocs) {
+                self.body_text(&doc)?;
+                // Its commands belong right after its own command's.
+                ensure!(self.calls.len() == calls || doc.calls == calls);
+            }
+            self.i += usize::from(self.peek(0) == b'\n');
+        }
+    }
+
+    /// A here-document's body, from the newline before it to its end word.
+    fn body_text(&mut self, doc: &ShellHeredoc) -> Result<()> {
+        let mut joined = false;
+        loop {
+            ensure!(self.peek(0) == b'\n');
             self.i += 1;
+            let line = self.line();
+            let end = if doc.tabs {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            };
+            if !joined && end == doc.end {
+                self.i += line.len();
+                return Ok(());
+            }
+            if doc.quoted {
+                self.i += line.len();
+                continue;
+            }
+            joined = false;
+            loop {
+                match (self.peek(0), self.peek(1)) {
+                    (0 | b'\n', _) => break,
+                    (b'\\', b'\n') => {
+                        self.i += 1;
+                        joined = true;
+                        break;
+                    }
+                    (b'\\', next) => {
+                        ensure!(next != 0);
+                        self.i += 2;
+                    }
+                    (b'$' | b'`', _) => {
+                        self.part(true)?;
+                        // mvdan.cc/sh would end the body here.
+                        ensure!(self.line() != doc.end);
+                    }
+                    _ => self.i += 1,
+                }
+            }
         }
-        if self.peek(0) == b'#' {
-            self.i = self.text.len();
+    }
+
+    fn line(&self) -> &'a str {
+        let rest = &self.text[self.i..];
+        &rest[..rest.find('\n').unwrap_or(rest.len())]
+    }
+
+    /// A `;` where Trivy's parser needs a statement.
+    fn invalid(&mut self) -> Result<()> {
+        if self.peek(0) == b';' && !b";&|".contains(&self.peek(1)) {
+            self.invalid = true;
+            bail!("no statement before `;`");
         }
+        Ok(())
     }
 
     /// The word here if it has no quotes or expansions, as reserved words must.
@@ -683,11 +780,12 @@ impl<'a> Shell<'a> {
         let rest = &self.text[self.i..];
         let end = rest
             .find([
-                ' ', '\t', ';', '&', '|', '<', '>', '(', ')', '\'', '"', '$', '`',
+                ' ', '\t', '\n', ';', '&', '|', '<', '>', '(', ')', '\'', '"', '$', '`',
             ])
             .unwrap_or(rest.len());
         match rest.as_bytes().get(end) {
             Some(b'\'' | b'"' | b'$' | b'`') => "",
+            Some(b'\n') => rest[..end].strip_suffix('\\').unwrap_or(&rest[..end]),
             _ => &rest[..end],
         }
     }
@@ -712,7 +810,7 @@ impl<'a> Shell<'a> {
         ensure!(self.depth <= 64);
         let (mut any, mut separated) = (false, true);
         loop {
-            self.space();
+            separated |= self.newlines()?;
             if matches!(self.peek(0), 0 | b')')
                 || self.text[self.i..].starts_with(";;")
                 || stops.contains(&self.literal())
@@ -720,6 +818,7 @@ impl<'a> Shell<'a> {
                 self.depth -= 1;
                 return Ok(any);
             }
+            self.invalid()?;
             ensure!(separated);
             self.statement()?;
             any = true;
@@ -751,6 +850,8 @@ impl<'a> Shell<'a> {
             self.space();
             while self.peek(0) == b'|' && self.peek(1) != b'|' {
                 self.i += if self.peek(1) == b'&' { 2 } else { 1 };
+                self.space();
+                self.invalid()?;
                 self.command()?;
                 self.space();
             }
@@ -761,6 +862,8 @@ impl<'a> Shell<'a> {
                 return Ok(());
             }
             self.i += 2;
+            self.space();
+            self.invalid()?;
         }
     }
 
@@ -792,7 +895,14 @@ impl<'a> Shell<'a> {
                 self.space();
             }
         }
+        // A redirect's commands and a body's are in source order.
+        let nested = !redirects.is_empty();
         self.calls.append(&mut redirects);
+        for doc in &mut self.heredocs {
+            if doc.calls == usize::MAX && !nested {
+                doc.calls = self.calls.len();
+            }
+        }
         Ok(())
     }
 
@@ -800,8 +910,9 @@ impl<'a> Shell<'a> {
         match word {
             "" => {
                 self.token(b'(')?;
-                ensure!(self.peek(0) != b'(');
+                ensure!(self.peek(0) != b'(' && self.heredocs.is_empty());
                 self.body(&[])?;
+                ensure!(self.heredocs.is_empty());
                 self.token(b')')
             }
             "{" => {
@@ -839,7 +950,7 @@ impl<'a> Shell<'a> {
                 if self.literal() == "in" {
                     self.i += 2;
                     self.space();
-                    while !matches!(self.peek(0), 0 | b';' | b'&' | b'|' | b')') {
+                    while !self.stopped() {
                         self.word()?;
                         self.space();
                     }
@@ -885,7 +996,7 @@ impl<'a> Shell<'a> {
             // A declaration builtin is a DeclClause, not a call.
             _ => {
                 self.space();
-                while !matches!(self.peek(0), 0 | b';' | b'&' | b'|' | b')') && !self.redirects() {
+                while !self.stopped() && !self.redirects() {
                     let word = self.word()?;
                     if let Some(key) = assignment(word)? {
                         ensure!(key || word.starts_with('=') || word.contains('{'));
@@ -905,7 +1016,7 @@ impl<'a> Shell<'a> {
             if self.redirect(redirects)? {
                 continue;
             }
-            if matches!(self.peek(0), 0 | b';' | b'&' | b'|' | b')') {
+            if self.stopped() {
                 break;
             }
             let word = self.word()?;
@@ -917,6 +1028,10 @@ impl<'a> Shell<'a> {
             self.calls.insert(at, words);
         }
         Ok(())
+    }
+
+    fn stopped(&self) -> bool {
+        matches!(self.peek(0), 0 | b'\n' | b';' | b'&' | b'|' | b')')
     }
 
     fn redirects(&self) -> bool {
@@ -931,8 +1046,27 @@ impl<'a> Shell<'a> {
         while self.peek(0).is_ascii_digit() {
             self.i += 1;
         }
+        if self.text[self.i..].starts_with("<<") {
+            ensure!(self.peek(2) != b'<');
+            let tabs = self.peek(2) == b'-';
+            self.i += if tabs { 3 } else { 2 };
+            self.space();
+            let word = self.word()?;
+            let quoted = ['\'', '"']
+                .iter()
+                .find_map(|q| word.strip_prefix(*q)?.strip_suffix(*q));
+            let end = quoted.unwrap_or(word);
+            ensure!(!end.is_empty() && !end.contains(['\'', '"', '\\', '$', '`', '\n']));
+            self.heredocs.push(ShellHeredoc {
+                end,
+                quoted: quoted.is_some(),
+                tabs,
+                calls: usize::MAX,
+            });
+            return Ok(true);
+        }
         self.i += match (self.peek(0), self.peek(1), self.peek(2)) {
-            (b'<', b'<', _) | (b'<' | b'>', b'(', _) | (_, b'>', b'|' | b'!') | (b'>', b'!', _) => {
+            (b'<' | b'>', b'(', _) | (_, b'>', b'|' | b'!') | (b'>', b'!', _) => {
                 bail!("redirect")
             }
             (b'&', _, b'>') => {
@@ -953,7 +1087,8 @@ impl<'a> Shell<'a> {
         let start = self.i;
         loop {
             match self.peek(0) {
-                0 | b' ' | b'\t' | b';' | b'&' | b'|' | b')' => break,
+                0 | b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b')' => break,
+                b'\\' if self.peek(1) == b'\n' => break,
                 // `{name}` or a number before a redirect belongs to it.
                 b'<' | b'>' => {
                     ensure!(self.text.as_bytes()[start] != b'{');
@@ -972,6 +1107,8 @@ impl<'a> Shell<'a> {
     }
 
     fn part(&mut self, quoted: bool) -> Result<()> {
+        // A here-document would start inside the word.
+        ensure!(self.peek(0) != b'\n' || quoted && self.heredocs.is_empty());
         match self.peek(0) {
             0 => bail!("unexpected end"),
             b'\\' => {
@@ -979,8 +1116,10 @@ impl<'a> Shell<'a> {
                 self.i += 2;
             }
             b'\'' if !quoted => {
-                let end = self.text[self.i + 1..].find('\'');
-                self.i += end.ok_or_else(|| anyhow::anyhow!("quote"))? + 2;
+                let rest = &self.text[self.i + 1..];
+                let end = rest.find('\'').ok_or_else(|| anyhow::anyhow!("quote"))?;
+                ensure!(self.heredocs.is_empty() || !rest[..end].contains('\n'));
+                self.i += end + 2;
             }
             b'"' => {
                 self.i += 1;
@@ -1000,9 +1139,14 @@ impl<'a> Shell<'a> {
                     i: 0,
                     depth: self.depth,
                     calls: std::mem::take(&mut self.calls),
+                    heredocs: Vec::new(),
+                    invalid: false,
                 };
-                inner.list(&[])?;
-                ensure!(inner.i == end);
+                ensure!(self.heredocs.is_empty());
+                let read = inner.list(&[]);
+                self.invalid = inner.invalid;
+                read?;
+                ensure!(inner.i == end && inner.heredocs.is_empty());
                 self.calls = inner.calls;
                 self.i += end + 2;
             }
@@ -1032,7 +1176,9 @@ impl<'a> Shell<'a> {
             }
             b'(' => {
                 self.i += 1;
+                ensure!(self.heredocs.is_empty());
                 self.list(&[])?;
+                ensure!(self.heredocs.is_empty());
                 self.token(b')')?;
             }
             b'{' => {
@@ -1106,8 +1252,6 @@ fn name(s: &[u8]) -> bool {
         && s.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }
 
-// BuildKit's Dockerfile parser and strict instruction checks, as reduced by pods.go
-// `dockerCommands`. None means the Go decoder and Trivy decide.
 /// Trivy's Dockerfile detector, by file name. `None` when Go's Unicode case folding could differ.
 fn detected(path: &str) -> Option<bool> {
     let base = path.rsplit('/').next()?;
@@ -1123,14 +1267,16 @@ fn detected(path: &str) -> Option<bool> {
     )
 }
 
+/// BuildKit's Dockerfile parser and strict instruction checks, as reduced by pods.go
+/// `dockerCommands`. `None` means Trivy decides.
 pub(super) fn parse(path: &str, text: &str) -> Option<Vec<Value>> {
     // Trivy's inline ignore rules start with these exact prefixes (`pkg/iac/ignore`).
     if detected(path) != Some(true) || text.contains("trivy:") || text.contains("tfsec:") {
         return None;
     }
     let mut commands = Vec::new();
-    for (line, start, original) in lines(text)? {
-        commands.push(instruction(&line, start, original)?);
+    for line in lines(text)? {
+        commands.push(instruction(&line)?);
     }
     (!commands.is_empty()).then_some(commands)
 }
@@ -1142,8 +1288,13 @@ pub(super) fn rejected(path: &str, text: &str) -> bool {
         Some(false) => true,
         None => false,
         Some(true) => lines(text).is_some_and(|lines| {
-            lines.iter().any(|(line, ..)| {
-                let name = line.trim().split(whitespace).next().unwrap_or_default();
+            lines.iter().any(|line| {
+                let name = line
+                    .text
+                    .trim()
+                    .split(whitespace)
+                    .next()
+                    .unwrap_or_default();
                 ![
                     "add",
                     "arg",
@@ -1170,12 +1321,26 @@ pub(super) fn rejected(path: &str, text: &str) -> bool {
     }
 }
 
-/// BuildKit's logical lines: (joined line, first line number, the line itself when it has no
-/// continuation). `None` for heredocs, a custom escape and other syntax not reproduced here.
-fn lines(text: &str) -> Option<Vec<(String, usize, Option<&str>)>> {
-    if text.contains("<<")
-        || text.starts_with('\u{feff}')
-        || text.chars().any(|c| c.is_whitespace() && !c.is_ascii())
+struct Line<'a> {
+    text: String,
+    start: usize,
+    /// The line itself when it has no continuation.
+    original: Option<&'a str>,
+    heredocs: Vec<Heredoc>,
+}
+
+struct Heredoc {
+    name: String,
+    chomp: bool,
+    content: String,
+}
+
+/// BuildKit's logical lines. `None` for a custom escape and other syntax not reproduced here.
+fn lines(text: &str) -> Option<Vec<Line<'_>>> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // Go's scanner fails on a line that fills its 64 KiB buffer.
+    if text.chars().any(|c| c.is_whitespace() && !c.is_ascii())
+        || text.split('\n').any(|line| line.len() > 65_000)
     {
         return None;
     }
@@ -1197,6 +1362,10 @@ fn lines(text: &str) -> Option<Vec<(String, usize, Option<&str>)>> {
             }
         }
         if token.starts_with('#') {
+            // Outside the leading directives, Trivy crashes on a comment that reads as one of these.
+            if directive(token) == Some("check") {
+                return None;
+            }
             continue;
         }
         let start = number;
@@ -1218,9 +1387,154 @@ fn lines(text: &str) -> Option<Vec<(String, usize, Option<&str>)>> {
             line.push_str(part);
             end = done;
         }
-        out.push((line, start, original));
+        let mut heredocs = Vec::new();
+        if line.contains("<<") {
+            let (cmd, _, args) = split(&line)?;
+            match cmd.as_str() {
+                "add" | "copy" | "run" if array(args)?.is_none() => {
+                    for word in lex(&line)? {
+                        heredocs.extend(heredoc(word)?);
+                    }
+                }
+                "onbuild" => return None,
+                _ => {}
+            }
+        }
+        for doc in &mut heredocs {
+            loop {
+                let raw = lines.next()?;
+                number += 1;
+                let end = raw.trim_end_matches(['\r', '\n']);
+                if doc.name
+                    == if doc.chomp {
+                        end.trim_start_matches('\t')
+                    } else {
+                        end
+                    }
+                {
+                    break;
+                }
+                doc.content.push_str(raw);
+            }
+        }
+        out.push(Line {
+            text: line,
+            start,
+            original,
+            heredocs,
+        });
     }
     Some(out)
+}
+
+/// The words of BuildKit's `shell.Lex` with quotes and escapes kept. `None` for an open quote and
+/// for the `${}` forms it rewrites.
+fn lex(text: &str) -> Option<Vec<&str>> {
+    let bytes = text.as_bytes();
+    let blank = |c: &u8| matches!(c, b'\t'..=b'\r' | b' ');
+    let variable = |i: usize| match bytes.get(i + 1) {
+        Some(b'{') => regex!(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+            .find(&bytes[i..])
+            .map(|m| m.len()),
+        _ => Some(1),
+    };
+    let mut words = Vec::new();
+    let (mut start, mut i) = (0, 0);
+    while i < bytes.len() {
+        i += match bytes[i] {
+            c if blank(&c) => {
+                if start < i {
+                    words.push(&text[start..i]);
+                }
+                start = i + 1;
+                1
+            }
+            b'\\' => 1 + text[i + 1..].chars().next().map_or(0, char::len_utf8),
+            b'\'' => text[i + 1..].find('\'')? + 2,
+            b'"' => {
+                let mut end = i + 1;
+                while *bytes.get(end)? != b'"' {
+                    end += match (bytes[end], bytes.get(end + 1)) {
+                        (b'\\', Some(b'"' | b'$' | b'\\')) => 2,
+                        (b'$', _) => variable(end)?,
+                        _ => 1,
+                    };
+                }
+                end + 1 - i
+            }
+            b'$' => variable(i)?,
+            // Blanks between the operator and its word don't split them.
+            b'<' if bytes.get(i + 1) == Some(&b'<') => {
+                2 + bytes[i + 2..].iter().take_while(|c| blank(c)).count()
+            }
+            _ => 1,
+        };
+    }
+    if start < i {
+        words.push(&text[start..]);
+    }
+    Some(words)
+}
+
+/// BuildKit's `ParseHeredoc`, without the content. The outer `None` leaves a partly quoted or
+/// expanded name to Trivy.
+fn heredoc(word: &str) -> Option<Option<Heredoc>> {
+    let Some(rest) = word
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix("<<")
+    else {
+        return Some(None);
+    };
+    let (chomp, rest) = match rest.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    let rest = rest.trim_start_matches(GO_SPACE);
+    if rest.is_empty() || rest.contains('<') {
+        return Some(None);
+    }
+    if rest.contains("''") || rest.contains("\"\"") {
+        return None;
+    }
+    if lex(rest)?.len() != 1 {
+        return Some(None);
+    }
+    let rest = rest.trim_end();
+    let name = ['\'', '"']
+        .iter()
+        .find_map(|q| rest.strip_prefix(*q)?.strip_suffix(*q))
+        .unwrap_or(rest);
+    (!name.contains(['\'', '"', '\\', '$'])).then(|| {
+        Some(Heredoc {
+            name: name.to_owned(),
+            chomp,
+            content: String::new(),
+        })
+    })
+}
+
+/// Trivy's `processHeredoc`: the shell text of an instruction with here-documents.
+fn script(first: &str, heredocs: &[Heredoc]) -> Option<String> {
+    let doc = heredocs.first()?;
+    if heredoc(first)?.is_none() || doc.content.starts_with("#!") {
+        let mut text = first.to_owned();
+        for doc in heredocs {
+            text.extend(["\n", &doc.content, &doc.name]);
+        }
+        return Some(text);
+    }
+    let content = doc.content.replace("\r\n", "\n");
+    let lines = content.strip_suffix('\n').unwrap_or(&content).split('\n');
+    let lines: Vec<_> = lines
+        .map(|l| {
+            if doc.chomp {
+                l.trim_start_matches('\t')
+            } else {
+                l
+            }
+        })
+        .collect();
+    Some(lines.join(" ; "))
 }
 
 fn directive(token: &str) -> Option<&'static str> {
@@ -1251,31 +1565,48 @@ fn whitespace(c: char) -> bool {
     matches!(c, '\t' | '\x0b' | '\x0c' | '\r' | ' ')
 }
 
-fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value> {
+/// BuildKit's `splitCommand`: the lowercase instruction, its flags without quotes or escapes, and
+/// the rest.
+fn split(line: &str) -> Option<(String, Vec<String>, &str)> {
     let line = line.trim();
     let (name, rest) = match line.find(whitespace) {
         Some(i) => (&line[..i], line[i..].trim_start_matches(whitespace)),
         None => (line, ""),
     };
     let mut flags = Vec::new();
-    let mut args = rest;
-    loop {
-        let word_end = args.find(char::is_whitespace).unwrap_or(args.len());
-        let word = &args[..word_end];
-        if !word.starts_with("--") {
-            break;
+    let mut args = rest.trim_start();
+    while args.starts_with("--") {
+        let mut word = String::new();
+        let mut quote = None;
+        let mut end = args.len();
+        let mut chars = args.char_indices();
+        while let Some((i, c)) = chars.next() {
+            match quote {
+                None if c.is_whitespace() => {
+                    end = i;
+                    break;
+                }
+                None if matches!(c, '\'' | '"') => quote = Some(c),
+                Some(q) if c == q => quote = None,
+                _ if c == '\\' => word.extend(chars.next().map(|(_, c)| c)),
+                _ => word.push(c),
+            }
         }
-        args = args[word_end..].trim_start();
+        // BuildKit reads flags byte by byte.
+        if !args[..end].is_ascii() {
+            return None;
+        }
+        args = args[end..].trim_start();
         if word == "--" {
             break;
         }
-        if word.contains(['\'', '"', '\\']) {
-            return None;
-        }
         flags.push(word);
     }
-    let args = args.trim();
-    let cmd = name.to_ascii_lowercase();
+    Some((name.to_ascii_lowercase(), flags, args.trim()))
+}
+
+fn instruction(line: &Line) -> Option<Value> {
+    let (cmd, flags, args) = split(&line.text)?;
     let mut json = false;
     let mut values: Vec<String> = match cmd.as_str() {
         "from" | "expose" => fields(args),
@@ -1335,7 +1666,7 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
                 _ => false,
             },
             "user" | "workdir" | "maintainer" | "stopsignal" => values.len() == 1,
-            "copy" | "add" => values.len() >= 2,
+            "copy" | "add" => values.len() >= 2 && heredoc(values.last()?)?.is_none(),
             "expose" => !values.is_empty(),
             "volume" => !values.is_empty() && values.iter().all(|v| !v.trim().is_empty()),
             "env" | "label" => !values.is_empty() && values.chunks(3).all(|kv| !kv[0].is_empty()),
@@ -1352,6 +1683,9 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
     if !valid {
         return None;
     }
+    if !line.heredocs.is_empty() {
+        values = vec![script(values.first()?, &line.heredocs)?];
+    }
     let mut name = None;
     match cmd.as_str() {
         // Only the names matter, and the values may be secrets.
@@ -1359,23 +1693,24 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
         "env" => values = values.into_iter().step_by(3).collect(),
         "from" => {
             // Trivy names the stage after the original line, flags included.
-            let original = original?;
+            let original = line.original?;
             let named = original.strip_prefix("FROM ").unwrap_or(original).trim();
             name = Some(named.to_owned());
         }
         "arg" | "user" | "workdir" | "expose" | "copy" | "add" | "run" => {}
         _ => values.clear(),
     }
-    let mut out = serde_json::json!({"cmd": cmd, "args": values, "flags": flags, "line": start});
+    let mut out =
+        serde_json::json!({"cmd": cmd, "args": values, "flags": flags, "line": line.start});
     if let Some(name) = name {
         out["name"] = name.into();
     }
     Some(out)
 }
 
-/// BuildKit's strict `BFlags.Parse` and the parse-time RUN hooks. HEALTHCHECK durations, devices,
-/// quoted flags and unknown flags are left to Trivy.
-fn flags_valid(cmd: &str, flags: &[&str]) -> bool {
+/// BuildKit's strict `BFlags.Parse` and the parse-time RUN hooks. HEALTHCHECK durations, devices
+/// and unknown flags are left to Trivy.
+fn flags_valid(cmd: &str, flags: &[String]) -> bool {
     #[derive(PartialEq)]
     enum Kind {
         Bool,
@@ -1656,7 +1991,11 @@ fn dockerfile_lines_flags_and_fallback() {
         ("dockerfile", source),
         ("Dockerfile", "# escape=`\nFROM scratch\n"),
         ("Dockerfile", "# syntax=a\n# syntax=b\nFROM scratch\n"),
-        ("Dockerfile", "FROM scratch\nRUN <<EOF\nid\nEOF\n"),
+        ("Dockerfile", "FROM scratch\n# check=skip=all\nRUN id\n"),
+        ("Dockerfile", "FROM scratch\nRUN <<EOF\nid\n"),
+        ("Dockerfile", "FROM scratch\nRUN <<$EOF\nid\n$EOF\n"),
+        ("Dockerfile", "FROM scratch\nCOPY a <<EOF\nid\nEOF\n"),
+        ("Dockerfile", "FROM scratch\nONBUILD RUN <<EOF\nid\nEOF\n"),
         ("Dockerfile", "FROM scratch # trivy:ignore:DS002\n"),
         ("Dockerfile", "#tfsec:ignore:DS002\nFROM scratch\n"),
         ("Dockerfile", "FROM scratch AS Build!\n"),
@@ -1712,7 +2051,8 @@ fn buildkit_flags_and_rejected_files() {
         "FROM alpine\nRUN --mount=type=cache,target=/x --network=none id\nADD --checksum=sha256:0 --unpack=false a b\n"
     ));
     assert!(!ok("FROM alpine\nRUN --mount=from=$X,target=/x id\n"));
-    assert!(!ok("FROM alpine\nRUN --mount=\"type=bind\" id\n"));
+    assert!(ok("FROM alpine\nRUN --mount=\"type=bind\" id\n"));
+    assert!(!ok("FROM alpine\nRUN --mount=\\\"type=bind id\n"));
     assert!(!ok("FROM alpine\nRUN --network=bridge id\n"));
     assert!(!ok("FROM alpine\nCOPY --link=maybe a b\n"));
     assert!(!ok("FROM alpine\nCOPY --chown=1 --chown=2 a b\n"));
@@ -1729,6 +2069,10 @@ fn buildkit_flags_and_rejected_files() {
     assert!(!rejected(
         "Dockerfile",
         "FROM alpine\nRUN <<EOF\nCROSS id\nEOF\n"
+    ));
+    assert!(rejected(
+        "Dockerfile",
+        "FROM alpine\nRUN <<EOF\nid\nEOF\nCROSS id\n"
     ));
     assert!(!rejected("a.Do\u{212a}kerfile", "{{\n"));
 }
@@ -1776,6 +2120,7 @@ fn healthcheck_flags_follow_buildkit() {
 fn shell_calls_follow_trivy() {
     let calls = |text: &str| {
         shell(text).map(|calls| {
+            let calls = calls.expect("a valid script");
             let calls: Vec<_> = calls.iter().map(|words| words.join(" ")).collect();
             calls.join(" ; ")
         })
@@ -1806,6 +2151,18 @@ fn shell_calls_follow_trivy() {
         (">a", ""),
         ("sed s#\"$a\"#b#", "sed s#\"$a\"#b#"),
         (">$(a) b", "b ; a"),
+        (
+            "set -e\n\nif a; then # c\n  b\nelse\n  c \\\n    d\nfi\nf",
+            "set -e ; a ; b ; c d ; f",
+        ),
+        (
+            "cat <<A <<-'B' | a\n$x ${y}\nA\n$(no)\n\tB\nb \"1\n2\"",
+            "cat ; a ; b \"1\n2\"",
+        ),
+        (
+            "x && a <<A <<B\n$(b \"$(c)\") \\\n  \\$(no) `d`\n# it's\nA\n${e:-$(f)}\nB\ng",
+            "x ; a ; b \"$(c)\" ; c ; d ; f ; g",
+        ),
     ] {
         assert_eq!(calls(text).unwrap(), want, "{text}");
     }
@@ -1823,6 +2180,14 @@ fn shell_calls_follow_trivy() {
         "[[ a ]]",
         "a <(b)",
         "a <<b",
+        "a <<b | d\n$(c)\nb",
+        "a <<b >$(d)\n$(c)\nb",
+        "a <<b\n$cb\n$(c)b\nb",
+        "a <<b\n \\\nb",
+        "a <<b 'c\nd'\nb",
+        "a <<<b",
+        "a\\\nb",
+        "a \\\\\\\n b",
         "!(a)",
         "a @(b|c)",
         "{ a; } b",
@@ -1835,7 +2200,59 @@ fn shell_calls_follow_trivy() {
         "`a \\`b\\``",
         "\u{e9}",
     ] {
-        assert!(calls(text).is_err(), "{text}");
+        assert!(shell(text).is_err(), "{text}");
+    }
+    for text in [
+        "a ; ; b",
+        "; a",
+        "if a ; then ; b ; fi",
+        "a && ; b",
+        "$(a ; ; b)",
+    ] {
+        assert!(shell(text).unwrap().is_none(), "{text}");
     }
     assert!(shell(&"(".repeat(100_000)).is_err());
+}
+
+#[test]
+fn heredocs_follow_trivy() {
+    let value = |text: &str| {
+        let commands = parse("Dockerfile", &format!("\u{feff}FROM a\n{text}\nUSER b\n")).unwrap();
+        assert_eq!(commands.len(), 3, "{text}");
+        assert_eq!(commands[2]["line"], text.lines().count() + 2);
+        commands[1]["args"].clone()
+    };
+    for (text, want) in [
+        ("RUN <<EOF\na\n\n  b\nEOF", "a ;  ;   b"),
+        ("RUN <<-'E F'\n\ta\n\tE F", "a"),
+        ("RUN <<EOF\nEOF", ""),
+        ("RUN 3<< EOF\na\nEOF", "a"),
+        ("RUN <<EOF\n#!/bin/sh\na\nEOF", "<<EOF\n#!/bin/sh\na\nEOF"),
+        (
+            "RUN --network=none cat <<A <<B >\"$c\"\n1\nA\n2\nB",
+            "cat <<A <<B >\"$c\"\n1\nA\n2\nB",
+        ),
+        ("COPY <<EOF /a\nb\nEOF", "b"),
+        ("COPY a <<EOF /b\nc\nEOF", "a\nc\nEOF"),
+    ] {
+        assert_eq!(value(text), serde_json::json!([want]), "{text}");
+    }
+    // None of these is a heredoc for BuildKit.
+    for text in [
+        "RUN cat <<<x",
+        "RUN [\"a\", \"<<EOF\"]",
+        "RUN echo \"<<EOF\"",
+        "RUN a<<EOF",
+    ] {
+        value(text);
+    }
+    let flags = parse(
+        "Dockerfile",
+        "FROM a\nCOPY --chown=\"$UID:0\" --from='b' c d\n",
+    )
+    .unwrap();
+    assert_eq!(
+        flags[1]["flags"],
+        serde_json::json!(["--chown=$UID:0", "--from=b"])
+    );
 }
