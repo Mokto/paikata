@@ -1,8 +1,16 @@
-use ruff_python_ast::{ModModule, token::TokenKind};
-use ruff_python_parser::{Mode, Parsed, lexer::lex, parse_module};
+use ruff_python_ast::{ModModule, PythonVersion, token::TokenKind};
+use ruff_python_parser::{Mode, ParseOptions, Parsed, lexer::lex, parse};
 use std::time::Instant;
 
 pub(crate) fn validated(src: &str, deadline: Instant) -> Option<Parsed<ModModule>> {
+    validated_for(src, deadline, PythonVersion::default())
+}
+
+pub(crate) fn validated_for(
+    src: &str,
+    deadline: Instant,
+    version: PythonVersion,
+) -> Option<Parsed<ModModule>> {
     // Ruff accepts bare CR as a line break; Tree-sitter can report a parse error.
     if src.len() > 512 * 1024
         || src
@@ -33,7 +41,8 @@ pub(crate) fn validated(src: &str, deadline: Instant) -> Option<Parsed<ModModule
                 if Instant::now() >= deadline {
                     return None;
                 }
-                let parsed = parse_module(src).ok()?;
+                let options = ParseOptions::from(Mode::Module).with_target_version(version);
+                let parsed = parse(src, options).ok()?.try_into_module()?;
                 return parsed.has_no_syntax_errors().then_some(parsed);
             }
             TokenKind::Unknown | TokenKind::TStringStart => return None,

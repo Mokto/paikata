@@ -16,7 +16,7 @@ pub(crate) mod csharp;
 pub(crate) mod formats;
 pub(crate) mod javascript;
 pub(crate) mod php;
-pub(crate) mod python;
+mod python;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 use super::perl;
@@ -75,6 +75,8 @@ pub struct Sast {
     cargo_lock: bool,
     /// Extensionless executables that Opengrep reads as shell scripts.
     scripts: Vec<PathBuf>,
+    /// The same for Python.
+    python_scripts: Vec<PathBuf>,
     issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
 }
 
@@ -127,6 +129,11 @@ impl Sast {
                     self.scripts.push(entry.path());
                     self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
                     ext = "sh";
+                }
+                Some(Shebang::Python) => {
+                    self.python_scripts.push(entry.path());
+                    self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
+                    ext = "py";
                 }
                 Some(Shebang::Perl) if ext.is_empty() => return,
                 Some(Shebang::None) => return,
@@ -262,17 +269,17 @@ impl Sast {
         }
         // A root ignore file replaces the built-in list the native walk follows, so Opengrep keeps
         // the rules instead of falling back for each file the walk skipped.
-        let session = std::sync::Mutex::default();
-        let python = python::Python(Some((&ctx.python, &session)));
         let checks = rust::Checks::new(self.cargo_lock.then_some(&ctx.rust));
         let rust = rust::Rust(Some(&checks));
         let root = Path::new(&ctx.input);
+        let relative = |scripts: &[PathBuf]| {
+            let paths = scripts.iter().filter_map(|p| p.strip_prefix(root).ok());
+            paths.map(Path::to_owned).collect()
+        };
         let state = formats::State {
-            scripts: self
-                .scripts
-                .iter()
-                .filter_map(|p| Some(p.strip_prefix(root).ok()?.to_owned()))
-                .collect(),
+            scripts: relative(&self.scripts),
+            python: relative(&self.python_scripts),
+            trees: Some(&ctx.python),
             ..Default::default()
         };
         let formats = formats::formats(&state);
@@ -280,10 +287,8 @@ impl Sast {
             .filter(|_| selected.is_some() && !self.custom_ignore)
             .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
             .map(|p| {
-                if p.policies() == python::RULES {
-                    &python as &dyn providers::Provider
-                } else if p.policies() == rust::RULES {
-                    &rust
+                if p.policies() == rust::RULES {
+                    &rust as &dyn providers::Provider
                 } else if let Some(f) = formats.iter().find(|f| f.policies() == p.policies()) {
                     f
                 } else {
@@ -336,36 +341,18 @@ impl Sast {
             .flat_map(|p| p.policies().iter().copied())
             .filter(|id| has_rule(all, id))
             .collect();
-        let native_python = providers.iter().any(|p| p.policies() == python::RULES);
+        let native_python = providers.iter().any(|p| p.policies() == formats::PYTHON);
         let csharp = providers.iter().any(|p| p.policies() == csharp::RULES);
         let csharp_unknown = self.discovery_failed || (self.csharp_present && !csharp);
-        let mut config = if native.is_empty() && !all.contains("\n    languages: [csharp]\n") {
+        let config = if native.is_empty() && !all.contains("\n    languages: [csharp]\n") {
             all.to_owned()
         } else {
             policies(all, |id| {
                 !native.contains(id) && !csharp::RULES.contains(&id)
             })
         };
-        let mut python_paths = Vec::new();
-        if native_python {
-            if self.python_dependencies {
-                ctx.python.enable();
-            }
-            // Executable scripts, links and uncertain discovery require Opengrep's own targeting.
-            if self.languages.len() < GROUPS.len()
-                && let Some(files) = python::targets(root, &paths, deadline)
-            {
-                python_paths = files;
-            } else {
-                config.push_str(
-                    "  - id: python-targets
-    languages: [python]
-    message: Target selection.
-    severity: INFO
-    pattern-regex: '\\A(?!)'
-",
-                );
-            }
+        if native_python && self.python_dependencies {
+            ctx.python.enable();
         }
         let jobs = if single_job {
             1
@@ -429,16 +416,11 @@ impl Sast {
             }
         }
         gaps.sort_unstable();
-        if !python_paths.is_empty() || !javascript_paths.is_empty() || !native_paths.is_empty() {
+        if !javascript_paths.is_empty() || !native_paths.is_empty() {
             data["paths"]["scanned"]
                 .as_array_mut()
                 .context("missing scanned paths")?
-                .extend(
-                    python_paths
-                        .into_iter()
-                        .chain(javascript_paths)
-                        .chain(native_paths),
-                );
+                .extend(javascript_paths.into_iter().chain(native_paths));
         }
         if !native_python && let Some(rows) = data["results"].as_array_mut() {
             python::refine(root, rows, deadline);
@@ -458,7 +440,6 @@ impl Sast {
                 providers: &providers,
                 policies: &native,
                 analysis: &analysis,
-                pending: &session.lock().unwrap_or_else(|e| e.into_inner()).pending,
             };
             fallback = native.merge(ctx, &mut data, &mut status, jobs, deadline);
         }
@@ -571,9 +552,9 @@ impl Sast {
             .lock()
             .unwrap()
             .extend(unanalysed_files(ctx, errors.chain(skipped.iter().copied())));
-        let mut session = session.into_inner().unwrap_or_else(|e| e.into_inner());
+        let mut project = std::mem::take(&mut *state.project.lock().unwrap());
         if !native_python && all.contains("\n    languages: [python]\n") {
-            session.project.read_scanned(root, &data, deadline);
+            project.read_scanned(root, &data, deadline);
         }
         let complete = !csharp_unknown
             && opengrep_failure.is_ok()
@@ -581,7 +562,7 @@ impl Sast {
             && status.is_array()
             && unexplained.is_empty()
             && skipped.is_empty();
-        let linked = session.project.finish(root, &mut data, deadline, complete);
+        let linked = project.finish(root, &mut data, deadline, complete);
         findings.extend(parse(ctx, &data)?);
         linked?;
         opengrep_failure?;
@@ -698,94 +679,23 @@ struct Native<'a> {
     /// The selected policies the providers answer.
     policies: &'a BTreeSet<&'a str>,
     analysis: &'a [crate::scanners::providers::Complete],
-    pending: &'a python::Pending,
 }
 
 impl Native<'_> {
-    fn split<'a>(
-        &self,
-        root: &Path,
-        files: &mut BTreeSet<&'a str>,
-    ) -> Option<(BTreeSet<&'a str>, BTreeSet<&'static str>)> {
-        if self.pending.is_empty()
-            || self.pending.len() >= MAX_EXPLICIT_TARGETS
-            || self.analysis.len() != self.providers.len()
-        {
-            return None;
-        }
-        let mut bytes = 0;
-        let mut candidates = Vec::new();
-        for &path in files.iter() {
-            let (size, ids) = self.pending.get(Path::new(path).strip_prefix(root).ok()?)?;
-            bytes += size;
-            if !ids.is_empty() {
-                candidates.push((*size, path, ids));
-            }
-        }
-        // A second process only pays off when both batches have substantial work.
-        candidates.sort_by_key(|v| std::cmp::Reverse(v.0));
-        let mut subset = BTreeSet::new();
-        let mut rules = BTreeSet::new();
-        let mut used = 0;
-        for (size, path, ids) in candidates {
-            if used >= bytes / 2 {
-                break;
-            }
-            used += size;
-            subset.insert(path);
-            rules.extend(ids);
-        }
-        if used < SERIAL_BYTES as usize || used < bytes / 3 || used > bytes * 2 / 3 {
-            return None;
-        }
-        files.retain(|p| !subset.contains(p));
-        Some((subset, rules))
-    }
-
-    fn fallback<'a>(
+    fn fallback(
         &self,
         root: &Path,
         rules: &Path,
-        mut files: BTreeSet<&'a str>,
+        files: &BTreeSet<&str>,
         jobs: usize,
         seconds: u64,
-    ) -> Result<Vec<(BTreeSet<&'a str>, Result<Value>)>> {
+    ) -> Result<Value> {
         let jobs = jobs.min(files.len());
         if files.iter().map(|f| f.len() + 1).sum::<usize>() > MAX_TARGET_ARGV {
-            return Ok(vec![(files, scan(rules, [root], seconds, jobs, MAX_BYTES))]);
+            return scan(rules, [root], seconds, jobs, MAX_BYTES);
         }
-        let run = |rules: &Path, files: &BTreeSet<&str>, workers: usize| {
-            scan(
-                rules,
-                files.iter().map(Path::new),
-                seconds,
-                workers.min(files.len()),
-                MAX_BYTES,
-            )
-        };
-        if jobs >= 2
-            && let Some((subset, ids)) = self.split(root, &mut files)
-        {
-            let reduced = config_file(&policies(RULES, |id| ids.contains(id)))?;
-            let (flows, full) = std::thread::scope(|s| {
-                let flows = s.spawn(|| run(reduced.path(), &subset, jobs / 2));
-                let full = run(rules, &files, jobs - jobs / 2);
-                (flows.join().unwrap(), full)
-            });
-            return Ok(vec![(subset, flows), (files, full)]);
-        }
-        // Size the pool for the Python files left to Opengrep, not the original tree.
-        let small = files.len() <= SERIAL_FILES
-            && files
-                .iter()
-                .try_fold(0, |sum, path| {
-                    let (size, _) = self.pending.get(Path::new(path).strip_prefix(root).ok()?)?;
-                    Some(sum + size)
-                })
-                .is_some_and(|bytes| bytes <= 128 * 1024);
-        let jobs = if small { 1 } else { jobs };
-        let report = run(rules, &files, jobs);
-        Ok(vec![(files, report)])
+        let paths = files.iter().map(Path::new);
+        scan(rules, paths, seconds, jobs, MAX_BYTES)
     }
 
     /// Adds the native matches of the files Opengrep scanned, in Opengrep's result order. Scanned
@@ -843,22 +753,12 @@ impl Native<'_> {
                 let rules = config_file(&policies(RULES, |id| {
                     self.policies.contains(id) && owner(id).is_some_and(|i| !fallback[i].is_empty())
                 }))?;
-                self.fallback(root, rules.path(), files, jobs, remaining.as_secs().max(1))
+                self.fallback(root, rules.path(), &files, jobs, remaining.as_secs().max(1))
             };
-            let reports = run().unwrap_or_else(|error| {
-                outcome = Err(error);
-                Vec::new()
-            });
-            for (mut missing, report) in reports {
-                let mut report = match report {
-                    Ok(report) => report,
-                    Err(error) => {
-                        outcome = Err(error);
-                        continue;
-                    }
-                };
-                if let Value::Array(mut found) = report["results"].take() {
-                    python::refine(root, &mut found, deadline);
+            let report = run().map_err(|error| outcome = Err(error));
+            if let Ok(mut report) = report {
+                let mut missing = files.clone();
+                if let Value::Array(found) = report["results"].take() {
                     rows.extend(found.into_iter().filter(|r| {
                         let rule = r["check_id"].as_str().and_then(owner);
                         r["path"].as_str().is_some_and(|p| {
@@ -868,61 +768,61 @@ impl Native<'_> {
                 } else {
                     outcome = Err(crate::Reason::ExtractionFailed.into());
                 }
-                let (Value::Array(status), Value::Array(errors)) =
+                if let (Value::Array(status), Value::Array(errors)) =
                     (&mut *status, report["errors"].take())
-                else {
-                    outcome = Err(crate::Reason::ExtractionFailed.into());
-                    continue;
-                };
-                let previous = status.len();
-                for error in errors {
-                    if let Some(path) = error["path"].as_str()
-                        && !missing.contains(path)
-                    {
-                        continue;
-                    }
-                    status.push(error);
-                }
-                for path in report["paths"]["scanned"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .chain(status[previous..].iter().filter_map(|e| e["path"].as_str()))
                 {
-                    missing.remove(path);
-                }
-                if let Some(i) = self
-                    .providers
-                    .iter()
-                    .position(|p| p.policies() == javascript::RULES)
-                    && let Some(skipped) = report["paths"]["skipped"].as_array()
-                {
-                    let mut gaps = Vec::new();
-                    for entry in skipped {
-                        if let Some(path) = entry["path"].as_str()
-                            && fallback[i].contains(path)
-                            && missing.remove(path)
-                            && skip_gap(entry).is_some()
+                    let previous = status.len();
+                    for error in errors {
+                        if let Some(path) = error["path"].as_str()
+                            && !missing.contains(path)
                         {
-                            gaps.push(entry.clone());
+                            continue;
                         }
+                        status.push(error);
                     }
-                    if !gaps.is_empty() {
-                        if data["paths"]["skipped"].is_null() {
-                            data["paths"]["skipped"] = Value::Array(Vec::new());
-                        }
-                        data["paths"]["skipped"]
-                            .as_array_mut()
-                            .context("invalid skipped paths")?
-                            .extend(gaps);
-                    }
-                }
-                status.extend(
-                    missing
+                    for path in report["paths"]["scanned"]
+                        .as_array()
                         .into_iter()
-                        .map(|path| serde_json::json!({"path":path,"type":"MissingTarget"})),
-                );
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .chain(status[previous..].iter().filter_map(|e| e["path"].as_str()))
+                    {
+                        missing.remove(path);
+                    }
+                    if let Some(i) = self
+                        .providers
+                        .iter()
+                        .position(|p| p.policies() == javascript::RULES)
+                        && let Some(skipped) = report["paths"]["skipped"].as_array()
+                    {
+                        let mut gaps = Vec::new();
+                        for entry in skipped {
+                            if let Some(path) = entry["path"].as_str()
+                                && fallback[i].contains(path)
+                                && missing.remove(path)
+                                && skip_gap(entry).is_some()
+                            {
+                                gaps.push(entry.clone());
+                            }
+                        }
+                        if !gaps.is_empty() {
+                            if data["paths"]["skipped"].is_null() {
+                                data["paths"]["skipped"] = Value::Array(Vec::new());
+                            }
+                            data["paths"]["skipped"]
+                                .as_array_mut()
+                                .context("invalid skipped paths")?
+                                .extend(gaps);
+                        }
+                    }
+                    status.extend(
+                        missing
+                            .into_iter()
+                            .map(|path| serde_json::json!({"path":path,"type":"MissingTarget"})),
+                    );
+                } else {
+                    outcome = Err(crate::Reason::ExtractionFailed.into());
+                }
             }
         }
         let results = data["results"].as_array_mut().context("missing matches")?;
@@ -1060,6 +960,7 @@ fn extensionless(path: &str) -> bool {
 
 enum Shebang {
     Shell,
+    Python,
     Perl,
     Other,
     None,
@@ -1083,21 +984,29 @@ fn shebang(path: &Path) -> Option<Shebang> {
         Shebang::Perl
     } else if shebang_shell(&String::from_utf8_lossy(line)) {
         Shebang::Shell
+    } else if matches!(
+        interpreter(&String::from_utf8_lossy(line)),
+        Some("python" | "python2" | "python3")
+    ) {
+        Shebang::Python
     } else {
         Shebang::Other
     })
 }
 
-fn shebang_shell(src: &str) -> bool {
-    let Some(line) = src.lines().next().and_then(|l| l.strip_prefix("#!")) else {
-        return false;
-    };
+/// The program that a script names in its first line.
+fn interpreter(src: &str) -> Option<&str> {
+    let line = src.lines().next()?.strip_prefix("#!")?;
     let mut words = line.split_whitespace();
     let mut program = words.next().unwrap_or_default().rsplit('/').next();
     if program == Some("env") {
         program = words.find(|w| !w.starts_with('-'));
     }
-    matches!(program, Some("sh" | "bash" | "dash" | "ksh"))
+    program
+}
+
+fn shebang_shell(src: &str) -> bool {
+    matches!(interpreter(src), Some("sh" | "bash" | "dash" | "ksh"))
 }
 
 fn c_family(path: &str) -> Option<&str> {
@@ -1817,14 +1726,15 @@ fn selects_complete_language_groups() -> Result<()> {
         fs::remove_file(path)?;
     }
     let script = repo.path().join(".hook");
-    fs::write(&script, "#!/usr/bin/env python3\n")?;
+    fs::write(&script, "#!/usr/bin/env node\n")?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     assert_eq!(select(), RULES);
     fs::remove_file(&script)?;
-    // A shell script, an executable Dockerfile or a binary doesn't make every language possible.
+    // A shell or Python script, an executable Dockerfile or a binary doesn't make every language possible.
     for (name, body, group) in [
         ("mvn", "#!/bin/sh\n", "bash"),
         ("run", "#!/usr/bin/env bash\n", "bash"),
+        ("manage", "#!/usr/bin/env python3\n", "python"),
         ("Dockerfile", "FROM scratch\n", "dockerfile"),
         ("tool", "\x7fELF", ""),
     ] {
@@ -1893,7 +1803,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter(|r| r.contains("\n    languages: [python]"))
         .filter_map(|r| r.lines().next())
         .collect();
-    assert_eq!(python, python::RULES.iter().copied().collect());
+    assert_eq!(python, formats::PYTHON.iter().copied().collect());
     let php: BTreeSet<_> = RULES
         .split("\n  - id: ")
         .filter(|r| r.contains("\n    languages: [php]\n"))
@@ -2020,7 +1930,6 @@ fn preserves_native_findings_when_fallback_runs_out_of_time() -> Result<()> {
         providers: &[&provider],
         policies: &BTreeSet::from(["js-dynamic-function"]),
         analysis: &analysis,
-        pending: &Default::default(),
     };
     let mut data = serde_json::json!({"results": [], "paths": {"scanned": ["/data/repo/app.js", "/data/repo/fallback.ts"]}});
     let err = native

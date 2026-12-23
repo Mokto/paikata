@@ -7111,3 +7111,56 @@ against 0.5 to 17.6 s before.
 
 Of 4,500 generated programs, 87 differ from Opengrep. 1,500 of them were
 generated after the port was written; 24 of those differ.
+
+## Python policies in Rust
+
+All 45 Python policies now run on the matcher and taint engine that C, Go,
+Java and Kotlin use. Python files and scripts selected by Rust no longer
+start Opengrep.
+They replace the separate Python provider, which left 1,545 of 28,696 Python
+files (5.4%) in a sample of public repositories to Opengrep. The project
+pass and the receiver check still run on top. Opengrep stays in the image for
+the remaining fallbacks.
+
+These measurements compare the Python port with `216cd43`, before the
+package-reader changes in #286 and the final syntax validation fix for
+screened files. The stripped arm64 executable grew by 1,114,848
+bytes (69,704,904 to 70,819,752) and the compressed image layers by 128,519
+bytes.
+
+Nine alternating pairs of fresh containers per row, Linux arm64, two CPUs,
+2 GiB, no network. Medians, before → after. The bundles contain a single
+commit. Worker rows run ten jobs per container after readiness and report
+per-job time. CPU includes children, RSS is the largest
+process peak and cgroup peak includes the harness and file cache. JSON and
+SARIF were byte-identical in every pair. Other work was running on the
+machine.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 3.9 → 3.6 | 6.1 → 5.9 | 19.3 → 18.9 | 12.0 → 12.0 |
+| `scan` | One Python file | 98.4 → 15.4 | 101.3 → 18.0 | 99.7 → 26.0 | 50.6 → 14.1 |
+| `scan` | Python fixtures | 172.9 → 20.2 | 177.6 → 28.9 | 132.6 → 28.1 | 83.7 → 15.2 |
+| `run` | Python fixtures | 173.9 → 22.4 | 180.0 → 30.8 | 133.1 → 28.4 | 84.1 → 15.7 |
+| `worker` | One Python file | 83.1 → 16.0 | 85.4 → 17.7 | 99.9 → 26.9 | 54.5 → 18.7 |
+| `worker` | Python fixtures | 164.3 → 22.1 | 169.4 → 30.3 | 132.6 → 28.8 | 86.1 → 18.8 |
+| `scan` | 703 public files | 2,873 → 762 | 5,119 → 1,514 | 169.1 → 56.4 | 249.3 → 64.0 |
+
+The name check ruled out file-local patterns on 16,986 of 28,605 public
+files without changing the findings. The project pass still runs, and the
+final version also checks syntax when the name check rules out a match.
+
+On those files the policies alone give all 661 of Opengrep's findings and one
+other, a `python-reflected-xss` in Superset's `semantic_layers/api.py`. Whole
+scans of 12 repositories lose no finding. Superset gains that one and Home
+Assistant gains four, in files that Opengrep couldn't parse completely; the
+other ten are identical and in the same order. No file is newly incomplete.
+Home Assistant goes from 174 reported issues to one, and `sast` completes
+on Home Assistant, Ansible and Scrapy.
+
+Saleor regressed from 0.68 to 1.01 s in a single scan. NetBox went from
+0.52 to 0.90 s, but neither version completed `sast` there. These single
+runs are not part of the benchmark above.
+
+Of 4,500 generated programs, 275 differ from Opengrep. 3,000 of them were
+generated after the port was written; 182 of those differ.

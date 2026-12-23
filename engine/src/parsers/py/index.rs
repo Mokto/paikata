@@ -55,12 +55,7 @@ impl Index {
         if b.parens != parens {
             return None;
         }
-        let mut lines = vec![0];
-        lines.extend(src.match_indices('\n').map(|(i, _)| i as u32 + 1));
-        Some(Self {
-            nodes: b.nodes,
-            lines,
-        })
+        Some(Self { nodes: b.nodes })
     }
 }
 

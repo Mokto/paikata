@@ -348,9 +348,6 @@ validation or framework route discovery for other languages.
   (`tests/`, `vendor/`, `build/`, `*.min.js` and others, listed in the
   README) and Yarn's `.pnp.cjs` loader are scope, not gaps, and are not
   named.
-- Opengrep's Python parser silently recovers from some syntax errors (for
-  example an unclosed parameter list in `def f(:`). Those files can still
-  produce findings and are not reported as incomplete.
 - Opengrep's YAML parser rejects some valid YAML, such as double-quoted
   strings mixing markup and Cyrillic in Rails locale files (188 Mastodon
   locale files). Outside GitHub workflow and action files only the Kubernetes
@@ -416,6 +413,15 @@ validation or framework route discovery for other languages.
   file, if there is only one: `m.Load(key)` on a `sync.Map` counts as the
   file's own `Load`. In circular calls, and in code that can't be reached,
   the Rust version and Opengrep can disagree.
+- Python skips file-local pattern matching when no policy has the names it
+  needs. The file still goes through syntax validation and the project pass.
+  A parse failure leaves `sast` incomplete even if no policy could match.
+- Python taint analysis follows values as Opengrep does within a file. A
+  function sees a module variable only if it is set once. What a method
+  stores in `self` is not seen by the methods it calls. A method called on
+  an unknown object can run the only method of that name in the file. In
+  circular calls, and for lists that several functions change, the Rust
+  version and Opengrep can disagree.
 - Opengrep stops a rule on a file after 5 seconds. Ruby taint rules can
   exceed that on very large RSpec files (8,000 to 12,000 lines of nested
   blocks in Discourse); the timeout marks `sast` incomplete and matches from

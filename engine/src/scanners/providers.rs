@@ -339,7 +339,6 @@ pub trait Provider: Sync {
 
 const LANGUAGES: &[&dyn Provider] = &[
     &crate::scanners::opengrep::javascript::JavaScript,
-    &crate::scanners::opengrep::python::Python(None),
     &crate::scanners::opengrep::rust::Rust(None),
     &crate::scanners::opengrep::php::Php,
     &crate::scanners::opengrep::ruby::Ruby,
@@ -596,12 +595,13 @@ mod tests {
         let providers: Vec<_> = providers(Tool::Opengrep).collect();
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
         let results = analyse(root, Tool::Opengrep, &providers, 2, deadline);
-        let [complete, python, ..] = results.as_slice() else {
-            panic!("missing providers")
-        };
+        let selects = |file| providers.iter().position(|p| p.selects(Path::new(file)));
+        let complete = &results[selects("app.js").unwrap()];
+        let python = &results[selects("app.py").unwrap()];
         let files: Vec<_> = complete.keys().filter_map(|p| p.to_str()).collect();
         assert_eq!(files, ["app.js", "empty.ts"]);
-        assert_eq!(python.keys().collect::<Vec<_>>(), [Path::new("app.py")]);
+        let files: Vec<_> = python.keys().filter_map(|p| p.to_str()).collect();
+        assert_eq!(files, ["app.py", "db.py"]);
         assert_eq!(complete[Path::new("app.js")][0].rule, "node-reflected-xss");
     }
 

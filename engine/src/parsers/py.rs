@@ -13,6 +13,7 @@ use std::{
 mod index;
 mod screen;
 mod view;
+pub(crate) use screen::validated_for;
 use view::Index;
 pub(crate) use view::Node;
 

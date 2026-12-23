@@ -2984,26 +2984,18 @@ and ten taint policies on that path. It evaluates constant
 arguments, scoped imports and configuration expressions, and follows
 request data through local bindings, calls and callbacks. The original
 rules remain the fallback for uncertain matches and incomplete parses.
-The [Python provider](engine/src/scanners/opengrep/python.rs)
-checks all 45 Python policies together. A bounded [Ruff](https://github.com/astral-sh/ruff)
-parse ([license notices](engine/src/parsers/py/ruff.LICENSE)) can rule out files
-with no policy candidates. For possible matches the provider indexes the
-Ruff AST with source ranges, parents and argument order. If it cannot
-represent the syntax faithfully, it runs the same checks on Tree-sitter
-nodes. Unresolved policies still go to Opengrep. All findings use the
-original source bytes. See the [parser
-measurements](tests/python-parsing.md). Eight policies follow simple request
-values through consecutive local assignments. Redirect and reflected XSS
-checks also [trace values in view methods](engine/src/scanners/opengrep/python/flow.rs)
-through intervening statements, conditional writes and fields returned by
-view helpers. For redirects and SQL queries the provider can check simple
-positional arguments at every local call to a method. Ambiguous branches,
-mutations and unresolved calls still go to Opengrep. The other 37 policies
-check calls, arguments, configuration and names.
+
+All 45 Python policies run on the
+[shared matcher](engine/src/scanners/opengrep/formats/matcher.rs) and
+[taint engine](engine/src/scanners/opengrep/formats/taint.rs), which read
+their patterns from `rules.yaml`. Once selected by Rust, a Python file
+never falls back to Opengrep. A file that doesn't parse, is too large or
+takes too long leaves `sast` incomplete.
 
 The [Python project pass](engine/src/scanners/opengrep/python/project.rs)
 links direct calls and returns between functions and instance methods
-in scanned `.py` modules. It uses the same bounded Ruff parse to record
+in scanned `.py` modules. It uses a bounded [Ruff](https://github.com/astral-sh/ruff)
+parse ([license notices](engine/src/parsers/py/ruff.LICENSE)) to record
 parameter, call and sink locations. It tracks fields per construction
 and follows string formatting, concatenation and path building without
 storing source text or evaluating Python.
@@ -3046,22 +3038,12 @@ an unshadowed import of `asyncio.run` and standalone calls immediately
 after the receiver was assigned a scalar literal in the same block.
 It also recognises a direct or immediately assigned instance of a
 plain local class defining the matching method. Inherited, decorated,
-shadowed and unknown receivers stay reportable. For Opengrep results
-the same check reads up to 256 matching files per batch, within the
-scan deadline. Missing or unsupported source leaves the candidate intact.
+shadowed and unknown receivers stay reportable. Missing or unsupported
+source leaves the candidate intact.
 
-Rust selects `.py` and `.pyi` targets using Opengrep's default exclusions.
-A Python-only scan needs no Opengrep process when discovery and all checks
-finish natively. Executable scripts without extensions, oversized Python
-files and uncertain targeting keep Opengrep's selection and skip diagnostics.
-When only data flow remains unresolved, Opengrep can check those files in
-a separate batch with the original rules for every uncertain or positive
-flow in the batch. Rust must have ruled out all other findings on those
-files. Ambiguous imports, incomplete parses and uncertain static checks
-still get all Python rules. Both batches share the scan's CPU budget. A
-missing target or failed batch makes coverage incomplete without dropping
-other results. Custom ignore files keep the original policies in the main
-run. See the [Python measurements](tests/small-jobs.md#python-without-fallback-on-the-benchmark).
+Rust selects `.py` and `.pyi` files and executable scripts that name Python
+in their first line, using Opengrep's default exclusions. A root ignore file
+or uncertain discovery still leaves the selection to Opengrep.
 
 SAST, PyPI reachability and literal `setup.py` requirement extraction can
 share one Ruff parse for identical bytes within a job. A negative SAST
@@ -3132,8 +3114,8 @@ findings must stay identical, fingerprints included.
 Each provider keeps a corpus whose expectations are the tool's own matches.
 The [Go test](engine/tests/go.rs) requires native results on the annotated
 Go fixtures and compares them with [recorded byte ranges](engine/tests/go.tsv).
-The [Python corpus](engine/tests/python/) checks positive matches and byte
-ranges for every Python policy, including focused arguments and full calls.
+The [Python test](engine/tests/python.rs) does the same for every Python
+policy with [its corpus](engine/tests/python/).
 [engine/tests/javascript.rs](engine/tests/javascript.rs) checks the
 JavaScript provider in `cargo test` against Opengrep's byte ranges in
 `engine/tests/javascript/`, including configuration forms, data flows,
@@ -3160,8 +3142,8 @@ python3 /tests/native_execution.py --baseline /usr/local/bin/paikata-before
 
 This checks JSON and SARIF byte for byte against the reference in each
 mode. Any candidate Opengrep open fails the check. The full command still
-fails for PHP, Python and Ruby, which need fallback. The source CI job
-enforces zero opens on the Bash, C, C#, Go, JS/TS, Perl and Rust fixtures alongside
+fails for PHP and Ruby, which need fallback. The source CI job
+enforces zero opens on the Bash, C, C#, Go, JS/TS, Perl, Python and Rust fixtures alongside
 the mixed-language checks. Passing a fixture does not establish that all
 inputs in that language run natively.
 
@@ -3169,7 +3151,7 @@ The source job also runs `python3 /tests/native_execution.py --file-coverage`
 on all eight native language groups. It checks one fixture file per repository,
 preserving its relative path. Reports must be complete and agree across
 `scan`, `run` and `worker`. A file counts as native only if none of the
-three jobs opened Opengrep. Only the 13 fixture paths listed in
+three jobs opened Opengrep. Only the 5 fixture paths listed in
 `FALLBACK_FILES` may open it. A new dependency on any other file fails CI,
 even if another file improved. New fixtures must run natively by default.
 
@@ -3182,7 +3164,7 @@ even if another file improved. New fixtures must run natively by default.
 | JavaScript / TypeScript | 19 | 0 |
 | Perl | 5 | 0 |
 | PHP | 6 | 2 |
-| Python | 14 | 8 |
+| Python | 14 | 0 |
 | Ruby | 19 | 3 |
 | Rust | 1 | 0 |
 

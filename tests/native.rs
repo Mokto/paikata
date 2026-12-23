@@ -27,7 +27,6 @@ struct Run {
     report: Value,
     /// Each Opengrep call's config and the targets after the options.
     calls: Vec<(String, Vec<String>)>,
-    jobs: Vec<usize>,
 }
 
 fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
@@ -40,11 +39,11 @@ fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
     })
 }
 
-/// The stub reports every file as scanned except `omitted.py` on fallback.
+/// The stub reports every file as scanned except `omitted.rb` on fallback.
 /// Opengrep picks the files itself for scripts without an extension.
-const SCRIPT: &str = "#!/usr/bin/env python3\n";
+const SCRIPT: &str = "#!/usr/bin/env node\n";
 
-/// Opengrep picks the Python files itself when one is too large; the others stay native.
+/// Opengrep picks the Ruby files itself when one is too large; the others stay native.
 fn large() -> String {
     "#".repeat(1_000_001)
 }
@@ -75,7 +74,7 @@ fn scan(
     };
     fs::write(dir.path().join("main.json"), answer(main(&root), &scanned)).unwrap();
     let mut scanned = scanned;
-    scanned.retain(|p| !p.ends_with("omitted.py"));
+    scanned.retain(|p| !p.ends_with("omitted.rb"));
     fs::write(
         dir.path().join("fallback.json"),
         answer(fallback(&root), &scanned),
@@ -91,9 +90,9 @@ n=0
 while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 1; done
 cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
-for arg do case "$arg" in */failed.py|*/failed.php|*/failed.rb) exit 2 ;; esac; done
+for arg do case "$arg" in */failed.php|*/failed.rb) exit 2 ;; esac; done
 if [ -d "$arg" ]; then
-    test ! -f "$arg/main-error.py" || exit 2
+    test ! -f "$arg/main-error.rb" || exit 2
     cat "{dir}/main.json"
 else
     cat "{dir}/fallback.json"
@@ -131,19 +130,10 @@ fi
             .parse::<u32>()
             .unwrap()
     });
-    let mut jobs = Vec::new();
     let calls = calls
         .iter()
         .map(|call| {
             let args = fs::read_to_string(call.join("args")).unwrap();
-            jobs.push(
-                args.lines()
-                    .skip_while(|a| *a != "--jobs")
-                    .nth(1)
-                    .unwrap()
-                    .parse()
-                    .unwrap(),
-            );
             let targets = args
                 .lines()
                 .skip_while(|a| !a.starts_with("--max-target-bytes="))
@@ -157,11 +147,7 @@ fi
             (fs::read_to_string(call.join("config")).unwrap(), targets)
         })
         .collect();
-    Run {
-        report,
-        calls,
-        jobs,
-    }
+    Run { report, calls }
 }
 
 fn ids(config: &str) -> Vec<&str> {
@@ -774,7 +760,7 @@ fn unknown_ignore_rules_still_leave_csharp_incomplete() {
 #[test]
 fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
     for extra in [
-        ("broken.py", "def unfinished("),
+        ("broken.rb", "def unfinished("),
         (".semgrepignore", "excluded/"),
     ] {
         let run = scan(
@@ -786,10 +772,7 @@ fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
             |_| vec![],
             |_| vec![],
         );
-        assert_eq!(
-            run.calls.len(),
-            if extra.0.ends_with(".py") { 2 } else { 1 }
-        );
+        assert_eq!(run.calls.len(), 1);
         for (config, targets) in &run.calls {
             assert!(!config.contains("languages: [csharp]"));
             assert!(!targets.iter().any(|path| path.ends_with(".cs")));
@@ -806,7 +789,7 @@ fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
 #[test]
 fn a_failed_non_javascript_scan_keeps_native_findings() {
     let run = scan(
-        &[("app.js", ROUTE), ("main-error.py", &large())],
+        &[("app.js", ROUTE), ("main-error.rb", &large())],
         |_| vec![],
         |_| vec![],
     );
@@ -831,7 +814,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
         &[
             ("app.js", ROUTE),
             ("src/broken.ts", broken),
-            ("tool.py", &large()),
+            ("tool.rb", &large()),
         ],
         // The main run never has native policies; were it to return one, it would be kept.
         |_| vec![],
@@ -848,11 +831,8 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
     };
     assert!(javascript().iter().all(|id| !ids(main).contains(id)));
     assert_eq!(main_targets, &[""]);
-    assert_eq!(
-        ids(fallback),
-        policies(&["javascript, typescript", "python"])
-    );
-    assert_eq!(targets, &["/src/broken.ts", "/tool.py"]);
+    assert_eq!(ids(fallback), policies(&["javascript, typescript"]));
+    assert_eq!(targets, &["/src/broken.ts"]);
     assert_eq!(
         sast(&run.report),
         [
@@ -972,87 +952,52 @@ fn python_only_scans_need_no_opengrep_when_native_analysis_finishes() {
 }
 
 #[test]
-fn oversized_python_files_keep_opengrep_target_selection() {
-    let run = scan(
-        &[("big.py", &"#".repeat(1_000_001))],
-        |_| vec![],
-        |_| vec![],
-    );
-    assert_eq!(ids(&run.calls[0].0), ["python-targets"]);
-    assert_eq!(run.calls[0].1, [""]);
-}
-
-#[test]
-fn python_unresolved_files_stay_with_opengrep() {
-    let db = ("db.py", "cursor.execute(unknown_query)\n");
-    let matches = |root: &Path| vec![row(&root.join(db.0), "python-sql-injection", 1, 15, 31)];
-    let small = scan(&[db], |_| vec![], matches);
-    assert_eq!(small.calls.len(), 1);
-    assert!(ids(&small.calls[0].0).contains(&"python-sql-injection"));
-
-    let padding = "# context\n".repeat(7000);
+fn python_never_starts_opengrep() {
     let run = scan(
         &[
-            db,
-            ("safe.py", "value = request.GET['q']\n"),
-            ("large.py", &padding),
-        ],
-        |_| vec![],
-        matches,
-    );
-    let [(fallback, targets)] = run.calls.as_slice() else {
-        panic!("one fallback expected: {:?}", run.calls.len());
-    };
-    let python: Vec<_> = include_str!("../rules.yaml")
-        .split("\n  - id: ")
-        .filter(|r| r.contains("\n    languages: [python]"))
-        .filter_map(|r| r.lines().next())
-        .collect();
-    assert_eq!(ids(fallback), python);
-    assert_eq!(targets, &["/db.py"]);
-    assert_eq!(run.report["findings"], small.report["findings"]);
-    assert_eq!(
-        sast(&run.report),
-        [("python-sql-injection".into(), "db.py".into(), 1)]
-    );
-}
-
-#[test]
-fn python_flows_and_fallback_share_one_report() {
-    let run = scan(
-        &[
-            ("flows.py", include_str!("../engine/tests/python/flows.py")),
+            ("db.py", "cursor.execute(unknown_query)\n"),
+            ("star.py", "from pickle import *\nloads(data)\n"),
             (
                 "guard.py",
                 "def f(request):\n    if allowed:\n        open(request.GET['file'])\n",
             ),
-            ("large.py", &"# context\n".repeat(7000)),
+            (
+                "script",
+                "#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n",
+            ),
         ],
         |_| vec![],
-        |root| {
-            vec![row(
-                &root.join("guard.py"),
-                "python-path-traversal",
-                3,
-                45,
-                64,
-            )]
-        },
+        |_| vec![],
     );
-    let [(_, targets)] = run.calls.as_slice() else {
-        panic!("expected one fallback")
-    };
-    assert_eq!(targets, &["/guard.py"]);
-    let rows = sast(&run.report);
-    assert_eq!(rows.len(), 8);
+    assert!(run.calls.is_empty());
+    let failed = run.report["failed_scopes"].as_array().unwrap();
+    assert!(!failed.iter().any(|s| s == "sast:test"));
     assert_eq!(
-        rows[0],
-        ("python-sql-injection".into(), "flows.py".into(), 8)
+        sast(&run.report),
+        [
+            ("python-path-traversal".into(), "guard.py".into(), 3),
+            ("python-requests-timeout".into(), "script".into(), 3),
+            ("python-pickle-deserialization".into(), "star.py".into(), 2),
+        ]
     );
-    assert_eq!(
-        rows[7],
-        ("python-path-traversal".into(), "guard.py".into(), 3)
-    );
+    for bad in [
+        ("unfinished.py", "def unfinished(".into()),
+        ("broken.py", "requests.get(url".into()),
+        ("big.py", large()),
+    ] {
+        let run = scan(
+            &[("app.py", "requests.get(url)\n"), (bad.0, &bad.1)],
+            |_| vec![],
+            |_| vec![],
+        );
+        assert!(run.calls.is_empty());
+        assert_eq!(
+            sast(&run.report),
+            [("python-requests-timeout".into(), "app.py".into(), 1)]
+        );
+        let failed = run.report["failed_scopes"].as_array().unwrap();
+        assert!(failed.iter().any(|s| s == "sast:test"), "{}", bad.0);
+    }
 }
 
 #[test]
@@ -1060,8 +1005,7 @@ fn a_missing_fallback_target_keeps_native_findings_but_fails_coverage() {
     let run = scan(
         &[
             ("app.py", "requests.get(url)\n"),
-            ("omitted.py", "cursor.execute(unknown)\n"),
-            ("padding.py", &"# context\n".repeat(7000)),
+            ("omitted.rb", "eval(params[:q]) if false\n"),
         ],
         |_| vec![],
         |_| vec![],
@@ -1077,83 +1021,6 @@ fn a_missing_fallback_target_keeps_native_findings_but_fails_coverage() {
             .iter()
             .any(|scope| scope == "sast:test")
     );
-}
-
-#[test]
-fn python_fallback_workers_follow_the_remaining_input_size() {
-    let native = "#".repeat(200_000);
-    let import = "from pickle import *\n#";
-    for (bytes, jobs) in [(128 * 1024, 1), (128 * 1024 + 1, 2)] {
-        let padded = format!("{import}{}", "x".repeat(bytes - 2 * import.len()));
-        let run = scan(
-            &[("native.py", &native), ("a.py", import), ("b.py", &padded)],
-            |_| vec![],
-            |_| vec![],
-        );
-        assert_eq!(run.jobs, [jobs]);
-        assert_eq!(run.calls[0].1, ["/a.py", "/b.py"]);
-        assert_eq!(ids(&run.calls[0].0).len(), 45);
-    }
-}
-
-#[test]
-fn python_flow_batch_rechecks_positives_and_keeps_independent_results() {
-    let padding = "# context\n".repeat(7000);
-    let flows = format!("def f(request):\n    open(request.path)\ncursor.execute(sql)\n{padding}");
-    let mixed = format!("cursor.execute(sql)\nrequests.get(url)\n{padding}");
-    for other in ["mixed.py", "omitted.py", "failed.py"] {
-        let run = scan(
-            &[
-                ("flows.py", &flows),
-                (other, &mixed),
-                ("local.py", "requests.get(url)\n"),
-            ],
-            |_| vec![],
-            |root| {
-                let mut hits = vec![row(
-                    &root.join("flows.py"),
-                    "python-path-traversal",
-                    2,
-                    25,
-                    37,
-                )];
-                if other == "mixed.py" {
-                    hits.push(row(&root.join(other), "python-requests-timeout", 2, 20, 37));
-                }
-                hits
-            },
-        );
-        assert_eq!(run.calls.len(), 2);
-        for (config, targets) in &run.calls {
-            if targets == &["/flows.py"] {
-                assert_eq!(
-                    ids(config),
-                    ["python-sql-injection", "python-path-traversal"]
-                );
-            } else {
-                assert_eq!(targets, &[format!("/{other}")]);
-                assert_eq!(ids(config).len(), 45);
-            }
-        }
-        let hits = sast(&run.report);
-        assert_eq!(hits.len(), if other == "mixed.py" { 3 } else { 2 });
-        assert_eq!(
-            hits[0],
-            ("python-path-traversal".into(), "flows.py".into(), 2)
-        );
-        assert_eq!(
-            hits[1],
-            ("python-requests-timeout".into(), "local.py".into(), 1)
-        );
-        assert_eq!(
-            run.report["failed_scopes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|scope| scope == "sast:test"),
-            other != "mixed.py"
-        );
-    }
 }
 
 #[test]
