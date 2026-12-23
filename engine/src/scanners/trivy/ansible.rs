@@ -446,7 +446,7 @@ impl Tree<'_> {
                 regex::Regex::new(concat!(
                     r"(?m)\{%[-+]?\s*(?:macro|call|include|import|from|extends)\b",
                     r"|(?:^|[\s,{])(?:\?\s|\*[\w-]+\s*:)",
-                    r#"|\\(?:[xuU][^"\n]*|\r?\n[^"\n]*)"\s*:|!!binary|%TAG|!<"#,
+                    r#"|\\(?:[xuU][^"\n]*|\r?\n[^"\n]*)"\s*:|!!b|!!%|%TAG|!<[^>\n]*(?:binary|%)"#,
                 ))
                 .unwrap()
             });
@@ -983,6 +983,7 @@ fn only_projects_that_load_no_bucket_and_end_are_harmless() {
             vec![
                 ("play.yml", task("include_tasks: '{{ f }}'").as_str()),
                 ("roles/x", ""),
+                ("cache.yaml", "listeners: [!<org.demo.Listener> {}]\n"),
             ],
         ),
         (
