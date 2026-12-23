@@ -889,6 +889,33 @@ with 20. Memory falls only where Trivy was the largest process.
 Other work ran on the host. These repositories were picked because they changed,
 so the savings don't apply to scans that still fall back.
 
+### Maven timings
+
+Compared with `cc69450` in the same setup. The inputs are three repositories
+from the [unseen Java
+panel](stateless.md#maven-projects-on-unseen-repositories), picked from the 9
+complete scans to cover a large, a medium and a tiny project. `express` is an
+npm control that never needed Trivy, because npm licence names now go through
+the larger shared port. Every job was complete, and JSON, SARIF and normalized
+inventories matched.
+
+| Input and command | Packages | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| alibaba/DataX, `scan` | 860 | −183.0 | −379.4 | −83.4 | −63.6 | 9 of 10 |
+| alibaba/DataX, `sbom` | 860 | −217.9 | −277.7 | −77.8 | −30.4 | 10 of 10 |
+| code4craft/webmagic, `scan` | 87 | −40.6 | −83.1 | −55.4 | −22.7 | 10 of 10 |
+| code4craft/webmagic, `sbom` | 87 | −69.0 | −79.0 | −58.2 | −14.1 | 10 of 10 |
+| junit-team/junit4, `scan` | 2 | −22.5 | −52.5 | −58.1 | −28.9 | 10 of 10 |
+| junit-team/junit4, `sbom` | 2 | −39.5 | −44.2 | −57.7 | −15.2 | 10 of 10 |
+| express control, `scan` | 552 | −1.0 | +1.1 | −0.1 | −0.0 | 13 of 20 |
+| express control, `sbom` | 552 | +0.6 | +0.1 | +0.1 | −0.0 | 7 of 20 |
+
+The median DataX `scan` went from 1,233 to 998 ms and its `sbom` from 350 to
+133 ms. Medians of paired changes differ from the change in medians. The
+`express` inventory, about 10 ms, may be 0.6 ms slower. OSV-Scanner still runs
+three times for each of these Java scans and once for each inventory. Other work
+ran on the host. The savings don't apply to scans that still fall back.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

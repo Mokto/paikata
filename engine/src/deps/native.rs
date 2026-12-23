@@ -1,6 +1,7 @@
 use super::{Package, Row, TrivyReport, Vulnerability, license};
 use crate::{
     Context, Severity,
+    image::licensing,
     scanners::providers,
     upgrade::{
         self, Release,
@@ -94,6 +95,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     let mut osv = Some(crate::scanners::osv::Scan::default());
     let mut checked = BTreeSet::new();
     let mut crates = BTreeSet::new();
+    let mut maven = super::maven::Reader::new(root);
     for file in &files {
         *reason = "limit";
         if Instant::now() >= deadline || count > PACKAGES {
@@ -145,7 +147,11 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                 }
                 continue;
             }
-            let text = read(file)?;
+            let text = if name == "pom.xml" {
+                String::new()
+            } else {
+                read(file)?
+            };
             let mut sibling = |name| -> Option<Option<String>> {
                 let path = file.with_file_name(name);
                 if files
@@ -184,15 +190,16 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                     )
                 }
                 "pom.xml" => {
-                    let path = root.join(file);
-                    let (packages, extra) = super::maven::parse(&text, path.to_str()?, limit)?;
+                    let (packages, extra) = maven.packages(&root.join(file), limit, &mut read)?;
+                    let shared = extra.is_some();
+                    let extra = extra.unwrap_or_default();
                     count += extra.len();
                     if let Some(scan) = &mut osv {
                         for (name, version) in extra {
                             scan.locked("maven", &name, &version, target, false)?;
                         }
                     }
-                    ("pom", packages, true)
+                    ("pom", packages, shared)
                 }
                 "yarn.lock" => {
                     let (packages, shared) = super::node::yarn(
@@ -440,7 +447,7 @@ pub(super) fn package_url(eco: &str, name: &str, version: &str) -> String {
     purl
 }
 
-fn package_metadata(
+pub(super) fn package_metadata(
     eco: &str,
     name: &str,
     version: &str,
@@ -450,8 +457,8 @@ fn package_metadata(
     let purl = package_url(eco, name, version);
     let id = match eco {
         "pypi" => None,
-        "maven" => Some(format!("{name}:{version}")),
         _ if version.is_empty() => Some(name.to_string()),
+        "maven" => Some(format!("{name}:{version}")),
         _ => Some(format!("{name}@{version}")),
     };
     let mut metadata = BTreeMap::from([
@@ -476,7 +483,7 @@ fn package_metadata(
 
 pub(super) fn xml(text: &str) -> Option<roxmltree::Document<'_>> {
     use roxmltree::{Document, ParsingOptions};
-    if text.len() > 1 << 20 || text.contains("<!DOCTYPE") || text.contains("<![CDATA[") {
+    if text.len() > 1 << 20 || text.contains("<!DOCTYPE") {
         return None;
     }
     if let Some(decl) = text.trim_start_matches('\u{feff}').strip_prefix("<?xml") {
@@ -673,7 +680,7 @@ pub(super) fn rooted(graph: &[BTreeSet<usize>], direct: &BTreeSet<usize>) -> Opt
 }
 
 pub(super) fn sort(packages: &mut [Package]) {
-    fn order(pkg: &Package) -> (u8, &str, &str) {
+    fn order(pkg: &Package) -> (u8, &str, &str, Option<&str>) {
         let role = match pkg.relationship.as_deref() {
             Some("root") => 0,
             Some("workspace") => 1,
@@ -687,6 +694,7 @@ pub(super) fn sort(packages: &mut [Package]) {
                 .get("Version")
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
+            pkg.id.as_deref(),
         )
     }
     packages.sort_by(|a, b| order(a).cmp(&order(b)));
@@ -1167,8 +1175,12 @@ fn licenses(packages: &[Package]) -> Option<Vec<Value>> {
         let Some(licenses) = p.metadata.get("Licenses") else {
             continue;
         };
-        for license in license::choices(licenses)? {
-            results.push(json!({"Name":license.name,"PkgName":p.metadata["Name"],"Severity":license.severity,"Category":license.category}));
+        license::choices(licenses)?;
+        for name in licenses.as_array()? {
+            results.push(licensing::result(
+                p.metadata["Name"].as_str()?,
+                name.as_str()?,
+            )?);
         }
     }
     Some(results)
