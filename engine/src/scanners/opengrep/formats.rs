@@ -18,6 +18,7 @@ mod c;
 mod docker;
 mod go;
 mod hcl;
+mod javascript;
 mod jvm;
 mod matcher;
 mod php;
@@ -77,6 +78,45 @@ pub(super) const GO: &[&str] = &[
     "go-cors-any-origin-credentials",
     "go-world-writable-permissions",
 ];
+pub(super) const JAVASCRIPT: &[&str] = &[
+    "node-command-injection",
+    "node-code-injection",
+    "node-sql-injection",
+    "node-nosql-injection",
+    "node-path-traversal",
+    "node-ssrf",
+    "node-open-redirect",
+    "node-reflected-xss",
+    "dom-xss",
+    "node-regex-injection",
+    "js-dynamic-function",
+    "node-https-legacy-minimum",
+    "node-https-request-tls",
+    "node-global-tls",
+    "node-https-agent-tls",
+    "node-tls-client",
+    "react-dangerous-html",
+    "angular-trust-bypass",
+    "node-unsafe-deserialization",
+    "node-xml-external-entities",
+    "node-weak-hash",
+    "node-password-fast-hash",
+    "node-weak-cipher",
+    "node-insecure-random",
+    "jwt-none-algorithm",
+    "jwt-ignore-expiration",
+    "jwt-hardcoded-secret",
+    "express-session-hardcoded-secret",
+    "node-cookie-insecure",
+    "express-cors-any-origin-credentials",
+    "helmet-protection-disabled",
+    "node-tls-options-unverified",
+    "node-sensitive-logging",
+    "frontend-env-secret",
+    "postmessage-any-origin",
+    "electron-insecure-webpreferences",
+];
+
 const JVM: [&str; 8] = [
     "jvm-weak-hash",
     "jvm-weak-cipher",
@@ -275,7 +315,7 @@ pub(super) const YAML: &[&str] = &[
 ];
 
 static STATE: LazyLock<State<'static>> = LazyLock::new(State::default);
-pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 12]> = LazyLock::new(|| formats(&STATE));
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 13]> = LazyLock::new(|| formats(&STATE));
 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
@@ -298,29 +338,30 @@ pub(crate) struct Format<'a> {
     state: &'a State<'a>,
 }
 
-pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 12] {
+pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 13] {
     use Language::*;
     [
-        Bash, C, Docker, Go, Java, Json, Kotlin, Php, Python, Ruby, Terraform, Yaml,
+        Bash, C, Docker, Go, Java, JavaScript, Json, Kotlin, Php, Python, Ruby, Terraform, Yaml,
     ]
     .map(|language| Format { language, state })
 }
 
 pub(super) fn owns(policies: &[&str]) -> bool {
     [
-        BASH, C, DOCKER, GO, JAVA, JSON, KOTLIN, PHP, PYTHON, RUBY, TERRAFORM, YAML,
+        BASH, C, DOCKER, GO, JAVA, JAVASCRIPT, JSON, KOTLIN, PHP, PYTHON, RUBY, TERRAFORM, YAML,
     ]
     .contains(&policies)
 }
 
 fn rules(language: Language) -> &'static [Rule] {
     use Language::*;
-    static ALL: [LazyLock<Vec<Rule>>; 12] = [
+    static ALL: [LazyLock<Vec<Rule>>; 13] = [
         LazyLock::new(|| load(BASH, Bash)),
         LazyLock::new(|| load(self::C, Language::C)),
         LazyLock::new(|| load(DOCKER, Docker)),
         LazyLock::new(|| load(GO, Go)),
         LazyLock::new(|| load(JAVA, Java)),
+        LazyLock::new(|| load(JAVASCRIPT, JavaScript)),
         LazyLock::new(|| load(JSON, Json)),
         LazyLock::new(|| load(KOTLIN, Kotlin)),
         LazyLock::new(|| load(PHP, Php)),
@@ -334,6 +375,8 @@ fn rules(language: Language) -> &'static [Rule] {
 
 fn flows(language: Language) -> &'static Flows {
     static GO: LazyLock<Flows> = LazyLock::new(|| load(self::GO, Language::Go));
+    static JAVASCRIPT: LazyLock<Flows> =
+        LazyLock::new(|| load(self::JAVASCRIPT, Language::JavaScript));
     static JAVA: LazyLock<Flows> = LazyLock::new(|| load(self::JAVA, Language::Java));
     static KOTLIN: LazyLock<Flows> = LazyLock::new(|| load(self::KOTLIN, Language::Kotlin));
     static PHP: LazyLock<Flows> = LazyLock::new(|| load(self::PHP, Language::Php));
@@ -346,6 +389,7 @@ fn flows(language: Language) -> &'static Flows {
     match language {
         Language::Go => &GO,
         Language::Java => &JAVA,
+        Language::JavaScript => &JAVASCRIPT,
         Language::Php => &PHP,
         Language::Python => &PYTHON,
         Language::Ruby => &RUBY,
@@ -394,6 +438,7 @@ impl Provider for Format<'_> {
             Language::Docker => DOCKER,
             Language::Go => GO,
             Language::Java => JAVA,
+            Language::JavaScript => JAVASCRIPT,
             Language::Json => JSON,
             Language::Kotlin => KOTLIN,
             Language::Php => PHP,
@@ -419,6 +464,10 @@ impl Provider for Format<'_> {
             }
             Language::Go => ext == "go" && !name.ends_with("_test.go"),
             Language::Java => ext == "java",
+            Language::JavaScript => {
+                crate::parsers::js::EXTENSIONS.contains(&ext)
+                    || crate::parsers::ts::EXTENSIONS.contains(&ext)
+            }
             Language::Kotlin => matches!(ext, "kt" | "kts" | "ktm"),
             // Both policies name their files.
             Language::Json => matches!(
@@ -446,6 +495,11 @@ impl Provider for Format<'_> {
         if self.language == Language::Ruby && std::str::from_utf8(src).is_err() {
             return None;
         }
+        let invalid = if self.language == Language::JavaScript {
+            std::str::from_utf8(src).err().map(|e| e.valid_up_to())
+        } else {
+            None
+        };
         // In PHP an identifier can contain any non-ASCII byte.
         let src = if self.language == Language::Php {
             decoded(src, '_')
@@ -477,12 +531,24 @@ impl Provider for Format<'_> {
             }
             Language::Go
             | Language::Java
+            | Language::JavaScript
             | Language::Kotlin
             | Language::Php
             | Language::Python
             | Language::Ruby => {
                 let (root, error, program) = match self.language {
                     Language::Go => go::parse(&src, deadline)?,
+                    Language::JavaScript => {
+                        let ext = rel.rsplit_once('.')?.1;
+                        if invalid.is_none()
+                            && !src.contains('\0')
+                            && javascript::irrelevant(&src, ext, deadline)
+                        {
+                            return Some(Vec::new());
+                        }
+                        let (root, error, program) = javascript::parse(&src, ext, deadline)?;
+                        (root, invalid.into_iter().chain(error).min(), program)
+                    }
                     Language::Php => php::parse(&src, deadline)?,
                     Language::Python => python::parse(&src, deadline)?,
                     Language::Ruby => ruby::parse(&src, deadline)?,
@@ -507,6 +573,20 @@ impl Provider for Format<'_> {
             }
         };
         let mut found = search(rules(self.language), self.language, rel, &src, &roots)?;
+        if self.language == Language::JavaScript {
+            // The old structural provider located expressions without their template delimiters.
+            found = found
+                .into_iter()
+                .map(|(start, end, rule)| {
+                    let text = &src[start..end];
+                    if text.starts_with("${") && text.ends_with('}') {
+                        (start + 2, end - 1, rule)
+                    } else {
+                        (start, end, rule)
+                    }
+                })
+                .collect();
+        }
         found.extend(followed);
         if self.language == Language::Python {
             let valid = self.state.trees.is_some_and(|trees| {
@@ -520,7 +600,7 @@ impl Provider for Format<'_> {
         let position = |at: usize| {
             let line = lines.partition_point(|end| *end < at);
             let start = line.checked_sub(1).map_or(0, |i| lines[i] + 1);
-            let column = if self.language == Language::Php {
+            let column = if matches!(self.language, Language::Php | Language::JavaScript) {
                 at - start
             } else {
                 src[start..at].chars().count()

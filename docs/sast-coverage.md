@@ -238,11 +238,12 @@ constant propagation and taint tracking. Paikata uses it as follows:
   conditions passed through an `interface{}` parameter, and URLs built from
   configuration. Revisit when a newer Opengrep bounds the analysis.
 
-The JavaScript and TypeScript taint policies are evaluated by
-[engine/src/scanners/opengrep/javascript/taint.rs](../engine/src/scanners/opengrep/javascript/taint.rs), which
-mirrors their rules.yaml definitions and Opengrep's taint semantics for them;
-rules.yaml stays the reference, and Opengrep applies them to files the native
-pass can't parse. See [the comparison](../tests/small-jobs.md#native-javascript-taint-policies).
+The [JavaScript and TypeScript front end](../engine/src/scanners/opengrep/formats/javascript.rs)
+lowers 26 structural policies and ten taint policies from `rules.yaml` for the
+shared Rust engine. The [flow pass](../engine/src/scanners/opengrep/formats/javascript/program.rs)
+handles calls, closures and destructuring within one file. Once selected,
+a file stays on this path even on a syntax error. Independent matches
+survive, but the scan is incomplete. See [the comparison](../tests/small-jobs.md#javascript-and-typescript-on-the-shared-engine).
 
 The [PHP front end](../engine/src/scanners/opengrep/formats/php.rs)
 lowers PHP source and the 20 existing policies into the shared matcher.

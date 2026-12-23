@@ -167,7 +167,10 @@ fn annotated(root: &Path) -> BTreeSet<(String, String, usize)> {
 #[test]
 fn fixtures_match_their_annotations() {
     let root = fixtures();
-    let expected = annotated(&root);
+    let mut expected = annotated(&root);
+    for id in ["js-dynamic-function", "node-code-injection"] {
+        expected.insert(("malformed/typescript/broken.ts".into(), id.into(), 2));
+    }
     assert!(expected.len() > 40, "{}", expected.len());
     let complete = analyse(&root, 4);
     let native: BTreeSet<_> = complete
@@ -187,23 +190,63 @@ fn fixtures_match_their_annotations() {
 }
 
 #[test]
-fn uncertain_bindings_stay_with_opengrep() {
-    for source in [
-        "let off = false; if (enabled) { off = true; } new https.Agent({rejectUnauthorized: off});",
-        "const off = true; { const off = false; } new https.Agent({rejectUnauthorized: off});",
-        "{ const off = false; } new https.Agent({rejectUnauthorized: off});",
-        "const {deserialize: unpack} = require('cryo'); unpack(input);",
+fn uncertain_bindings_match_recorded_opengrep_results() {
+    for (source, expected) in [
+        (
+            "let off = false; if (enabled) { off = true; } new https.Agent({rejectUnauthorized: off});",
+            None,
+        ),
+        (
+            "const off = true; { const off = false; } new https.Agent({rejectUnauthorized: off});",
+            Some((41, 83)),
+        ),
+        (
+            "{ const off = false; } new https.Agent({rejectUnauthorized: off});",
+            Some((23, 65)),
+        ),
+        (
+            "const {deserialize: unpack} = require('cryo'); unpack(input);",
+            None,
+        ),
     ] {
-        assert!(
-            javascript()
-                .analyse(
-                    Path::new("app.ts"),
-                    source.as_bytes(),
-                    Instant::now() + Duration::from_secs(30)
-                )
-                .is_none()
-        );
+        let matches = javascript()
+            .analyse(
+                Path::new("app.ts"),
+                source.as_bytes(),
+                Instant::now() + Duration::from_secs(30),
+            )
+            .unwrap();
+        let expected = expected.map(|(start, end)| Match {
+            rule: "node-https-agent-tls",
+            start,
+            end,
+            line: 1,
+            column: start + 1,
+        });
+        assert_eq!(matches, expected.as_slice());
     }
+}
+
+#[test]
+fn malformed_typescript_preserves_the_match_range() {
+    let source = b"app.get('/', (req, res) => {\n  res.send(req.query.q)\n";
+    let matches = javascript()
+        .analyse(
+            Path::new("broken.ts"),
+            source,
+            Instant::now() + Duration::from_secs(30),
+        )
+        .unwrap();
+    assert_eq!(
+        matches,
+        [Match {
+            rule: "node-reflected-xss",
+            start: 40,
+            end: 51,
+            line: 2,
+            column: 12,
+        }]
+    );
 }
 
 #[test]
@@ -233,28 +276,35 @@ fn matches_are_sorted_and_inside_the_file() {
 
 #[test]
 fn truncated_and_damaged_files_never_panic() {
-    let provider = javascript();
-    let deadline = Instant::now() + Duration::from_secs(600);
-    let mut files = sources(&corpus());
-    files.extend(sources(&fixtures()));
-    let mut analysed = 0;
-    for path in files {
-        let src = std::fs::read(&path).unwrap();
-        let rel = Path::new(path.file_name().unwrap());
-        let step = (src.len() / 12).max(1);
-        for cut in (0..src.len()).step_by(step) {
-            for damaged in [
-                src[..cut].to_vec(),
-                [&src[..cut], b"(){[`'\"".as_slice(), &src[cut..]].concat(),
-            ] {
-                if let Some(matches) = provider.analyse(rel, &damaged, deadline) {
-                    assert!(matches.iter().all(|m| m.end <= damaged.len()));
-                    analysed += 1;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let provider = javascript();
+            let deadline = Instant::now() + Duration::from_secs(600);
+            let mut files = sources(&corpus());
+            files.extend(sources(&fixtures()));
+            let mut analysed = 0;
+            for path in files {
+                let src = std::fs::read(&path).unwrap();
+                let rel = Path::new(path.file_name().unwrap());
+                let step = (src.len() / 12).max(1);
+                for cut in (0..src.len()).step_by(step) {
+                    for damaged in [
+                        src[..cut].to_vec(),
+                        [&src[..cut], b"(){[`'\"".as_slice(), &src[cut..]].concat(),
+                    ] {
+                        if let Some(matches) = provider.analyse(rel, &damaged, deadline) {
+                            assert!(matches.iter().all(|m| m.end <= damaged.len()));
+                            analysed += 1;
+                        }
+                    }
                 }
             }
-        }
-    }
-    assert!(analysed > 500, "{analysed}");
+            assert!(analysed > 500, "{analysed}");
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]

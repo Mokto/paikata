@@ -338,7 +338,6 @@ pub trait Provider: Sync {
 }
 
 const LANGUAGES: &[&dyn Provider] = &[
-    &crate::scanners::opengrep::javascript::JavaScript,
     &crate::scanners::opengrep::rust::Rust(None),
     &crate::scanners::opengrep::csharp::CSharp,
 ];
@@ -597,14 +596,18 @@ mod tests {
         let complete = &results[selects("app.js").unwrap()];
         let python = &results[selects("app.py").unwrap()];
         let files: Vec<_> = complete.keys().filter_map(|p| p.to_str()).collect();
-        assert_eq!(files, ["app.js", "empty.ts"]);
+        assert_eq!(files, ["app.js", "broken.ts", "empty.ts"]);
+        assert_eq!(
+            complete[Path::new("broken.ts")][0].rule,
+            "node-reflected-xss"
+        );
         let files: Vec<_> = python.keys().filter_map(|p| p.to_str()).collect();
         assert_eq!(files, ["app.py", "db.py"]);
         assert_eq!(complete[Path::new("app.js")][0].rule, "node-reflected-xss");
     }
 
     #[test]
-    fn oversized_and_non_utf8_files_stay_with_the_tool() {
+    fn javascript_reads_damaged_files_but_not_oversized_ones() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let big = format!("// {}\n", "x".repeat(Tool::Opengrep.max_bytes() as usize));
@@ -614,8 +617,14 @@ mod tests {
         let providers: Vec<_> = providers(Tool::Opengrep).collect();
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
         let results = analyse(root, Tool::Opengrep, &providers, 1, deadline);
-        let complete = &results[0];
-        assert_eq!(complete.keys().collect::<Vec<_>>(), [Path::new("ok.js")]);
+        let js = providers
+            .iter()
+            .position(|p| p.selects(Path::new("ok.js")))
+            .unwrap();
+        assert_eq!(
+            results[js].keys().collect::<Vec<_>>(),
+            [Path::new("latin1.js"), Path::new("ok.js")]
+        );
     }
 
     /// Answers `x` for `.txt` files, and leaves files containing `skip` to the tool.

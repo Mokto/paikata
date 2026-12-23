@@ -14,7 +14,6 @@ use std::{
 
 pub(crate) mod csharp;
 pub(crate) mod formats;
-pub(crate) mod javascript;
 mod python;
 pub(crate) mod rust;
 use super::perl;
@@ -127,22 +126,22 @@ impl Sast {
             match shebang(&entry.path()) {
                 Some(Shebang::Shell) => {
                     self.scripts.push(entry.path());
-                    self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
+                    self.javascript_targets_unknown |= uncertain_script(&entry.path());
                     ext = "sh";
                 }
                 Some(Shebang::Python) => {
                     self.python_scripts.push(entry.path());
-                    self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
+                    self.javascript_targets_unknown = true;
                     ext = "py";
                 }
                 Some(Shebang::Php) => {
                     self.php_scripts.push(entry.path());
-                    self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
+                    self.javascript_targets_unknown = true;
                     ext = "php";
                 }
                 Some(Shebang::Ruby) => {
                     self.ruby_scripts.push(entry.path());
-                    self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
+                    self.javascript_targets_unknown = true;
                     ext = "rb";
                 }
                 Some(Shebang::Perl) if ext.is_empty() => return,
@@ -241,6 +240,23 @@ impl Analysis for Sast {
     }
 }
 
+fn uncertain_script(path: &Path) -> bool {
+    let mut prefix = Vec::new();
+    if crate::regular_file(path)
+        .ok()
+        .and_then(|f| f.take(256).read_to_end(&mut prefix).ok())
+        .is_none()
+    {
+        return true;
+    }
+    let header = prefix.split(|b| *b == b'\n').next().unwrap_or_default();
+    header.starts_with(b"#!")
+        && !matches!(
+            header,
+            b"#!/bin/sh" | b"#!/bin/bash" | b"#!/usr/bin/env sh" | b"#!/usr/bin/env bash"
+        )
+}
+
 fn targets(
     provider: &dyn providers::Provider,
     root: &Path,
@@ -314,20 +330,26 @@ impl Sast {
                 providers.clear();
                 Vec::new()
             });
-        let mut javascript_paths = Vec::new();
-        if providers.iter().any(|p| p.policies() == javascript::RULES) {
-            if !self.javascript_targets_unknown
-                && let Some(files) = javascript::targets(root, &paths, deadline)
-            {
-                javascript_paths = files;
-            } else {
-                providers.retain(|p| p.policies() != javascript::RULES);
-            }
-        }
         let mut native_paths = Vec::new();
         providers.retain(|&provider| {
             if provider.policies() == csharp::RULES {
                 return self.csharp_present;
+            }
+            if provider.policies() == formats::JAVASCRIPT
+                && (self.javascript_targets_unknown
+                    || paths
+                        .iter()
+                        .filter(|p| p.extension().is_some_and(|e| e == "cjs"))
+                        .any(|p| {
+                            let mut prefix = [0; 2];
+                            Instant::now() >= deadline
+                                || crate::regular_file(&root.join(p))
+                                    .and_then(|mut file| Ok(file.read(&mut prefix)?))
+                                    .is_err()
+                                || prefix == *b"#!"
+                        }))
+            {
+                return false;
             }
             // Without complete discovery Opengrep selects the files.
             if formats::owns(provider.policies()) {
@@ -425,11 +447,11 @@ impl Sast {
             }
         }
         gaps.sort_unstable();
-        if !javascript_paths.is_empty() || !native_paths.is_empty() {
+        if !native_paths.is_empty() {
             data["paths"]["scanned"]
                 .as_array_mut()
                 .context("missing scanned paths")?
-                .extend(javascript_paths.into_iter().chain(native_paths));
+                .extend(native_paths);
         }
         if !native_python && let Some(rows) = data["results"].as_array_mut() {
             python::refine(root, rows, deadline);
@@ -465,7 +487,11 @@ impl Sast {
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
             let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-            let paths: BTreeSet<_> = errors.iter().filter_map(repairable).collect();
+            let paths: BTreeSet<_> = errors
+                .iter()
+                .filter_map(repairable)
+                .filter(|path| !path.ends_with(".ts") || !native.contains(formats::JAVASCRIPT[0]))
+                .collect();
             let copies: Vec<_> = paths
                 .into_iter()
                 .take(64)
@@ -660,17 +686,6 @@ fn metadata(id: &str) -> Option<(&'static str, &'static str, Option<&'static str
     ))
 }
 
-fn finding(n: tree_sitter::Node, rule: &'static str) -> providers::Match {
-    let point = n.start_position();
-    providers::Match {
-        start: n.start_byte(),
-        end: n.end_byte(),
-        rule,
-        line: point.row + 1,
-        column: point.column + 1,
-    }
-}
-
 fn native_match(path: &Path, m: &providers::Match) -> Result<Value> {
     let (message, severity, cwe) = metadata(m.rule).context("missing rule metadata")?;
     Ok(serde_json::json!({
@@ -797,32 +812,6 @@ impl Native<'_> {
                         .chain(status[previous..].iter().filter_map(|e| e["path"].as_str()))
                     {
                         missing.remove(path);
-                    }
-                    if let Some(i) = self
-                        .providers
-                        .iter()
-                        .position(|p| p.policies() == javascript::RULES)
-                        && let Some(skipped) = report["paths"]["skipped"].as_array()
-                    {
-                        let mut gaps = Vec::new();
-                        for entry in skipped {
-                            if let Some(path) = entry["path"].as_str()
-                                && fallback[i].contains(path)
-                                && missing.remove(path)
-                                && skip_gap(entry).is_some()
-                            {
-                                gaps.push(entry.clone());
-                            }
-                        }
-                        if !gaps.is_empty() {
-                            if data["paths"]["skipped"].is_null() {
-                                data["paths"]["skipped"] = Value::Array(Vec::new());
-                            }
-                            data["paths"]["skipped"]
-                                .as_array_mut()
-                                .context("invalid skipped paths")?
-                                .extend(gaps);
-                        }
                     }
                     status.extend(
                         missing
@@ -1814,7 +1803,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter(|r| r.contains("\n    languages: [javascript, typescript]\n"))
         .filter_map(|r| r.lines().next())
         .collect();
-    assert_eq!(javascript, javascript::RULES.iter().copied().collect());
+    assert_eq!(javascript, formats::JAVASCRIPT.iter().copied().collect());
     let python: BTreeSet<_> = RULES
         .split("\n  - id: ")
         .filter(|r| r.contains("\n    languages: [python]"))
@@ -1932,23 +1921,23 @@ fn native_policies_come_from_the_embedded_rules() {
 #[test]
 fn preserves_native_findings_when_fallback_runs_out_of_time() -> Result<()> {
     let ctx = crate::fixture();
-    let provider = javascript::JavaScript;
+    let provider = rust::Rust(None);
     let analysis = [providers::Complete::from([(
-        "app.js".into(),
+        "app.rs".into(),
         vec![providers::Match {
             start: 0,
             end: 15,
-            rule: "js-dynamic-function",
+            rule: rust::RULES[0],
             line: 1,
             column: 1,
         }],
     )])];
     let native = Native {
         providers: &[&provider],
-        policies: &BTreeSet::from(["js-dynamic-function"]),
+        policies: &BTreeSet::from([rust::RULES[0]]),
         analysis: &analysis,
     };
-    let mut data = serde_json::json!({"results": [], "paths": {"scanned": ["/data/repo/app.js", "/data/repo/fallback.ts"]}});
+    let mut data = serde_json::json!({"results": [], "paths": {"scanned": ["/data/repo/app.rs", "/data/repo/fallback.rs"]}});
     let err = native
         .merge(
             &ctx,
@@ -1961,7 +1950,7 @@ fn preserves_native_findings_when_fallback_runs_out_of_time() -> Result<()> {
     assert_eq!(crate::Reason::classify(&err), crate::Reason::Timeout);
     let findings = parse(&ctx, &data)?;
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0].file.as_deref(), Some("app.js"));
+    assert_eq!(findings[0].file.as_deref(), Some("app.rs"));
     Ok(())
 }
 
