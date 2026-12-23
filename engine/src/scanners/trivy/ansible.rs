@@ -68,7 +68,7 @@ fn document(text: &str) -> Option<Node> {
     }
     let options = granit_parser::options! { flow_nesting_limit: 64, block_nesting_limit: 64 };
     let mut stack: Vec<Open> = Vec::new();
-    let mut nulls = Vec::new();
+    let mut nulls = BTreeSet::new();
     for event in Parser::new_from_str_with_options(text, options).take(1_000_000) {
         let (event, _) = event.ok()?;
         // yaml.v3 decodes a binary key or name from base64.
@@ -83,7 +83,7 @@ fn document(text: &str) -> Option<Node> {
                 ..
             } => {
                 if style.is_plain() && matches!(&*value, "" | "~" | "null" | "Null" | "NULL") {
-                    nulls.push(anchor_id);
+                    nulls.insert(anchor_id);
                     Node::Null
                 } else {
                     Node::Scalar(value.into_owned())
@@ -110,6 +110,7 @@ fn document(text: &str) -> Option<Node> {
             None => return Some(node),
             Some(Open::Seq(items)) => items.push(node),
             Some(Open::Map(fields, key)) => match key.take() {
+                None if matches!(node, Node::Alias | Node::Null) => return None,
                 None => *key = Some(node),
                 Some(name) => {
                     // Trivy reads `{{ name }}` without quotes as a template.
@@ -166,10 +167,16 @@ fn loads(node: &Node, top: bool, out: &mut Loads) -> Option<()> {
                     "roles" | "dependencies" => {
                         if let Node::Seq(items) = value {
                             for item in items {
-                                match item.get("role").unwrap_or(item) {
-                                    Node::Alias => return None,
-                                    role => out.listed.extend(role.text().map(str::to_owned)),
-                                }
+                                let role = match item {
+                                    Node::Map(_) if item.get("<<").is_none() => {
+                                        match item.get("role") {
+                                            Some(name) => name.text()?,
+                                            None => "",
+                                        }
+                                    }
+                                    _ => item.text()?,
+                                };
+                                out.listed.push(role.to_owned());
                             }
                         }
                         true
@@ -196,11 +203,20 @@ fn loads(node: &Node, top: bool, out: &mut Loads) -> Option<()> {
                             Some(Node::Alias) => None,
                             field => Some(field.and_then(Node::text).unwrap_or_default()),
                         };
-                        let (role, mut from) = (field("name")?, field("tasks_from")?);
-                        if from.is_empty() {
-                            from = "main";
-                        }
+                        let (role, from) = (field("name")?, field("tasks_from")?);
                         if !role.is_empty() {
+                            // Trivy defaults non-strings and empty rendered names to main.
+                            let from = if from.is_empty() { "main" } else { from };
+                            if from.len() > 4096
+                                || !from.starts_with(|c: char| c.is_ascii_alphabetic())
+                                || from.contains(['{', '}', '\n', '\r'])
+                                || from.split('/').any(|p| p == "..")
+                                || ["true", "false"]
+                                    .iter()
+                                    .any(|b| from.eq_ignore_ascii_case(b))
+                            {
+                                return None;
+                            }
                             out.roles.push((role.to_owned(), from.to_owned()));
                         }
                     }
@@ -250,8 +266,6 @@ fn yaml(path: &str) -> bool {
 enum Step {
     Playbook(String),
     Tasks(String),
-    /// A role with its dependencies.
-    Role(String),
     /// A role's task file, which brings its dependencies' tasks.
     RoleTasks(String, String),
 }
@@ -263,7 +277,9 @@ struct Tree<'a> {
     /// Folders with `tasks` or `meta`.
     roles: BTreeSet<String>,
     budget: u64,
-    parsed: HashMap<String, Option<Rc<Loads>>>,
+    // Limit candidate paths before allocating the edges, including fan-out across playbooks.
+    candidates: usize,
+    parsed: HashMap<String, Rc<Loads>>,
     /// Names assigned somewhere, once a template needs them.
     names: Option<BTreeSet<String>>,
 }
@@ -271,10 +287,17 @@ struct Tree<'a> {
 impl Tree<'_> {
     fn bytes(&mut self, path: &str) -> Option<Vec<u8>> {
         let path = self.root.join(path);
-        if path.symlink_metadata().ok()?.len() == 0 {
-            return Some(Vec::new());
+        use std::io::Read;
+        let limit = self.budget.min(16 << 20);
+        let mut data = Vec::new();
+        crate::regular_file(&path)
+            .ok()?
+            .take(limit + 1)
+            .read_to_end(&mut data)
+            .ok()?;
+        if data.len() as u64 > limit {
+            return None;
         }
-        let data = crate::evidence(&path, self.budget.min(16 << 20)).ok()?;
         self.budget -= data.len() as u64;
         Some(data)
     }
@@ -288,15 +311,13 @@ impl Tree<'_> {
 
     fn loads(&mut self, path: &str) -> Option<Rc<Loads>> {
         if let Some(known) = self.parsed.get(path) {
-            return known.clone();
+            return Some(known.clone());
         }
-        let loads = self.read(path).and_then(|text| {
-            let mut out = Loads::default();
-            loads(&document(&text)?, true, &mut out)?;
-            Some(Rc::new(out))
-        });
-        self.parsed.insert(path.to_owned(), loads.clone());
-        loads
+        let mut out = Loads::default();
+        loads(&document(&self.read(path)?)?, true, &mut out)?;
+        let result = Rc::new(out);
+        self.parsed.insert(path.to_owned(), result.clone());
+        Some(result)
     }
 
     /// The files a path with one of these extensions could name.
@@ -317,18 +338,21 @@ impl Tree<'_> {
             }
             // Without fixed text, any file is possible.
             Rendered::Ending(tail) if tail.is_empty() => None,
-            Rendered::Ending(tail) => Some(
-                self.files
-                    .iter()
-                    .filter(|p| {
-                        extensions.iter().any(|ext| {
-                            p.strip_suffix(ext)
-                                .is_some_and(|p| format!("/{p}").ends_with(&tail))
+            Rendered::Ending(tail) => {
+                self.candidates = self.candidates.checked_sub(self.files.len())?;
+                Some(
+                    self.files
+                        .iter()
+                        .filter(|p| {
+                            extensions.iter().any(|ext| {
+                                p.strip_suffix(ext)
+                                    .is_some_and(|p| format!("/{p}").ends_with(&tail))
+                            })
                         })
-                    })
-                    .cloned()
-                    .collect(),
-            ),
+                        .cloned()
+                        .collect(),
+                )
+            }
         }
     }
 
@@ -344,16 +368,20 @@ impl Tree<'_> {
                 Rendered::Nothing => return Some(Vec::new()),
                 Rendered::Text(name) => name,
                 Rendered::Ending(tail) => {
-                    let ending = |r: &&String| format!("/{r}").ends_with(&tail);
+                    self.candidates = self.candidates.checked_sub(self.roles.len())?;
+                    // A Galaxy collection can strip the namespace and collection from the name.
+                    let leaf = tail.rsplit('.').next()?;
+                    let ending = |r: &&String| format!("/{r}").ends_with(leaf);
                     return Some(self.roles.iter().filter(ending).cloned().collect());
                 }
             },
             false => name.to_owned(),
         };
         // Trivy would read an absolute path outside the tree.
-        if name.starts_with('/') {
+        if name.starts_with('/') || name.len() > 4096 {
             return None;
         }
+        self.candidates = self.candidates.checked_sub(plays.len())?;
         let mut out = Vec::new();
         for play in plays {
             if name.starts_with('.') {
@@ -371,34 +399,38 @@ impl Tree<'_> {
 
     /// What a template can become. `None` keeps Trivy.
     fn render(&mut self, value: &str) -> Option<Rendered> {
-        // Jinja drops one final newline.
-        let value = value.trim_end_matches('\n');
-        if !value.contains("{{") && !value.contains("{#") {
+        if value.len() > 4096
+            || value.contains(['\r', '\n'])
+            || value.contains("{#")
+            || value.contains("{%")
+        {
+            return None;
+        }
+        if !value.contains("{{") {
             return Some(Rendered::Text(value.to_owned()));
         }
         static PLAIN: LazyLock<regex::Regex> = LazyLock::new(|| {
-            let arguments = r#"\((?:[^()'"]|'[^']*'|"[^"]*")*\)"#;
-            let index = r#"\[(?:'\w*'|"\w*"|\d+)\]"#;
-            regex::Regex::new(&format!(
-                r"^\s*([A-Za-z_]\w*)(?:\.\w+|{index}|{arguments})*((?:\s*\|\s*\w+(?:{arguments})?)*)\s*$"
-            ))
+            regex::Regex::new(r#"^\s*([A-Za-z_]\w*)(?:\.\w+|\[(?:'\w*'|"\w*"|\d+)\])*(?:\s*\|\s*(?:lower|upper))*\s*$"#).unwrap()
+        });
+        static LOOKUP: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(
+                r#"^\s*lookup\((?:'\w+'|"\w+"|\w+|[,\s])*\)(?:\s*\|\s*basename)?\s*$"#,
+            )
             .unwrap()
         });
-        let mut rest = value;
-        while let Some((_, after)) = rest.split_once("{{") {
-            let (expression, after) = after.split_once("}}")?;
-            // An undefined name is an error unless a filter replaces it, so Trivy loads nothing.
-            let filters = |all: &str| all.split('|').any(|f| f.trim_start().starts_with('d'));
-            if let Some(plain) = PLAIN.captures(expression)
-                && !filters(&plain[2])
-                && !self.defined(&plain[1])?
-            {
-                return Some(Rendered::Nothing);
-            }
-            rest = after;
-        }
-        if rest.contains("{#") {
+        let (_, after) = value.split_once("{{")?;
+        let (expression, rest) = after.split_once("}}")?;
+        if expression.contains(['{', '}']) || rest.contains(['{', '}']) {
             return None;
+        }
+        // Gonja uses StrictUndefined and Trivy registers no Ansible lookup plugins.
+        if LOOKUP.is_match(expression) {
+            return Some(Rendered::Nothing);
+        }
+        if let Some(plain) = PLAIN.captures(expression)
+            && !self.defined(&plain[1])?
+        {
+            return Some(Rendered::Nothing);
         }
         let tail = rest.rsplit("./").next().unwrap_or(rest);
         (!tail.ends_with(['.', '/']) && !tail.contains("//"))
@@ -410,10 +442,12 @@ impl Tree<'_> {
         if self.names.is_none() {
             static ASSIGNED: LazyLock<regex::Regex> =
                 LazyLock::new(|| regex::Regex::new(r#"([A-Za-z_]\w*)["']?\s*[:=]"#).unwrap());
-            static STATEMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
-                regex::Regex::new(
-                    r#"\{%[-+]?\s*(?:macro|call|include|import|from|extends)\b|\\(?:[xuU][^"\n]*|\r?\n[^"\n]*)"\s*:"#,
-                )
+            static UNCERTAIN: LazyLock<regex::Regex> = LazyLock::new(|| {
+                regex::Regex::new(concat!(
+                    r"(?m)\{%[-+]?\s*(?:macro|call|include|import|from|extends)\b",
+                    r"|(?:^|[\s,{])(?:\?\s|\*[\w-]+\s*:)",
+                    r#"|\\(?:[xuU][^"\n]*|\r?\n[^"\n]*)"\s*:|!!binary|%TAG|!<"#,
+                ))
                 .unwrap()
             });
             let mut names: BTreeSet<String> = [
@@ -446,10 +480,15 @@ impl Tree<'_> {
                 }
                 let text = String::from_utf8_lossy(&data);
                 // A value Trivy renders again could call itself; an escape could hide a name.
-                if STATEMENT.is_match(&text) {
+                if UNCERTAIN.is_match(&text) {
                     return None;
                 }
-                names.extend(ASSIGNED.captures_iter(&text).map(|c| c[1].to_owned()));
+                for capture in ASSIGNED.captures_iter(&text) {
+                    if names.len() >= 100_000 {
+                        return None;
+                    }
+                    names.insert(capture[1].to_owned());
+                }
             }
             self.names = Some(names);
         }
@@ -458,12 +497,14 @@ impl Tree<'_> {
 
     /// Everything one step resolves.
     fn next(&mut self, step: &Step, plays: &BTreeSet<String>) -> Option<Vec<Step>> {
+        self.candidates = self.candidates.checked_sub(1)?;
         const TASKS: [&str; 3] = [".yml", ".yaml", ""];
         let mut out = Vec::new();
         match step {
             Step::Playbook(path) | Step::Tasks(path) => {
                 let loads = self.loads(path)?;
                 let dir = parent(path);
+                self.candidates = self.candidates.checked_sub(loads.tasks.len())?;
                 for file in &loads.tasks {
                     out.extend(
                         self.matching(dir, file, &TASKS)?
@@ -473,14 +514,12 @@ impl Tree<'_> {
                 }
                 for (role, from) in &loads.roles {
                     for role in self.role(role, plays, true)? {
-                        out.push(Step::Role(role.clone()));
                         out.push(Step::RoleTasks(role, from.clone()));
                     }
                 }
                 if matches!(step, Step::Playbook(_)) {
                     for role in &loads.listed {
                         for role in self.role(role, plays, false)? {
-                            out.push(Step::Role(role.clone()));
                             out.push(Step::RoleTasks(role, "main".to_owned()));
                         }
                     }
@@ -493,26 +532,21 @@ impl Tree<'_> {
                     }
                 }
             }
-            Step::Role(role) | Step::RoleTasks(role, _) => {
+            Step::RoleTasks(role, from) => {
                 for meta in self.named(&join(role, "meta/main")?, &TASKS[..2]) {
                     let loads = self.loads(&meta)?;
                     for role in &loads.listed {
                         for role in self.role(role, plays, false)? {
-                            out.push(match step {
-                                Step::Role(_) => Step::Role(role),
-                                _ => Step::RoleTasks(role, "main".to_owned()),
-                            });
+                            out.push(Step::RoleTasks(role, "main".to_owned()));
                         }
                     }
                 }
-                if let Step::RoleTasks(_, from) = step {
-                    let dir = join(role, "tasks")?;
-                    out.extend(
-                        self.matching(&dir, from, &TASKS)?
-                            .into_iter()
-                            .map(Step::Tasks),
-                    );
-                }
+                let dir = join(role, "tasks")?;
+                out.extend(
+                    self.matching(&dir, from, &TASKS)?
+                        .into_iter()
+                        .map(Step::Tasks),
+                );
             }
         }
         Some(out)
@@ -593,12 +627,21 @@ fn configuration(text: &str) -> bool {
                 && !key.contains(['"', '`', '\''])
                 && !value.contains(['`', '\\'])
                 && !value.starts_with(['"', '\''])
-                && !(key.trim() == "inventory" && value.contains('%'))
+                && !(key.trim() == "inventory" && (value.contains('%') || value.starts_with('/')))
         })
 }
 
 pub(super) fn harmless(root: &Path) -> bool {
-    check(root).is_some()
+    std::env::var_os("ANSIBLE_CONFIG").is_none()
+        && std::env::var_os("DEFAULT_ROLES_PATH").is_none()
+        && !Path::new("/etc/ansible").try_exists().unwrap_or(true)
+        && std::env::var_os("HOME").is_none_or(|home| {
+            !Path::new(&home)
+                .join(".ansible.cfg")
+                .try_exists()
+                .unwrap_or(true)
+        })
+        && check(root).is_some()
 }
 
 fn check(root: &Path) -> Option<()> {
@@ -608,8 +651,10 @@ fn check(root: &Path) -> Option<()> {
     // YAML files by folder.
     let mut folders: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut pending = vec![(root.to_owned(), String::new())];
+    let mut remaining = 500_000usize;
     while let Some((dir, prefix)) = pending.pop() {
         for entry in std::fs::read_dir(&dir).ok()? {
+            remaining = remaining.checked_sub(1)?;
             let entry = entry.ok()?;
             let ty = entry.file_type().ok()?;
             let name = entry.file_name();
@@ -639,7 +684,9 @@ fn check(root: &Path) -> Option<()> {
                 pending.push((entry.path(), path));
             } else if ty.is_file() {
                 let ext = name.rsplit_once('.').map(|(_, ext)| ext);
-                if !matches!(ext, None | Some("yml" | "yaml" | "json" | "ini")) {
+                if name != "ansible.cfg"
+                    && !matches!(ext, None | Some("yml" | "yaml" | "json" | "ini"))
+                {
                     continue;
                 }
                 if yaml(name) {
@@ -657,6 +704,7 @@ fn check(root: &Path) -> Option<()> {
         files,
         roles,
         budget: 128 << 20,
+        candidates: 200_000,
         parsed: HashMap::new(),
         names: None,
     };
@@ -688,12 +736,7 @@ fn check(root: &Path) -> Option<()> {
             continue;
         }
         let path = join(dir, "ansible.cfg")?;
-        if root
-            .join(&path)
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file())
-            && !configuration(&tree.read(&path)?)
-        {
+        if tree.files.contains(&path) && !configuration(&tree.read(&path)?) {
             return None;
         }
     }
@@ -701,18 +744,19 @@ fn check(root: &Path) -> Option<()> {
         if within(dir) {
             continue;
         }
-        let mut entries = entries.clone();
-        if !anchors.contains(dir) {
-            // Trivy parses each file as a playbook, and one with hosts makes the folder a project.
-            entries.retain(|path| match tree.read(path) {
-                Some(text) => !super::yaml::not_playbook(&text),
-                None => true,
-            });
+        // One play with hosts makes every sibling YAML file a potential entry point.
+        if !projects.contains(dir)
+            && entries.iter().all(|path| {
+                tree.read(path)
+                    .is_some_and(|text| super::yaml::not_playbook(&text))
+            })
+        {
+            continue;
         }
-        let plays = tree.plays(&entries)?;
+        let plays = tree.plays(entries)?;
         let mut done = HashMap::new();
         for entry in entries {
-            tree.walk(Step::Playbook(entry), &plays, &mut done, 0)?;
+            tree.walk(Step::Playbook(entry.clone()), &plays, &mut done, 0)?;
         }
     }
     Some(())
@@ -729,7 +773,7 @@ fn only_projects_that_load_no_bucket_and_end_are_harmless() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        harmless(root.path())
+        check(root.path()).is_some()
     };
     let bucket = "- s3_bucket: {name: a}\n";
     let again = "- include_tasks: t.yml\n";
@@ -753,6 +797,56 @@ fn only_projects_that_load_no_bucket_and_end_are_harmless() {
                 "play.yml",
                 task("block: [{amazon.aws.s3_bucket: {}}]").as_str(),
             )],
+        ),
+        (
+            false,
+            vec![(
+                "play.yml",
+                "- hosts: all\n  tasks:\n  - name: &key s3_bucket\n    *key : {name: demo}\n",
+            )],
+        ),
+        (
+            false,
+            vec![
+                ("play.yml", "- hosts: all\n"),
+                ("other.yml", "- import_playbook: nested/t.yml\n"),
+                ("nested/t.yml", "- tasks: [{s3_bucket: {name: demo}}]\n"),
+            ],
+        ),
+        (
+            false,
+            vec![
+                (
+                    "play.yml",
+                    task("include_tasks: '{# {{ missing }} #}x/t.yml'").as_str(),
+                ),
+                ("x/t.yml", bucket),
+            ],
+        ),
+        (
+            false,
+            vec![
+                (
+                    "play.yml",
+                    task("include_role: {name: a, tasks_from: false}").as_str(),
+                ),
+                ("roles/a/tasks/main.yml", bucket),
+            ],
+        ),
+        (
+            false,
+            vec![
+                (
+                    "play.yml",
+                    "- hosts: all\n  vars: {ns: acme}\n  tasks:\n  - include_role: {name: '{{ ns }}.cloud.storage'}\n",
+                ),
+                ("galaxy.yml", "namespace: acme\nname: cloud\n"),
+                ("roles/storage/tasks/main.yml", bucket),
+            ],
+        ),
+        (
+            false,
+            vec![("ansible.cfg", "[defaults]\ninventory = /etc/hosts\n")],
         ),
         // Only what a play reaches counts.
         (

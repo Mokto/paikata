@@ -550,21 +550,18 @@ with tempfile.TemporaryDirectory() as working:
         # Rust adapts supported CloudFormation templates; the rest need Trivy.
         assert (root / "config-args").exists() != name.startswith("template."), name
         (repo / name).unlink()
-    # Trivy crashes on an empty task and rejects this setting. Unit tests cover includes that never
-    # end: Trivy overflows its stack for several seconds each time Paikata leaves out another file.
+    # Test cycles in Rust: isolating them here triggers repeated Trivy stack overflows.
     for name, body in [
         ("app/empty.yml", "- hosts: all\n  tasks:\n  -\n"),
         ("app/ansible.cfg", "[defaults]\ninventory\n"),
     ]:
         path = repo / name
-        before = path.read_text() if path.exists() else None
-        path.parent.mkdir(exist_ok=True)
         path.write_text(body)
         subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "out"], check=True)
         gap = json.loads((root / "out/findings.json").read_bytes())
-        assert [s for s in gap["failed_scopes"] if s.startswith("iac:")], name
+        assert any(s.startswith("iac:") for s in gap["failed_scopes"]), name
         forced(root, repo, "out")
-        path.unlink() if before is None else path.write_text(before)
+        path.unlink()
 
 
 for group in ("fail", "pass"):

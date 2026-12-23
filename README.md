@@ -1374,11 +1374,9 @@ template count as every file that could match, or as none when Trivy doesn't
 know the variable. A project stays with Trivy when Rust can't tell what it
 loads, and when Trivy would fail: it crashes on an empty task and on files or
 roles that include each other, and rejects some `ansible.cfg` files. Those
-must stay reported gaps. One intended difference: Trivy also reads Ansible
-configuration, inventories and roles from the scanner's own disk, through
-default locations such as `/etc/ansible` or absolute paths in a project. The
-Rust check ignores these, because they aren't part of the repository. A role
-named by a literal absolute path still goes to Trivy.
+must stay reported gaps. Rust does not read external inventories or roles.
+An absolute inventory path, a literal absolute role name, host Ansible
+configuration or an explicit `DEFAULT_ROLES_PATH` keeps Trivy in the scan.
 
 Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
 so other YAML and JSON produce no configuration findings. Rust marks a file
