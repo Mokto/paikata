@@ -5744,6 +5744,45 @@ CPU 219 → 197 ms, maximum RSS 103 MiB both; job wall 80 → 75 ms, within the
 62–99 ms spread. Reports were identical. Not measured: a quiet host, worker
 jobs and image build time.
 
+## Ansible projects
+
+On the [held-out Ansible panel](stateless.md#ansible-projects-on-unseen-repositories),
+14 of 23 complete scans stopped starting Trivy. Across those 14, the median
+paired saving was **348.8 ms wall, 442.1 ms CPU, 148.8 MiB peak process RSS
+and 101.1 MiB cgroup peak**. All 140 pairs were faster. These are the affected
+complete scans, not an average over all 42 repositories. The unchanged Express
+control was 0.3 ms slower by paired median (10 faster, 10 slower) and used
+1.0 ms less CPU, 0.5 MiB more RSS and 0.1 MiB less cgroup memory.
+
+Medians per build, `052d356` → `7ddd4a6`. Each pair ran `paikata scan --offline`
+in fresh arm64 Linux containers with two CPUs, 3 GiB and the same read-only
+advisory snapshots. Ten alternating pairs per repository, 20 for Express,
+after discarding one pair per input. The timer covers the CLI through report
+writing, not container startup or preparation of the single-commit snapshot.
+No full history, tracing or warm workers. CPU is the cgroup usage delta;
+RSS is the largest child process peak, not their sum. Cgroup `memory.peak`
+includes setup, the harness and charged cache. Each pair matched on JSON and
+SARIF bytes and the normalized CycloneDX graph. Paired savings above are
+medians of differences, not differences of the columns below.
+
+| Repository at revision | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| ansible-collections/ansible-consul `8e1b4d0df4d8` | 411.9 → 95.1 | 600.5 → 143.4 | 182.8 → 60.2 | 131.2 → 52.5 |
+| geerlingguy/ansible-collection-mac `2c57c6883946` | 380.6 → 10.7 | 463.9 → 19.2 | 178.2 → 27.5 | 116.3 → 16.9 |
+| geerlingguy/ansible-role-apache `e81915e791c3` | 322.9 → 10.3 | 389.3 → 17.7 | 178.3 → 27.7 | 120.6 → 17.0 |
+| geerlingguy/ansible-role-certbot `8180fe8c1aee` | 346.6 → 12.7 | 423.4 → 18.6 | 184.5 → 28.2 | 127.4 → 17.7 |
+| geerlingguy/ansible-role-docker `5daab495728f` | 338.3 → 9.2 | 413.5 → 16.0 | 175.9 → 27.4 | 115.0 → 17.0 |
+| geerlingguy/ansible-role-firewall `39abac594b45` | 345.9 → 9.8 | 429.0 → 15.5 | 192.8 → 27.5 | 130.7 → 17.0 |
+| geerlingguy/ansible-role-postgresql `3e6b4e683f37` | 352.3 → 11.6 | 432.3 → 18.8 | 191.9 → 27.4 | 142.2 → 17.5 |
+| githubixx/ansible-role-wireguard `531b9e4e63f5` | 360.1 → 13.7 | 441.4 → 28.8 | 195.0 → 29.8 | 136.4 → 20.1 |
+| lae/ansible-role-proxmox `bf0f207e5792` | 405.4 → 25.1 | 545.8 → 61.9 | 178.3 → 37.0 | 125.4 → 25.1 |
+| onemarcfifty/cheat-sheets `6caebd9a8db5` | 369.7 → 20.7 | 477.0 → 43.4 | 182.4 → 35.2 | 128.3 → 22.6 |
+| phansible/phansible `e86183a006df` | 426.5 → 93.4 | 665.6 → 207.4 | 188.1 → 55.8 | 154.0 → 63.7 |
+| rdbreak/rhcsa8env `b523d413e0f0` | 404.7 → 8.7 | 491.7 → 14.9 | 174.9 → 25.2 | 111.9 → 14.5 |
+| roots/trellis `d9b5cff854fc` | 417.4 → 88.5 | 614.8 → 146.9 | 188.9 → 54.3 | 139.0 → 49.6 |
+| wazuh/wazuh-ansible `66c9a42317ef` | 436.0 → 63.1 | 639.9 → 162.6 | 191.3 → 52.0 | 155.6 → 44.8 |
+| express (control) `4d9352bb2213` | 30.0 → 30.4 | 59.4 → 58.3 | 53.8 → 54.2 | 42.2 → 41.8 |
+
 ## Links and non-ASCII names in IaC discovery
 
 Any symlink or non-ASCII file name used to send the whole tree to `trivy

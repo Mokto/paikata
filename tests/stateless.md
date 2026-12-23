@@ -2265,6 +2265,95 @@ on the guiding panels, 16 stop at a package's version, licence or property, 15
 at packages only OSV found and 3 at a lock type.
 See the [timings](small-jobs.md#configuration-fallback-timings).
 
+## Ansible projects on unseen repositories
+
+**26 of 42 held-out repositories** scanned without starting Trivy, up from 3
+on `052d356`. Among the 23 complete scans the change was **3 to 17**. The
+same 19 scans stayed incomplete: 18 had dependency and malware gaps, four had
+source gaps and one had a configuration gap (overlapping). Configuration calls
+fell from 39 to 15. `ansible-lint` dropped that call but kept a package pass.
+The 15 remaining configuration fallback reasons were `unhandled` (8), `mixed`
+(4), `ansible` (2) and `plan` (1). These are the first reasons recorded, not
+a count of every blocker. OSV extraction and lookup are independent of Trivy.
+
+All 252 held-out jobs matched the baseline on exit status, incomplete scopes,
+finding and library counts, and JSON and SARIF bytes. Neither inventory-only
+jobs (40 of 42 without Trivy) nor saved rechecks (41 of 42) changed. A
+separate scan of all 84 held-out and development snapshots compared normalized
+CycloneDX inventories including dependency edges, plus JSON and SARIF bytes.
+All matched. See [timings for the 14 complete scans that dropped Trivy](small-jobs.md#ansible-projects).
+
+Previously an `ansible.cfg`, an include, an import or a role dependency
+sent the configuration check to Trivy. The [Rust loader](../engine/src/scanners/trivy/ansible.rs)
+now follows those references without running Ansible or Jinja. It can skip
+Trivy's Ansible checks when no reachable task uses `s3_bucket` and Trivy's
+loader can finish normally. That does not rule out other configuration or
+package checks starting Trivy.
+
+The development and held-out sets alternate by zero-based rank among the
+first 84 eligible, previously unused GitHub repositories with the `ansible`
+topic, ordered by stars (`stars:>100 size:<40000 pushed:>2026-01-01`, no
+forks or archived projects). Even ranks guided development. Odd ranks were
+reserved for measurement. These are offline snapshots with one synthetic
+commit and regular files only, not a random sample of hosted jobs.
+
+On the development set, scans without a Trivy command rose from 5 to 29,
+including 3 to 21 of the 23 complete scans. Configuration calls dropped from
+36 to 9. All 252 jobs matched `052d356` on exit status, incomplete scopes,
+library counts and report bytes (JSON and SARIF). Each repository ran in three
+modes: scan, inventory and saved recheck, each also with Trivy forced.
+
+On the 317 earlier repositories, scans without Trivy rose from 269 to 270
+(114 to 116 of 133 complete scans). `mac-dev-playbook` and
+`ansible-collection-hardening` no longer start Trivy. `netboot.xyz` no longer
+needs its configuration pass but still needs its package pass. `quarkdown`
+now starts Trivy because Rust can't parse a YAML list in a test fixture. It
+was already incomplete for unrelated checks. The same regression appears
+among the 20 controls with links retained, where 18 rather than 19 avoid
+Trivy. All 120 control jobs matched the baseline.
+
+Of the 1,902 earlier-panel jobs, 1,899 matched `052d356`. The exceptions were
+`freellmapi`'s forced scan and both rechecks using its forced inventory. Its
+ordinary scan was unchanged. For `marked` and `freellmapi`, [duplicate npm
+installations](#duplicate-npm-installations) still make forced and ordinary
+reports differ. On **each** build, 12 forced scans produced five reports for
+`marked` and two for `freellmapi`; four ordinary scans produced one per input.
+Only dependency evidence and, for `marked`, remediation varied. Fingerprints
+and order stayed identical. The seven graph differences in the 334 isolated
+locks were the same seven npm source locks as before.
+
+A separate comparison used Trivy 0.77.0's Ansible loader, not the full scanner.
+The Rust check could either clear a tree or leave it to Trivy. For the generated
+trees, the reference counted recursion beyond 400 calls deep or 200,000 calls
+in total as a failure rather than waiting for a stack overflow.
+
+| Input | Finished without a bucket | Of those, cleared by Rust | Bucket or loader failure | Of those, cleared by Rust |
+| --- | ---: | ---: | ---: | ---: |
+| 62 filtered trees from development and earlier panels | 61 | 57 | 1 | 0 |
+| 30,000 generated projects | 24,489 | 12,353 | 5,511 | 0 |
+
+The filtered trees contain candidate Ansible files up to 4 MiB each. They
+include 19 trees in which Trivy found no project. The four successful loads
+Rust declined were `ceph-ansible`, `ansible-plugin`, `algo` and `kubespray`.
+The generated trees mix imports, roles, aliases, templates and malformed files.
+
+A separate check compared file classification on 13,693 inputs, including
+8,000 mutations. For files the Rust decoder declined, it missed no potential
+playbook flagged by the Go decoder. It flagged 1,491 extra candidates. That
+triggers the Rust project check, not necessarily a Trivy invocation.
+
+In 161 standalone Ansible scans, parsed JSON and SARIF text matched a forced
+Trivy run in every case on each build. The number that needed no configuration
+fallback went from 0 to 44. This comparison checks the full scan, including
+other configuration formats; clearing an Ansible project alone isn't enough.
+
+An empty task exposed a coverage bug in `052d356`: Paikata reported no gap,
+but Trivy failed while reading the play, even without `hosts`. The Rust check
+now leaves that case to Trivy. Tests also cover an alias as the module key,
+an import in a sibling playbook without `hosts`, a variable inside a Jinja
+comment and a role qualified by its Galaxy collection. The generated trees
+alone did not catch those cases.
+
 ## Heredocs, Ansible and small format gaps
 
 On `c628cb8`, configuration files sent 20 of the 275 scans on seven known
