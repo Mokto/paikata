@@ -6,6 +6,8 @@ app/Http/Controllers/ReportController.php	php-tls-verification-disabled	953	977
 client.php	php-curl-host	304	352
 client.php	php-curl-peer	79	131
 client.php	php-curl-peer	157	205
+guards.php	php-path-traversal	1087	1092
+guards.php	php-sql-injection	622	661
 index.php	php-code-injection	1749	1779
 index.php	php-code-injection	1827	1842
 index.php	php-command-injection	193	213
@@ -33,3 +35,6 @@ lib.php	php-weak-hash	119	133
 lib.php	php-weak-hash	358	376
 lib.php	php-weak-hash	515	543
 lib.php	php-xml-external-entities	1612	1673
+src/Controller/ExportController.php	php-command-injection	382	410
+src/Controller/ExportController.php	php-open-redirect	815	843
+src/Controller/ExportController.php	php-sql-injection	476	551

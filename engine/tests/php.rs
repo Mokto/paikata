@@ -18,6 +18,7 @@ fn matches_opengrep_ranges_for_all_twenty_policies() {
     let [complete] = providers::analyse(&root, Tool::Opengrep, &[php()], 2, deadline)
         .try_into()
         .unwrap();
+    assert_eq!(complete.len(), 6);
     let mut actual = BTreeSet::new();
     let mut rules = BTreeSet::new();
     for (path, matches) in complete {
@@ -48,50 +49,220 @@ fn matches_opengrep_ranges_for_all_twenty_policies() {
 }
 
 #[test]
-fn fallback_preserves_syntax_checks_and_uncertain_flows() {
+fn previously_deferred_flows_match_recorded_opengrep_ranges() {
     let provider = php();
     let path = Path::new("index.php");
     assert!(provider.selects(Path::new("page.tpl")));
     assert!(provider.selects(Path::new("page.phtml")));
     assert!(!provider.selects(Path::new("page.php.txt")));
     let deadline = Instant::now() + Duration::from_secs(10);
-    for text in [
-        "<?php function bad(",
-        "<?php md5($x);\0",
-        "<?php $name='ver'.'ify'; $options=[$name => false];",
-        "<?php $path='php://input'; echo file_get_contents($path);",
-        "<?php use function md5 as digest; digest($data);",
-        "<?php if ($x) { $a=$_GET['x']; } echo $a;",
-        "<?php function show($x){echo $x;} show($_POST['x']);",
-        "<?php $key='HTTP_HOST';echo $_SERVER[$key];",
-        "<?php (md5)($password);",
-        "<?php function data(){return $_GET['q'];} echo (data)();",
-        "<?php class C {function __construct(){$this->x=$_GET['q'];} function show(){echo $this->x;}}",
-        "<?php function start(){bridge($_GET['q']);} function bridge($q){ENDPOINT($q);} function endpoint($q){echo $q;}",
-        "<?php function data(){return $_GET['q'];} function show(){echo data();}",
-        "<?php foreach($opts as $k=>$v){$k='cookie_secure';ini_set('session.'.$k,0);}",
-        "<?php foreach($opts as $k=>$v){static $k='cookie_secure';ini_set('session.'.$k,0);}",
-        "<?php md5(value: $password);",
-        "<?php use \\Request as Input; echo Input::get('x');",
-        "<?php echo Request::query('q');",
-        "<?php $req?->query($db->query($_GET['q']));",
-        "<?php $obj->url=request(); echo $obj;",
-        "<?php $p->v=request();$name='v';echo $p->$name;",
-        "<?php $x=request();static $x='safe';redirect($x);",
-        "<?php $url=request(); return;redirect($url);",
-        "<?php $x=(fn()=>request())();redirect($x);",
-        "<?php class C{function show($v){echo $v;}function go($f,$v){$f($v);}function run(){$f=fn($v)=>$this->show($v);$this->go($f,request());}}",
-        "<?php class C{function show($v){redirect($v);}function run(Other $o){$o=new C();$o->show(request());}}",
-        "<?php class C{function show($v){if(isset($this->ok[$v]))redirect($v);}function run(){$this->show(request());}}",
-        &format!("<?php {}1{};", "(".repeat(80), ")".repeat(80)),
+    for (text, expected) in [
+        (
+            "<?php $name='ver'.'ify'; $options=[$name => false];",
+            &[("php-tls-verification-disabled", 34, 50)][..],
+        ),
+        (
+            "<?php $path='php://input'; echo file_get_contents($path);",
+            &[("php-reflected-xss", 32, 56)],
+        ),
+        (
+            "<?php use function md5 as digest; digest($data);",
+            &[("php-weak-hash", 34, 47)],
+        ),
+        (
+            "<?php if ($x) { $a=$_GET['x']; } echo $a;",
+            &[("php-reflected-xss", 38, 40)],
+        ),
+        (
+            "<?php function show($x){echo $x;} show($_POST['x']);",
+            &[("php-reflected-xss", 29, 31)],
+        ),
+        (
+            "<?php $key='HTTP_HOST';echo $_SERVER[$key];",
+            &[("php-reflected-xss", 28, 42)],
+        ),
+        (
+            "<?php (md5)($password);",
+            &[("php-password-fast-hash", 7, 22), ("php-weak-hash", 7, 22)],
+        ),
+        (
+            "<?php function data(){return $_GET['q'];} echo (data)();",
+            &[("php-reflected-xss", 48, 55)],
+        ),
+        (
+            "<?php class C {function __construct(){$this->x=$_GET['q'];} function show(){echo $this->x;}}",
+            &[("php-reflected-xss", 81, 89)],
+        ),
+        (
+            "<?php function start(){bridge($_GET['q']);} function bridge($q){ENDPOINT($q);} function endpoint($q){echo $q;}",
+            &[],
+        ),
+        (
+            "<?php function data(){return $_GET['q'];} function show(){echo data();}",
+            &[("php-reflected-xss", 63, 69)],
+        ),
+        (
+            "<?php foreach($opts as $k=>$v){$k='cookie_secure';ini_set('session.'.$k,0);}",
+            &[("php-cookie-insecure", 50, 74)],
+        ),
+        (
+            "<?php foreach($opts as $k=>$v){static $k='cookie_secure';ini_set('session.'.$k,0);}",
+            &[("php-cookie-insecure", 57, 81)],
+        ),
+        ("<?php md5(value: $password);", &[("php-weak-hash", 6, 27)]),
+        (
+            "<?php use \\Request as Input; echo Input::get('x');",
+            &[("php-reflected-xss", 34, 49)],
+        ),
+        (
+            "<?php echo Request::query('q');",
+            &[("php-reflected-xss", 11, 30), ("php-sql-injection", 26, 29)],
+        ),
+        ("<?php $req?->query($db->query($_GET['q']));", &[]),
+        (
+            "<?php $obj->url=request(); echo $obj;",
+            &[("php-reflected-xss", 32, 36)],
+        ),
+        (
+            "<?php $p->v=request();$name='v';echo $p->$name;",
+            &[("php-reflected-xss", 37, 46)],
+        ),
+        ("<?php $x=request();static $x='safe';redirect($x);", &[]),
+        ("<?php $url=request(); return;redirect($url);", &[]),
+        (
+            "<?php $x=(fn()=>request())();redirect($x);",
+            &[("php-open-redirect", 38, 40)],
+        ),
+        (
+            "<?php class C{function show($v){echo $v;}function go($f,$v){$f($v);}function run(){$f=fn($v)=>$this->show($v);$this->go($f,request());}}",
+            &[("php-reflected-xss", 37, 39)],
+        ),
+        (
+            "<?php class C{function show($v){redirect($v);}function run(Other $o){$o=new C();$o->show(request());}}",
+            &[("php-open-redirect", 41, 43)],
+        ),
+        (
+            "<?php class C{function show($v){if(isset($this->ok[$v]))redirect($v);}function run(){$this->show(request());}}",
+            &[],
+        ),
     ] {
-        assert!(provider.analyse(path, text.as_bytes(), deadline).is_none());
+        let hits = provider
+            .analyse(path, text.as_bytes(), deadline)
+            .expect("native PHP");
+        assert_eq!(
+            hits.iter()
+                .map(|m| (m.rule, m.start, m.end))
+                .collect::<Vec<_>>(),
+            expected
+        );
     }
+    let nested = format!("<?php {}1{};", "(".repeat(2100), ")".repeat(2100));
+    assert!(
+        provider
+            .analyse(path, nested.as_bytes(), deadline)
+            .is_none()
+    );
     assert!(
         provider
             .analyse(path, b"<?php md5($x);", Instant::now())
             .is_none()
     );
+}
+
+#[test]
+fn curl_reports_the_enclosing_statement_once_even_in_closures() {
+    let provider = php();
+    for (source, start, end) in [
+        (
+            r#"<?php $x=curl_setopt($c,CURLOPT_SSL_VERIFYHOST,0);"#,
+            6,
+            50,
+        ),
+        (
+            r#"<?php return foo(curl_setopt($c,CURLOPT_SSL_VERIFYHOST,0));"#,
+            6,
+            58,
+        ),
+        (
+            r#"<?php $f=fn()=>curl_setopt($c,CURLOPT_SSL_VERIFYHOST,0);"#,
+            6,
+            56,
+        ),
+        (
+            r#"<?php $a = function(){foo(curl_setopt($c,CURLOPT_SSL_VERIFYHOST,0));};"#,
+            22,
+            68,
+        ),
+        (
+            r#"<?php foo(function(){if(curl_setopt($c,CURLOPT_SSL_VERIFYHOST,0)){}});"#,
+            6,
+            70,
+        ),
+    ] {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let rows = provider
+            .analyse(Path::new("view.php"), source.as_bytes(), deadline)
+            .expect("native PHP");
+        assert_eq!(
+            rows.iter()
+                .map(|m| (m.rule, m.start, m.end))
+                .collect::<Vec<_>>(),
+            [("php-curl-host", start, end)]
+        );
+    }
+}
+
+#[test]
+fn shared_flow_matches_recorded_php_ranges() {
+    let provider = php();
+    for (source, expected) in [
+        (
+            r#"<?php $x = 0;foreach([request()] as $x){echo $x;}"#,
+            Some((45, 47)),
+        ),
+        (
+            r#"<?php [$x,$y]=[request(),0]; echo $x;echo $y;"#,
+            Some((34, 36)),
+        ),
+        (
+            r#"<?php $x=request(); if(isset($choices[$x]) && $a && $b){echo $x;}"#,
+            None,
+        ),
+        (
+            r#"<?php $x=request(); if(isset($choices[$x]) && $a){echo $x;} elseif ($b) {echo 1;}"#,
+            Some((55, 57)),
+        ),
+        (
+            r#"<?php function f($x){if($x)return request(); $a[0]=f(1);$a[1]=f(1);return $a;} echo f(0);"#,
+            Some((84, 88)),
+        ),
+        (
+            r#"<?php class A{function __construct(){global $x; $x=request();} function view(){global $x;echo $x;}}"#,
+            Some((94, 96)),
+        ),
+        (
+            r#"<?php class A{function __construct(){global $x; $x=request();} function view(){echo $x;}}"#,
+            None,
+        ),
+        (
+            r#"<?php class A{function __construct(){$this->a["q"]=request();}function f(){return $this->a;}function g(){return $this->a["q"];}function view(){echo $this->f();echo $this->g();}}"#,
+            Some((164, 174)),
+        ),
+    ] {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let rows = provider
+            .analyse(Path::new("view.php"), source.as_bytes(), deadline)
+            .expect("native PHP");
+        assert_eq!(
+            rows.iter()
+                .map(|m| (m.rule, m.start, m.end))
+                .collect::<Vec<_>>(),
+            expected
+                .map(|(a, b)| ("php-reflected-xss", a, b))
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+    }
 }
 
 #[test]
@@ -218,17 +389,21 @@ fn follows_method_arguments_and_returns_at_the_original_sink_ranges() {
 }
 
 #[test]
-fn an_unfinished_call_chain_defers_instead_of_reporting_clean() {
+fn follows_the_long_call_chain_to_the_original_sink() {
     let mut source = String::from("<?php class View {function f0($x){redirect($x);}");
     for i in 1..=16 {
         source.push_str(&format!("function f{i}($x){{$this->f{}($x);}}", i - 1));
     }
     source.push_str("function run(){$this->f16(request());}}");
     let deadline = Instant::now() + Duration::from_secs(10);
-    assert!(
-        php()
-            .analyse(Path::new("view.php"), source.as_bytes(), deadline)
-            .is_none()
+    let hits = php()
+        .analyse(Path::new("view.php"), source.as_bytes(), deadline)
+        .unwrap();
+    assert_eq!(
+        hits.iter()
+            .map(|m| (m.rule, m.start, m.end))
+            .collect::<Vec<_>>(),
+        [("php-open-redirect", 43, 45)]
     );
 }
 

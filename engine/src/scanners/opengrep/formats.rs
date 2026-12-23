@@ -20,6 +20,7 @@ mod go;
 mod hcl;
 mod jvm;
 mod matcher;
+mod php;
 mod program;
 mod python;
 mod ruby;
@@ -130,6 +131,29 @@ pub(super) const KOTLIN: &[&str] = &[
     JVM[7],
 ];
 pub(super) const JSON: &[&str] = &["npm-floating-dependency", "npm-missing-integrity"];
+pub(super) const PHP: &[&str] = &[
+    "php-curl-peer",
+    "php-curl-host",
+    "php-command-injection",
+    "php-code-injection",
+    "php-file-inclusion",
+    "php-sql-injection",
+    "php-path-traversal",
+    "php-ssrf",
+    "php-reflected-xss",
+    "php-open-redirect",
+    "php-unsafe-deserialization",
+    "php-extract-request",
+    "php-xml-external-entities",
+    "php-weak-hash",
+    "php-password-fast-hash",
+    "php-weak-cipher",
+    "php-insecure-random",
+    "php-tls-verification-disabled",
+    "php-display-errors",
+    "php-cookie-insecure",
+];
+
 pub(super) const PYTHON: &[&str] = &[
     "python-disabled-tls-check",
     "python-httpx-tls",
@@ -251,7 +275,7 @@ pub(super) const YAML: &[&str] = &[
 ];
 
 static STATE: LazyLock<State<'static>> = LazyLock::new(State::default);
-pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 11]> = LazyLock::new(|| formats(&STATE));
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 12]> = LazyLock::new(|| formats(&STATE));
 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
@@ -260,6 +284,7 @@ pub(super) struct State<'a> {
     pub(super) scripts: BTreeSet<PathBuf>,
     /// The same for Python.
     pub(super) python: BTreeSet<PathBuf>,
+    pub(super) php: BTreeSet<PathBuf>,
     pub(super) ruby: BTreeSet<PathBuf>,
     /// The parsed Python files of the job, and what links them.
     pub(super) trees: Option<&'a Trees>,
@@ -273,24 +298,24 @@ pub(crate) struct Format<'a> {
     state: &'a State<'a>,
 }
 
-pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 11] {
+pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 12] {
     use Language::*;
     [
-        Bash, C, Docker, Go, Java, Json, Kotlin, Python, Ruby, Terraform, Yaml,
+        Bash, C, Docker, Go, Java, Json, Kotlin, Php, Python, Ruby, Terraform, Yaml,
     ]
     .map(|language| Format { language, state })
 }
 
 pub(super) fn owns(policies: &[&str]) -> bool {
     [
-        BASH, C, DOCKER, GO, JAVA, JSON, KOTLIN, PYTHON, RUBY, TERRAFORM, YAML,
+        BASH, C, DOCKER, GO, JAVA, JSON, KOTLIN, PHP, PYTHON, RUBY, TERRAFORM, YAML,
     ]
     .contains(&policies)
 }
 
 fn rules(language: Language) -> &'static [Rule] {
     use Language::*;
-    static ALL: [LazyLock<Vec<Rule>>; 11] = [
+    static ALL: [LazyLock<Vec<Rule>>; 12] = [
         LazyLock::new(|| load(BASH, Bash)),
         LazyLock::new(|| load(self::C, Language::C)),
         LazyLock::new(|| load(DOCKER, Docker)),
@@ -298,6 +323,7 @@ fn rules(language: Language) -> &'static [Rule] {
         LazyLock::new(|| load(JAVA, Java)),
         LazyLock::new(|| load(JSON, Json)),
         LazyLock::new(|| load(KOTLIN, Kotlin)),
+        LazyLock::new(|| load(PHP, Php)),
         LazyLock::new(|| load(PYTHON, Python)),
         LazyLock::new(|| load(RUBY, Ruby)),
         LazyLock::new(|| load(TERRAFORM, Terraform)),
@@ -310,6 +336,7 @@ fn flows(language: Language) -> &'static Flows {
     static GO: LazyLock<Flows> = LazyLock::new(|| load(self::GO, Language::Go));
     static JAVA: LazyLock<Flows> = LazyLock::new(|| load(self::JAVA, Language::Java));
     static KOTLIN: LazyLock<Flows> = LazyLock::new(|| load(self::KOTLIN, Language::Kotlin));
+    static PHP: LazyLock<Flows> = LazyLock::new(|| load(self::PHP, Language::Php));
     static RUBY: LazyLock<Flows> = LazyLock::new(|| load(self::RUBY, Language::Ruby));
     static PYTHON: LazyLock<Flows> = LazyLock::new(|| load(self::PYTHON, Language::Python));
     fn load(ids: &'static [&'static str], language: Language) -> Flows {
@@ -319,6 +346,7 @@ fn flows(language: Language) -> &'static Flows {
     match language {
         Language::Go => &GO,
         Language::Java => &JAVA,
+        Language::Php => &PHP,
         Language::Python => &PYTHON,
         Language::Ruby => &RUBY,
         _ => &KOTLIN,
@@ -368,6 +396,7 @@ impl Provider for Format<'_> {
             Language::Java => JAVA,
             Language::Json => JSON,
             Language::Kotlin => KOTLIN,
+            Language::Php => PHP,
             Language::Python => PYTHON,
             Language::Ruby => RUBY,
             Language::Terraform => TERRAFORM,
@@ -396,6 +425,9 @@ impl Provider for Format<'_> {
                 name,
                 "package.json" | "package-lock.json" | "npm-shrinkwrap.json"
             ),
+            Language::Php => {
+                matches!(ext, "php" | "phtml" | "tpl") || self.state.php.contains(path)
+            }
             Language::Python => matches!(ext, "py" | "pyi") || self.state.python.contains(path),
             Language::Ruby => ext == "rb" || self.state.ruby.contains(path),
             Language::Terraform => matches!(ext, "tf" | "tfvars" | "hcl"),
@@ -414,7 +446,12 @@ impl Provider for Format<'_> {
         if self.language == Language::Ruby && std::str::from_utf8(src).is_err() {
             return None;
         }
-        let src = text(src);
+        // In PHP an identifier can contain any non-ASCII byte.
+        let src = if self.language == Language::Php {
+            decoded(src, '_')
+        } else {
+            text(src)
+        };
         let rel = path.to_str()?;
         let mut followed = Vec::new();
         let (roots, mut error) = match self.language {
@@ -441,10 +478,12 @@ impl Provider for Format<'_> {
             Language::Go
             | Language::Java
             | Language::Kotlin
+            | Language::Php
             | Language::Python
             | Language::Ruby => {
                 let (root, error, program) = match self.language {
                     Language::Go => go::parse(&src, deadline)?,
+                    Language::Php => php::parse(&src, deadline)?,
                     Language::Python => python::parse(&src, deadline)?,
                     Language::Ruby => ruby::parse(&src, deadline)?,
                     _ => jvm::parse(&src, self.language, deadline)?,
@@ -481,7 +520,12 @@ impl Provider for Format<'_> {
         let position = |at: usize| {
             let line = lines.partition_point(|end| *end < at);
             let start = line.checked_sub(1).map_or(0, |i| lines[i] + 1);
-            (line + 1, src[start..at].chars().count() + 1)
+            let column = if self.language == Language::Php {
+                at - start
+            } else {
+                src[start..at].chars().count()
+            };
+            (line + 1, column + 1)
         };
         if let Some(at) = error {
             let mut at = at.min(src.len());
@@ -573,13 +617,17 @@ fn one((root, error): (matcher::Node, Option<usize>)) -> (Vec<matcher::Node>, Op
 
 /// The source with each byte that isn't UTF-8 replaced, which keeps every offset.
 fn text(src: &[u8]) -> Cow<'_, str> {
+    decoded(src, '?')
+}
+
+fn decoded(src: &[u8], replacement: char) -> Cow<'_, str> {
     if let Ok(src) = std::str::from_utf8(src) {
         return Cow::Borrowed(src);
     }
     let mut out = String::with_capacity(src.len());
     for chunk in src.utf8_chunks() {
         out.push_str(chunk.valid());
-        out.extend(chunk.invalid().iter().map(|_| '?'));
+        out.extend(chunk.invalid().iter().map(|_| replacement));
     }
     Cow::Owned(out)
 }
@@ -1050,6 +1098,33 @@ fn python_screen_and_type_defaults_preserve_parse_errors() {
     ] {
         assert_eq!(found("a.py", src).0.len(), 1, "{src}");
     }
+}
+
+#[test]
+fn php_recovers_contextual_keywords_at_original_offsets() {
+    let heredoc = format!(
+        "<?php foo(<<<TXT\n    <?php\n\n    /**\n{}     */\n    $i;\n\n    TXT); md5($x);",
+        "     * A line of documentation inside a heredoc.\n".repeat(32)
+    );
+    for src in [
+        "<?php function readonly($x){md5($x);}",
+        "<?php report(list: md5($x));",
+        r"<?php return Validation\string(md5($x));",
+        r#"<?php echo "$x->class\n$x"; md5($x);"#,
+        &heredoc,
+    ] {
+        let start = src.find("md5(").unwrap();
+        assert_eq!(
+            found("a.php", src),
+            (vec![("php-weak-hash", start, start + 7)], None)
+        );
+        let broken = format!("{src}\nfunction unfinished(");
+        assert!(found("a.php", &broken).1.is_some());
+    }
+    assert_eq!(
+        found("a.php", "<?php md5($x);\0"),
+        (vec![("php-weak-hash", 6, 13)], Some(1))
+    );
 }
 
 #[test]

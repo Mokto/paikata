@@ -888,7 +888,7 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         if languages and not ignore.exists():
             if js_targets:
                 native.update(rule["id"] for rule in javascript)
-                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "json", "kotlin", "python", "ruby", "terraform", "yaml"}
+                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "json", "kotlin", "php", "python", "ruby", "terraform", "yaml"}
                 native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
         expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
         if js_fallback:
@@ -926,6 +926,10 @@ script.unlink()
 assert compare_rules({"javascript", "dockerfile"}) == {"node-https-request-tls", "docker-mutable-base"}
 (tiny / ".semgrepignore").write_text("*.js\n")
 assert compare_rules(all_languages, jobs=3) == {"docker-mutable-base"}
+
+tiny = fixture_repo("php")
+(tiny / "main.php").write_text("<?php md5($data);\n")
+assert compare_rules({"php"}) == {"php-weak-hash"}
 
 tiny = fixture_repo("ruby")
 (tiny / "main.rb").write_text("eval(params[:code])\n")

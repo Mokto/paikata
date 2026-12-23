@@ -46,7 +46,7 @@ fn large() -> String {
     "#".repeat(1_000_001)
 }
 
-/// The stub reports every file as scanned except `omitted.php` on fallback.
+/// The stub reports every file as scanned except `omitted.rs` on fallback.
 fn scan(
     files: &[(&str, &str)],
     main: impl Fn(&Path) -> Vec<Value>,
@@ -73,7 +73,7 @@ fn scan(
     };
     fs::write(dir.path().join("main.json"), answer(main(&root), &scanned)).unwrap();
     let mut scanned = scanned;
-    scanned.retain(|p| !p.ends_with("omitted.php"));
+    scanned.retain(|p| !p.ends_with("omitted.rs"));
     fs::write(
         dir.path().join("fallback.json"),
         answer(fallback(&root), &scanned),
@@ -89,9 +89,9 @@ n=0
 while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 1; done
 cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
-for arg do case "$arg" in */failed.php) exit 2 ;; esac; done
+for arg do case "$arg" in */failed.rs) exit 2 ;; esac; done
 if [ -d "$arg" ]; then
-    test ! -f "$arg/main-error.php" || exit 2
+    test ! -f "$arg/main-error.rs" || exit 2
     cat "{dir}/main.json"
 else
     cat "{dir}/fallback.json"
@@ -758,10 +758,7 @@ fn unknown_ignore_rules_still_leave_csharp_incomplete() {
 
 #[test]
 fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
-    for extra in [
-        ("broken.php", "<?php function broken("),
-        (".semgrepignore", "excluded/"),
-    ] {
+    for extra in [("broken.rs", "fn broken("), (".semgrepignore", "excluded/")] {
         let run = scan(
             &[
                 ("Only.cs", "class C { void M( }"),
@@ -788,11 +785,13 @@ fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
 #[test]
 fn a_failed_non_javascript_scan_keeps_native_findings() {
     let run = scan(
-        &[("app.js", ROUTE), ("main-error.php", &large())],
+        &[("app.js", ROUTE), ("main-error.rs", &large())],
         |_| vec![],
         |_| vec![],
     );
     assert_eq!(run.calls.len(), 1);
+    assert_eq!(ids(&run.calls[0].0), policies(&["rust"]));
+    assert_eq!(run.calls[0].1, [""]);
     assert_eq!(
         sast(&run.report),
         [("node-reflected-xss".into(), "app.js".into(), 2)]
@@ -813,7 +812,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
         &[
             ("app.js", ROUTE),
             ("src/broken.ts", broken),
-            ("tool.php", &large()),
+            ("tool.rs", &large()),
         ],
         // The main run never has native policies; were it to return one, it would be kept.
         |_| vec![],
@@ -828,7 +827,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
     let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
         panic!("two Opengrep calls expected: {:?}", run.calls.len());
     };
-    assert_eq!(ids(main), policies(&["php"]));
+    assert_eq!(ids(main), policies(&["rust"]));
     assert_eq!(main_targets, &[""]);
     assert_eq!(ids(fallback), policies(&["javascript, typescript"]));
     assert_eq!(targets, &["/src/broken.ts"]);
@@ -879,35 +878,66 @@ fn ruby_never_starts_opengrep() {
 }
 
 #[test]
-fn php_fallback_keeps_completed_findings_and_failed_coverage() {
+fn php_never_starts_opengrep() {
     let page = ("page.phtml", "<?= $_GET['q'] ?>");
+    let page_match = ("php-reflected-xss".into(), "page.phtml".into(), 1);
     let run = scan(
-        &[page, ("vendor/dep.php", "<?php md5($x);")],
+        &[
+            page,
+            ("lib.php", "<?php md5($data);"),
+            ("view.tpl", "<?= $_GET['name'] ?>"),
+            ("vendor/dep.php", "<?php md5($x);"),
+        ],
         |_| vec![],
         |_| vec![],
     );
     assert!(run.calls.is_empty());
-    let expected = [("php-reflected-xss".into(), "page.phtml".into(), 1)];
-    assert_eq!(sast(&run.report), expected);
-    let run = scan(
-        &[page, ("failed.php", "<?php function broken(")],
-        |_| vec![],
-        |_| vec![],
+    assert_eq!(
+        sast(&run.report),
+        [
+            ("php-weak-hash".into(), "lib.php".into(), 1),
+            page_match.clone(),
+            ("php-reflected-xss".into(), "view.tpl".into(), 1),
+        ]
     );
-    assert_eq!(run.calls.len(), 1);
-    let (config, targets) = &run.calls[0];
-    assert_eq!(targets, &["/failed.php"]);
-    let rules = ids(config);
-    assert_eq!(rules.len(), 20);
-    assert!(rules.iter().all(|id| id.starts_with("php-")));
-    assert_eq!(sast(&run.report), expected);
-    assert!(
-        run.report["failed_scopes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s == "sast:test")
-    );
+    let failed = run.report["failed_scopes"].as_array().unwrap();
+    assert!(!failed.iter().any(|s| s == "sast:test"));
+
+    for (file, source, code, findings) in [
+        (
+            "failed.php",
+            "<?php function broken(",
+            "unparsed_source_file",
+            vec![page_match.clone()],
+        ),
+        (
+            "broken.php",
+            "<?php\nmd5($data);\nfunction broken(",
+            "unparsed_source_file",
+            vec![
+                ("php-weak-hash".into(), "broken.php".into(), 2),
+                page_match.clone(),
+            ],
+        ),
+        (
+            "large.php",
+            large().as_str(),
+            "source_analysis_limit_reached",
+            vec![page_match],
+        ),
+    ] {
+        let run = scan(&[page, (file, source)], |_| vec![], |_| vec![]);
+        assert!(run.calls.is_empty());
+        assert_eq!(sast(&run.report), findings);
+        for key in ["failed_scopes", "skipped_scopes"] {
+            let scopes = run.report[key].as_array().unwrap();
+            assert!(scopes.iter().any(|s| s == "sast:test"));
+        }
+        let issues = run.report["configuration_issues"].as_array().unwrap();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0]["file"], file);
+        assert_eq!(issues[0]["code"], code);
+    }
 }
 
 #[test]
@@ -1003,28 +1033,29 @@ fn python_never_starts_opengrep() {
 }
 
 #[test]
-fn a_missing_fallback_target_keeps_native_findings_but_fails_coverage() {
-    let run = scan(
-        &[
-            ("app.py", "requests.get(url)\n"),
-            ("omitted.php", "<?php function broken("),
-        ],
-        |_| vec![],
-        |_| vec![],
-    );
-    assert_eq!(run.calls.len(), 1);
-    assert_eq!(run.calls[0].1, ["/omitted.php"]);
-    assert_eq!(
-        sast(&run.report),
-        [("python-requests-timeout".into(), "app.py".into(), 1)]
-    );
-    assert!(
-        run.report["failed_scopes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|scope| scope == "sast:test")
-    );
+fn missing_or_failed_fallback_targets_keep_native_findings_but_fail_coverage() {
+    let source = "fn f(){let yes=true; client.danger_accept_invalid_certs(yes);}";
+    for file in ["omitted.rs", "failed.rs"] {
+        let run = scan(
+            &[("app.py", "requests.get(url)\n"), (file, source)],
+            |_| vec![],
+            |_| vec![],
+        );
+        assert_eq!(run.calls.len(), 1);
+        assert_eq!(ids(&run.calls[0].0), policies(&["rust"]));
+        assert_eq!(run.calls[0].1, [format!("/{file}")]);
+        assert_eq!(
+            sast(&run.report),
+            [("python-requests-timeout".into(), "app.py".into(), 1)]
+        );
+        assert!(
+            run.report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|scope| scope == "sast:test")
+        );
+    }
 }
 
 #[test]

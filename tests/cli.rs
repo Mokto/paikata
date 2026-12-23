@@ -170,7 +170,7 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
         .arg(&repo)
         .status();
     assert!(copied.unwrap().success());
-    fs::write(repo.join("large.php"), "#".repeat(1_000_001)).unwrap();
+    fs::write(repo.join("large.rs"), "#".repeat(1_000_001)).unwrap();
     fs::write(
         &stub,
         format!("#!/bin/sh\necho SENSITIVE >&2\nprintf '%s' '{partial}'\n"),
