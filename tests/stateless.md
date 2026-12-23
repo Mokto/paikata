@@ -2306,19 +2306,44 @@ These comparisons found errors that `c628cb8` already had, now fixed:
   run that Trivy rejects.
 
 Each case below was also scanned alone. JSON and SARIF matched forced Trivy for
-all 1,604:
+all 1,603:
 
 | Cases | Without Trivy on `c628cb8` | Now |
 | --- | ---: | ---: |
-| 509 public Dockerfiles | 433 | 483 |
-| 700 generated heredoc Dockerfiles | 0 | 641 |
+| 509 public Dockerfiles | 433 | 487 |
+| 699 generated heredoc Dockerfiles | 0 | 629 |
 | 248 Kubernetes, tagged or `$schema` files | 198 | 207 |
-| 147 small trees with Ansible-like folders | 0 | 102 |
+| 147 small trees with Ansible-like folders | 0 | 103 |
 
-Of the 26 public Dockerfiles left, 5 use a custom `escape`, 4 heredocs and 2
-`ONBUILD`. The rest use shell or value forms outside the evaluator.
+Of the 22 public Dockerfiles left, 5 use a custom `escape` and 2 `ONBUILD`. The
+rest use shell or value forms outside the evaluator.
 
-PANEL8
+The check that a file is harmless, or could hold Ansible plays, was compared
+with the Go decoder on 12,749 files: 4,749 from the known panels and the cases
+above, and 8,000 mutations. Rust never called a file harmless, free of plays or
+reviewed when Go didn't. It was more cautious on 1,373, of which 89 weren't
+mutations.
+
+Whole jobs were then compared with `c628cb8` (inventory, scan and saved recheck,
+each also with Trivy forced). The last panel is 42 repositories with the topics
+kubernetes, docker, ansible, devops, self-hosted and homelab, chosen by rule and
+not opened until the code was finished:
+
+| Scans without Trivy | `c628cb8` | Now |
+| --- | ---: | ---: |
+| 42 unseen infrastructure repositories | 16 | 17 |
+| 275 on the seven known panels, which shaped this work | 240 | 252 |
+
+On unseen repositories the gain is therefore small. All 252 jobs of the unseen
+panel match `c628cb8`, and so do 1,647 of 1,650 on the known panels. The other
+three belong to `freellmapi`, whose forced Trivy report alternates between the
+same two versions on older builds as well. Its scan without Trivy is unchanged.
+
+Of the 25 unseen scans that still start Trivy, 9 do so only for packages. The
+other 16 need it for configuration: 6 are real Ansible projects with includes,
+role dependencies or an `ansible.cfg`, 5 have Helm charts and 5 have other files,
+Terraform in two of them. Including the known panels, charts block 9
+repositories.
 
 ## Maven projects on unseen repositories
 
