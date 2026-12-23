@@ -2265,6 +2265,61 @@ on the guiding panels, 16 stop at a package's version, licence or property, 15
 at packages only OSV found and 3 at a lock type.
 See the [timings](small-jobs.md#configuration-fallback-timings).
 
+## Heredocs, Ansible and small format gaps
+
+On `c628cb8`, configuration files sent 20 of the 275 scans on seven known
+panels to Trivy. Every blocking file was traced. Four repositories had heredocs
+in Dockerfiles, four had Helm charts and ten had one small gap each. The other
+two, syntax-highlighting samples in `bat` and an invalid build file in `jib`,
+still need Trivy, as do the charts. Rust now also handles:
+
+- heredocs, quoted flags and a byte order mark in Dockerfiles;
+- trees Trivy treats as Ansible projects but whose Ansible checks have nothing
+  to report, such as Java folders named `roles`;
+- octal modes, `CSIDriver` and under-indented flow brackets in Kubernetes YAML;
+- JSON with comments or a byte order mark that names a schema other than
+  Azure's, JSON over 16 MiB, YAML tags that can't hide a key, and archives
+  without a gzip header.
+
+The parsers were compared with the Go code Trivy runs. "Differed" counts cases
+where Rust gave an answer and it wasn't Trivy's:
+
+| Input | Agreed | Declined | Rejected by both | Differed |
+| --- | ---: | ---: | ---: | ---: |
+| Public Dockerfiles | 412 | 7 | 88 | 0 |
+| Mutated and generated Dockerfiles | 74,040 | 4,226 | 28,684 | 0 |
+| Scripts, parts of them and mutations | 262,002 | 61,848 | 202,873 | 0 |
+| Public Kubernetes manifests | 565 | 410 | 1 | 0 |
+| Mutated Kubernetes manifests | 42,573 | 154,155 | 177,828 | 0 |
+
+The third row uses Trivy's own `sh.parse_commands`; 23,398 of its agreements
+are texts Rust proves invalid. The manifest rows leave out 454 with Secrets,
+whose values Rust drops. Most declined manifests have a kind or field outside
+the supported schemas.
+
+These comparisons found errors that `c628cb8` already had, now fixed:
+
+- A `# check=` comment after the first instruction crashes Trivy, which leaves
+  a reported gap. Rust read the file as if nothing had happened.
+- Trivy rejects Kubernetes YAML with a tab in the indentation or after a `-`,
+  and flow items such as `[:"*"]`. Rust accepted 16 of 75,982 manifests in one
+  run that Trivy rejects.
+
+Each case below was also scanned alone. JSON and SARIF matched forced Trivy for
+all 1,604:
+
+| Cases | Without Trivy on `c628cb8` | Now |
+| --- | ---: | ---: |
+| 509 public Dockerfiles | 433 | 483 |
+| 700 generated heredoc Dockerfiles | 0 | 641 |
+| 248 Kubernetes, tagged or `$schema` files | 198 | 207 |
+| 147 small trees with Ansible-like folders | 0 | 102 |
+
+Of the 26 public Dockerfiles left, 5 use a custom `escape`, 4 heredocs and 2
+`ONBUILD`. The rest use shell or value forms outside the evaluator.
+
+PANEL8
+
 ## Maven projects on unseen repositories
 
 On `cc69450` any POM with a parent or modules sent the package check to Trivy.
@@ -2399,7 +2454,8 @@ file with conflicting `ARG` defaults removed DS-0001 from all of them
 (933 to 827 findings) in both runs. The whole corpus, which includes files
 Paikata leaves to Trivy, matched with every Dockerfile sent to Trivy.
 
-Of the 86 public files still sent to Trivy, 52 use heredocs, 4 a custom
+Of the 86 public files still sent to Trivy at the time ([heredocs](#heredocs-ansible-and-small-format-gaps)
+are native since), 52 use heredocs, 4 a custom
 `escape`, 2 `ONBUILD`, 3 unsupported flag combinations and 4 the text
 `ignore`; the other 21 use shell syntax or values outside the evaluator's
 subset. Files Trivy reads as neither by name nor by its lenient parser,

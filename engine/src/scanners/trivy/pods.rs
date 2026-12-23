@@ -317,6 +317,7 @@ fn evaluate<'a>(
             | "ServiceAccount",
         )
         | ("storage.k8s.io/v1" | "storage.k8s.io/v1beta1", "StorageClass")
+        | ("storage.k8s.io/v1", "CSIDriver")
         | (
             "autoscaling/v1" | "autoscaling/v2" | "autoscaling/v2beta2",
             "HorizontalPodAutoscaler",

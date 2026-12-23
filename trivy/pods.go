@@ -143,7 +143,7 @@ func strictManifest(data []byte, node *parser.ManifestNode) bool {
 }
 
 func dockerCommands(path string, data []byte) []any {
-	if !utf8.Valid(data) || bytes.Contains(data, []byte("<<")) || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeDockerfile) {
+	if !utf8.Valid(data) || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeDockerfile) {
 		return nil
 	}
 	files, err := docker.NewParser(docker.WithStrict()).Parse(context.Background(), bytes.NewReader(data), path)
@@ -240,7 +240,7 @@ func classify(path string, data []byte) (inert, ansible bool) {
 	// The Ansible parser reads only the first document, with the same decoder.
 	var doc yamlv3.Node
 	ansible = yamlv3.Unmarshal(data, &doc) == nil && playbook(&doc)
-	return !ansible && !is(detection.FileTypeKubernetes) && !is(detection.FileTypeCloudFormation), ansible
+	return !is(detection.FileTypeKubernetes) && !is(detection.FileTypeCloudFormation), ansible
 }
 
 func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, tf fstest.MapFS, reviewed *int, inert, ansible *bool) []any {
