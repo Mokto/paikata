@@ -551,7 +551,7 @@ with tempfile.TemporaryDirectory() as working:
         assert (root / "config-args").exists() != name.startswith("template."), name
         (repo / name).unlink()
     # Trivy crashes on an empty task and rejects this setting. Unit tests cover includes that never
-    # end: Trivy needs minutes to overflow its stack for each file Paikata tries leaving out.
+    # end: Trivy overflows its stack for several seconds each time Paikata leaves out another file.
     for name, body in [
         ("app/empty.yml", "- hosts: all\n  tasks:\n  -\n"),
         ("app/ansible.cfg", "[defaults]\ninventory\n"),
