@@ -4,7 +4,7 @@ mod detect;
 mod encode;
 mod go;
 mod licence_data;
-mod licensing;
+pub(crate) mod licensing;
 mod node;
 mod os;
 mod python;

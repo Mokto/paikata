@@ -1434,7 +1434,7 @@ advisory fields.
 For `scan --offline`, hosted `run` and bundle workers, the [Rust package
 reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
 `requirements.txt`, `poetry.lock`, `uv.lock`, `composer.lock`,
-standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
+`pom.xml`, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
 and `buildscript-gradle.lockfile` entries, NuGet locks and package
 declarations, `go.mod`, npm v1–v3
 `package-lock.json`, pnpm v9
@@ -1489,28 +1489,27 @@ case use the reference tools. A saved inventory names such a package after
 its package URL and keeps the case in its ID, so a recheck reports Trivy's
 `haraka` beside OSV's `Haraka`, natively as with Trivy.
 
-For npm v2 and v3 locks the [licence reader](engine/src/deps/license.rs)
-handles supported SPDX identifiers, selected aliases, legacy `type` objects
-and lists of up to four simple declarations. It evaluates `AND` at the
-higher severity and `OR` at the lower, with `AND` binding more tightly.
-Either side with unknown risk makes the result unknown. Equal severities
-keep the left category. This is Trivy-compatible reporting, not legal advice.
+The [licence reader](engine/src/deps/license.rs) handles npm, Yarn, Composer
+and Maven declarations: strings, legacy `type` objects and lists of up to four.
+It uses the same [port of Trivy's licence code](engine/src/image/licensing.rs)
+as image scans, so `The Apache Software License, Version 2.0` becomes
+`Apache-2.0`. It evaluates `AND` at the higher severity and `OR` at the lower,
+with `AND` binding more tightly. Either side with unknown risk makes the result
+unknown. Equal severities keep the left category. This is Trivy-compatible
+reporting, not legal advice.
 
 A compound licence is one finding, not a finding per alternative. Source
 reports keep the expression spelling; CycloneDX and saved rechecks use the
 normalized expression. For example, `(MIT OR GPL-2.0+)` becomes
 `MIT OR GPL-2.0-or-later`. `UNLICENSED` remains an unknown-risk name, not
-the SPDX identifier `Unlicense`. For a standalone `Business Source License 1.0`
-or `Business Source License 1.1` declaration, the source report keeps the
-spaces. CycloneDX and saved rechecks use the hyphenated name, for example
-`Business-Source-License-1.1`, not the SPDX ID `BUSL-1.1`. Both spellings
-have unknown risk. See [the comparison with Trivy](tests/stateless.md#business-source-licence-names).
-npm's `SEE LICENSE IN <file>` also has unknown risk and is written with hyphens
-in CycloneDX. Rust never opens the file.
-The reader bounds each declaration at 16 KiB, each expression at 256 bytes
-and parsing at 16 recursive steps.
-Other names, unsupported syntax such as `WITH`, and lists combining
-expressions with other licences go to Trivy.
+the SPDX identifier `Unlicense`. A name Trivy doesn't know keeps its spelling
+in the source report and gets hyphens for spaces in CycloneDX and saved
+rechecks, for example `Business-Source-License-1.1`, not the SPDX ID
+`BUSL-1.1`. Its risk is unknown. See [the comparison with
+Trivy](tests/stateless.md#licence-names). For npm's
+`SEE LICENSE IN <file>`, Rust never opens the file.
+The reader bounds each npm or Composer declaration at 16 KiB, each Maven name
+at 1 KiB and each expression at 4 KiB. Names outside ASCII go to Trivy.
 
 The [Bun reader](engine/src/deps/bun.rs) accepts v1 text locks with one
 root workspace and registry installations. It resolves each dependency
@@ -1612,21 +1611,32 @@ commit. As in OSV-Scanner, registry-qualified advisories can match an
 unqualified package, but only exact ecosystem records supply fix versions.
 Packagist sorts `1.2` before `1.2.0`; Trivy treats them as equal.
 
-The [Maven reader](engine/src/deps/maven.rs) resolves explicit versions,
-single local property references and version-only `dependencyManagement`
-entries without running Maven. The project keeps its own coordinates and
-licences. Non-optional compile and runtime dependencies form the Trivy
-graph. OSV also checks test, provided, system and optional dependencies.
-Those extra coordinates stay in the inventory as OSV properties, not
-production edges. Numeric `-SNAPSHOT` versions retain their suffix and
-are never proposed as upgrades. A snapshot sorts before its release, as in
-[Trivy's comparer](tests/stateless.md#installed-prerelease-advisories).
+The [Maven reader](engine/src/deps/maven.rs) resolves a POM as Trivy does
+offline, without running Maven. A POM inherits coordinates, licences,
+properties, `dependencyManagement` and dependencies from a parent in the
+repository, found through `relativePath` or in the folder above. Properties
+can refer to each other. An aggregator also lists its modules' packages, each
+with an ID from its own file. Non-optional compile and runtime dependencies
+form the graph. Without a local Maven repository, Trivy never finds a remote
+parent or an imported BOM. A dependency whose version only those set, or that
+has a version range, stays in the inventory without a version or a Trivy
+advisory check.
 
-Each POM is limited to 1 MiB and 100,000 XML nodes. The reader rejects DTDs
-and does not resolve external entities. Parents, modules, imported BOMs,
-profiles, build sections, classifiers, version ranges, unresolved or duplicate
-declarations, `MAVEN_HOME` and an existing `~/.m2` require fallback.
-See [Maven parity and timings](tests/stateless.md#native-maven-poms).
+For a POM without a parent, modules or anything else that OSV-Scanner may read
+differently, the reader supplies OSV's packages too. OSV also checks test,
+provided, system and optional dependencies. Those extra coordinates stay in the
+inventory as OSV properties, not production edges. For any other POM,
+OSV-Scanner extracts the tree itself. Numeric `-SNAPSHOT` versions retain their
+suffix and are never proposed as upgrades. A snapshot sorts before its release,
+as in [Trivy's comparer](tests/stateless.md#installed-prerelease-advisories).
+
+Each POM is limited to 1 MiB and 100,000 XML nodes. The reader rejects DTDs and
+does not resolve external entities. Parent loops, a parent or module outside
+the repository or behind a symbolic link, `${env.*}` properties, repeated
+elements, an uppercase group ID, a licence given only as a URL, `MAVEN_HOME`
+and an existing `~/.m2` use the reference tools. See
+[Maven parity](tests/stateless.md#maven-projects-on-unseen-repositories) and
+[timings](tests/small-jobs.md#maven-timings).
 
 The [NuGet reader](engine/src/deps/nuget.rs) resolves `packages.lock.json`
 v1 and v2 edges within each target framework before merging installations

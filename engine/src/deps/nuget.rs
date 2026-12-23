@@ -127,6 +127,9 @@ pub(super) fn xml(
     if text.split('<').any(|tag| tag.matches('=').count() > 128) {
         return None;
     }
+    if text.contains("<![CDATA[") {
+        return None;
+    }
     let doc = native::xml(text)?;
     let config = file.ends_with("packages.config");
     let project = osv::project(file);

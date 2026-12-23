@@ -1111,6 +1111,10 @@ executables blocked. These synthetic timings do not predict production load.
 
 ## Native Maven POMs
 
+This section describes the first reader, for standalone POMs. For parents and
+modules see [Maven projects on unseen
+repositories](#maven-projects-on-unseen-repositories).
+
 The [offline POM reader](../engine/src/deps/maven.rs) shares extraction,
 not the two inventories. For a compile dependency plus a test dependency,
 Trivy reports the project and the compile dependency. Scalibr extracts both
@@ -1473,6 +1477,26 @@ and `sbom`, and a free-text licence that must report `license`. On the
 panel, 15 snapshots instead of 13 read packages natively; every JSON and
 SARIF pair matched the previous image's except `marked`'s forced runs.
 
+## Licence names
+
+Source inventories used to have their own short list of licence names, separate
+from the [port of Trivy's licence code](../engine/src/image/licensing.rs) that
+image scans use. Maven projects mostly write names in full, such as
+`The Apache Software License, Version 2.0`, so most stayed on Trivy. Both now
+use the port.
+
+A Go program calling Trivy's own functions served as the oracle for the names,
+CycloneDX choices, category and severity, on the source report and on a
+recheck. The inputs were the 419 names in Trivy's table, 740 SPDX IDs, spelling
+variants of both, generated expressions with `WITH` exceptions, and lists of
+two to four licences. Three seeds of about 20,000 declarations gave 119,028
+comparisons that agreed, 1,860 declined and none that differed. Rust declines
+names outside ASCII and expressions too large for its parser limits.
+
+The first run differed on 19. Trivy looks up a name such as
+`gpl 2 with classpath exception` inside a longer expression only when `WITH` is
+uppercase. The port ignored case, which also affected image scans.
+
 ## Business Source licence names
 
 The `installed` metric on two pinned source snapshots was not the only
@@ -1487,8 +1511,8 @@ For `outline`, Trivy 0.77.0 keeps `Business Source License 1.1` in source
 findings but writes `Business-Source-License-1.1` as `license.name` in
 CycloneDX. A saved recheck sees the latter. Neither is the SPDX identifier
 `BUSL-1.1`. Rust now accepts these standalone names for versions 1.0 and 1.1
-with unknown category and severity. A mix with another licence or an
-expression containing one of these names still falls back. [The Yarn 4 fixture](ecosystems.py) compares
+with unknown category and severity. At that point a mix with another licence or
+an expression containing one of these names still fell back. [The Yarn 4 fixture](ecosystems.py) compares
 both reports and the normalized inventory with Trivy, then rechecks both
 producers' outputs. Adding the Yarn licence exposed a report ordering
 difference: Rust emitted the Yarn row before Composer and npm because its
@@ -2240,6 +2264,50 @@ Saved rechecks now name the part of the inventory that needs Trivy. Of the 34
 on the guiding panels, 16 stop at a package's version, licence or property, 15
 at packages only OSV found and 3 at a lock type.
 See the [timings](small-jobs.md#configuration-fallback-timings).
+
+## Maven projects on unseen repositories
+
+On `cc69450` any POM with a parent or modules sent the package check to Trivy.
+All 12 Java repositories tested during development needed it. The [reader](../engine/src/deps/maven.rs)
+now follows Trivy's offline parser through both. A new panel took the 30
+most-starred active Java repositories under 40 MB with a dependency file, not
+used before. It was first run on the finished code and guided none of it.
+Jobs without a Trivy command:
+
+| Mode | Five earlier panels (210) | Unseen Java panel (30) |
+| --- | ---: | ---: |
+| `sbom` | 186 → 197 | 0 → 23 |
+| `scan` | 174 → 182 | 0 → 23 |
+| Saved recheck | 196 → 203 | 9 → 27 |
+
+The Java panel says nothing about other languages. Complete scans stayed at 9
+of 30; all 9 now run without Trivy. The rest have gaps that Trivy has too, such
+as a version set only by a remote parent.
+
+All 180 jobs on the unseen panel, ordinary and forced, matched `cc69450` on exit
+status, incomplete scopes, library counts, JSON and SARIF. So did 1,257 of 1,260
+on the earlier panels, 207 of 210 on the 35 development snapshots and all 120 on
+the 20 repositories with links kept. The six others are again
+`tashfeenahmed/freellmapi` and `marked`, whose forced reports [vary between
+runs](#package-files-on-unseen-repositories). For `freellmapi` Trivy writes two
+different inventories, and one of them needs Trivy on a recheck. Both builds
+gave the same reports and fallbacks on eight saved copies.
+
+A Go program calling Trivy's own POM parser served as the oracle for packages,
+versions, licences and edges. All 327 POMs in 12 known Java repositories
+matched. Of 29,467 generated POMs, a third of them damaged copies of real ones,
+Rust read 22,730 and all matched. It declined the other 6,737, including 385
+that Trivy failed on.
+
+The parser oracle can't show what Trivy does with the result. An early version
+skipped POMs under `src/it`, which Trivy marks as development packages, and
+passed it. Paikata runs Trivy with `--include-dev-deps`, so real findings went
+missing. Comparing whole jobs found that.
+
+What still needs Trivy on the unseen panel: package files with no Rust reader (4
+scans, one of which also needs a configuration review), POMs the reader declines
+(2) and installed packages (1).
+See the [timings](small-jobs.md#maven-timings).
 
 ## Package files on unseen repositories
 

@@ -1,4 +1,4 @@
-//! Trivy v0.77.0 `pkg/licensing` for OS package licences: expression parsing, normalization,
+//! Trivy v0.77.0 `pkg/licensing`: expression parsing, normalization,
 //! CycloneDX spelling and categories. Inputs outside ASCII return `None`, because Go's Unicode
 //! case and space rules would need porting too.
 use super::licence_data as data;
@@ -339,7 +339,12 @@ fn normalize_expression(expr: Expr) -> Expr {
             }
             simple(name, plus)
         }
-        Expr::Compound { op: Op::With, .. } => {
+        // Trivy compares the operator's spelling too, so a lowercase `with` isn't looked up here.
+        Expr::Compound {
+            op: Op::With,
+            ref literal,
+            ..
+        } if literal == "WITH" => {
             let (key, suffix) = standardize(&expr.render());
             match MAPPING.get(key.as_str()) {
                 Some(&(found, found_plus)) => simple(found, found_plus || suffix),
@@ -391,11 +396,11 @@ fn normalize_spdx(expr: Expr) -> Expr {
 }
 
 /// `licensing.normalizeLicense`: the whole name as one simple expression.
-fn normalize_name(name: &str) -> String {
+pub(crate) fn normalize_name(name: &str) -> String {
     normalize_expression(simple(name, false)).render()
 }
 
-pub(super) const TEXT: &str = "text://";
+pub(crate) const TEXT: &str = "text://";
 
 /// `licensing.SplitLicenses` followed by the dpkg analyzer's own trimming.
 pub(super) fn dpkg_line(value: &str) -> Option<Vec<String>> {
@@ -412,7 +417,7 @@ pub(super) fn dpkg_line(value: &str) -> Option<Vec<String>> {
     Some(split(s))
 }
 
-pub(super) fn split(s: &str) -> Vec<String> {
+pub(crate) fn split(s: &str) -> Vec<String> {
     if s.is_empty() {
         return vec![];
     }
@@ -471,7 +476,7 @@ pub(super) fn split(s: &str) -> Vec<String> {
 }
 
 /// `licensing.NormalizeLicenses` then `lo.Uniq`.
-pub(super) fn normalize_all(names: &[String]) -> Vec<String> {
+pub(crate) fn normalize_all(names: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for name in names {
         let n = normalize_name(name);
@@ -514,7 +519,7 @@ pub(super) fn lax_split(s: &str) -> Option<Vec<String>> {
 }
 
 /// The CycloneDX licence choices Trivy's marshaler writes for these names.
-pub(super) fn cyclonedx(licenses: &[String]) -> Option<Vec<serde_json::Value>> {
+pub(crate) fn cyclonedx(licenses: &[String]) -> Option<Vec<serde_json::Value>> {
     use serde_json::json;
     let mut exprs = Vec::new();
     for license in licenses.iter().filter(|l| !l.is_empty()) {
@@ -617,7 +622,7 @@ pub(super) fn scan(name: &str) -> Option<(&'static str, &'static str)> {
     Some((category, label))
 }
 
-pub(super) fn result(package: &str, name: &str) -> Option<serde_json::Value> {
+pub(crate) fn result(package: &str, name: &str) -> Option<serde_json::Value> {
     let (category, label) = scan(name)?;
     Some(serde_json::json!({"Name":name,"PkgName":package,"Severity":label,"Category":category}))
 }
@@ -636,6 +641,10 @@ mod tests {
             "(MIT OR Apache-2.0) AND BSD-3-Clause"
         );
         assert_eq!(norm("a+b c"), "a+b c");
+        for (with, risk) in [("WITH", "restricted"), ("with", "unknown")] {
+            let name = format!("MIT AND gpl 2 {with} classpath exception");
+            assert_eq!(scan(&name).unwrap().0, risk);
+        }
         for invalid in ["a+b(c)", "MIT OR", "MIT+ x", "'+'", "(MIT", "MIT)"] {
             assert!(parse(invalid).unwrap().is_none(), "{invalid}");
         }

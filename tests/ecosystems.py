@@ -231,7 +231,7 @@ def normalized_inventory(folder, fallback, flat_prefixes=("pkg:cargo/", "pkg:pyp
         while todo:
             child = todo.pop()
             key = app + ":" + by_ref[child]["purl"]
-            if component["name"].endswith("pnpm-lock.yaml"):
+            if component["name"].endswith(("pnpm-lock.yaml", "pom.xml")):
                 key += ":" + next(p["value"] for p in by_ref[child]["properties"]
                                   if p["name"] == "aquasecurity:trivy:PkgID")
             if child in refs:
@@ -272,7 +272,7 @@ def check_trivy_conversion(root, probe):
     for mode in ("scan", "sbom", "mixed"):
         if mode == "mixed":
             lock = repo / "two/package-lock.json"
-            lock.write_text(lock.read_text().replace('"MIT"', '"NON-STANDARD LONG FREE TEXT"'))
+            lock.write_text(lock.read_text().replace('"MIT"', '"Licen\\u00e7a pr\\u00f3pria"'))
             commit(repo)
         outputs = []
         for forced in (False, True):
@@ -428,6 +428,12 @@ snapshots:
                 "node_modules/tool": {"resolved": "tool", "link": True},
                 "tool": {"license": "MIT", "dependencies": {"minimist": "1"}}}}),
         }),
+        ("maven", {
+            "pom.xml": "<project><parent><groupId>org.remote</groupId><artifactId>base</artifactId><version>1</version></parent>\n"
+                       "<artifactId>app</artifactId>\n<dependencies>\n<dependency><groupId>org.remote</groupId>"
+                       "<artifactId>managed</artifactId></dependency>\n<dependency><groupId>com.google.guava</groupId>"
+                       "<artifactId>guava</artifactId><version>19.0</version></dependency>\n</dependencies></project>\n",
+        }),
         ("bun-deno", {
             "src/dev/demo.ts": "",
             "bun.lock": json.dumps({"lockfileVersion": 1,
@@ -459,7 +465,7 @@ snapshots:
                 assert "extract" in calls and ("fs" in calls) == forced, (name, calls)
                 if name == "bun-deno" and not forced:
                     assert "sbom" not in calls, calls
-                bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/"))
+                bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/", "pkg:maven/"))
                 outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
             assert outputs[0] == outputs[1], (name, mode)
             if name == "pods" and mode == "scan":
@@ -479,6 +485,8 @@ snapshots:
         if "ios/Podfile.lock" in files:
             expected.add("pkg:pypi/requests")
             assert any(c.get("purl") == "pkg:cocoapods/Kit@8.1.0#NSData%2Bzlib" for c in bom["components"])
+        if name == "maven":
+            assert any(c.get("purl") == "pkg:maven/org.remote/managed" for c in bom["components"])
         if "deno.lock" in files:
             expected.update({"pkg:npm/minimist@1.2.0", "pkg:npm/%40demo/flat@1.2.3"})
         assert flat == expected, flat
@@ -557,16 +565,16 @@ def check_saved_gem_prereleases(root, probe):
         assert any(f["rule_id"] == "license/MIT" for f in report["findings"]) == (label == "licensed")
 
 
-def check_free_text_license(root):
-    """An expression containing a non-SPDX name still needs Trivy."""
-    repo = root / "free-license"
+def check_non_ascii_license(root):
+    """A licence name outside ASCII still needs Trivy."""
+    repo = root / "non-ascii-license"
     repo.mkdir()
     (repo / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
         "": {"dependencies": {"a": "1"}},
-        "node_modules/a": {"version": "1.0.0", "license": "Business Source License 1.1 OR MIT"}}}))
+        "node_modules/a": {"version": "1.0.0", "license": "Licença própria"}}}))
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     commit(repo)
-    out = root / "free-license-out"
+    out = root / "non-ascii-license-out"
     subprocess.run(["paikata", "sbom", repo, "--offline", "--metrics", "--out", out], check=True, timeout=120)
     assert 'paikata_job_reference_fallbacks{check="packages",reason="license"} 1' in (
         out / "metrics.prom").read_text().splitlines()
@@ -1146,12 +1154,11 @@ exec /usr/local/bin/osv-scanner "$@"
     out = root / "unresolved-pom"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert (markers / "extract").exists() and (markers / "fs").exists()
+    assert (markers / "extract").exists() and not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "gradle.lockfile" for f in report["findings"])
     pom.write_text(previous)
-    (markers / "fs").unlink()
     (markers / "extract").unlink()
     previous = composer.read_text()
     composer.write_text(previous.replace('"' + 'a' * 40 + '"', '42'))
@@ -1166,7 +1173,7 @@ exec /usr/local/bin/osv-scanner "$@"
     (markers / "fs").unlink()
     extractor.unlink()
 
-    lodash["license"] = "GPL-2.0-only WITH Classpath-exception-2.0"
+    lodash["license"] = "Licença própria"
     lock.write_text(json.dumps(data))
     out = root / "license-fallback"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
@@ -1302,6 +1309,32 @@ def check_native_locks(root):
         "web/vendor/site.scss": "a { color: red }\n",
         "web/node_modules/demo/index.d.ts": "export {}\n",
     }, {"golang.org/x/net", "golang.org/x/crypto", "rack", "minimist"})
+
+    def dependency(name, version="", scope=""):
+        group, artifact = name.split(":")
+        return (f"<dependency>\n<groupId>{group}</groupId><artifactId>{artifact}</artifactId>"
+                + (f"<version>{version}</version>" if version else "") + (f"<scope>{scope}</scope>" if scope else "") + "</dependency>\n")
+
+    def module(name, body, path=""):
+        return (f"<project>\n<parent><groupId>app</groupId><artifactId>root</artifactId><version>1.0</version>{path}</parent>\n"
+                f"<artifactId>{name}</artifactId>\n<dependencies>\n{body}</dependencies></project>\n")
+
+    compare_locks(root / "maven", {
+        "pom.xml": "<project>\n<groupId>app</groupId><artifactId>root</artifactId><version>1.0</version><packaging>pom</packaging>\n"
+                   "<licenses><license><name>MIT</name></license></licenses>\n"
+                   "<modules><module>core</module><module>tools/web</module><module>missing</module></modules>\n"
+                   "<properties><log4j.version>2.14.1</log4j.version><log>${log4j.version}</log></properties>\n"
+                   "<dependencyManagement><dependencies>\n" + dependency("org.apache.logging.log4j:log4j-core", "${log}")
+                   + "</dependencies></dependencyManagement>\n<dependencies>\n" + dependency("com.google.guava:guava", "20.0")
+                   + "</dependencies>\n<build><plugins/></build></project>\n",
+        "core/pom.xml": module("core", dependency("org.apache.logging.log4j:log4j-core")),
+        "tools/web/pom.xml": module("web", dependency("${project.groupId}:core", "${project.version}")
+                                    + dependency("com.google.guava:guava", "19.0") + dependency("junit:junit", "4.12", "test"),
+                                    "<relativePath>../../pom.xml</relativePath>"),
+        # Trivy marks the Maven Invoker plugin's test projects as development packages, which Paikata includes.
+        "core/src/it/demo/pom.xml": "<project><groupId>it</groupId><artifactId>demo</artifactId><version>1</version><dependencies>"
+                                    + dependency("commons-collections:commons-collections", "3.2.1") + "</dependencies></project>",
+    }, {"org.apache.logging.log4j:log4j-core", "com.google.guava:guava", "commons-collections:commons-collections"})
 
 
 def compare_locks(root, files, expected):
@@ -1462,7 +1495,7 @@ exec /usr/local/bin/trivy "$@"
     check_package_budget(root)
     check_recheck_gaps(root)
     check_saved_gem_prereleases(root, probe)
-    check_free_text_license(root)
+    check_non_ascii_license(root)
     check_native_cargo(root)
     check_native_locks(root)
     for mode in ("external", "fallback"):

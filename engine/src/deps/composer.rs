@@ -1,4 +1,5 @@
 use super::{Package, license, native};
+use crate::image::licensing;
 use serde::Deserialize;
 use serde_json::{json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,13 +52,8 @@ fn licenses(raw: &RawValue) -> Option<Vec<String>> {
         }
     } else {
         // Only scalar declarations split on lowercase separators. SPDX OR/AND stay intact.
-        let value: String = serde_json::from_str(raw.get()).ok()?;
-        for name in value
-            .split(',')
-            .flat_map(|s| s.split(" or "))
-            .flat_map(|s| s.split(" and "))
-        {
-            add(name)?;
+        for name in licensing::split(&serde_json::from_str::<String>(raw.get()).ok()?) {
+            add(&name)?;
         }
     }
     Some(names)

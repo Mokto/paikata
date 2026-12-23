@@ -53,12 +53,7 @@ fn library(kind: &str, pkg: &Package, purl: &str, id: &str) -> Option<Value> {
         c["version"] = version.clone();
     }
     if let Some(licenses) = data.get("Licenses") {
-        c["licenses"] = Value::Array(
-            license::choices(licenses)?
-                .into_iter()
-                .map(|license| license.choice)
-                .collect(),
-        );
+        c["licenses"] = Value::Array(license::choices(licenses)?);
     }
     let mut props = Vec::new();
     if let Some(id) = &pkg.id {
@@ -111,7 +106,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
     }
     let (version, relation) = match c.get("version") {
         // Trivy skips the advisory check of a package without a version, such as a workspace member.
-        None if matches!(kind, "gomod" | "npm" | "yarn") => ("", Some("root")),
+        None if matches!(kind, "gomod" | "npm" | "yarn" | "pom") => ("", Some("root")),
         Some(v) if v.as_str()?.len() <= 64 => (v.as_str()?, None),
         _ => return None,
     };
@@ -463,8 +458,10 @@ impl Saved {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned(),
-                    // Trivy checks each pnpm peer set or Yarn alias of a package as its own package.
-                    pkg.id.clone().filter(|_| matches!(kind, "pnpm" | "yarn")),
+                    // Trivy checks a package once per pnpm peer set, Yarn alias or Maven module.
+                    pkg.id
+                        .clone()
+                        .filter(|_| matches!(kind, "pnpm" | "yarn" | "pom")),
                 );
                 if packages.insert(coordinate, pkg).is_some() {
                     return None;
@@ -523,7 +520,15 @@ impl Saved {
             }
         }
         *part = "graph";
-        if !remaining.is_empty() || !edges.is_empty() {
+        // Trivy gives a Maven package without a version no parent, and has no advisory check for it.
+        for (id, c) in std::mem::take(&mut remaining) {
+            libraries = libraries.checked_sub(1)?;
+            if c.get("version").is_some() || !edges.remove(id)?.is_empty() {
+                return None;
+            }
+            read_library(c, "pom", "")?;
+        }
+        if !edges.is_empty() {
             return None;
         }
         *part = "inventory";
@@ -1346,7 +1351,7 @@ fn saved_packages_keep_forms_trivy_writes() {
     );
     let licence = |name| read("npm", "a", Some("1.0.0"), "a@1.0.0", Some(name)).is_some();
     assert!(licence("SEE-LICENSE-IN-LICENSE.md") && licence("proprietary"));
-    assert!(!licence("SEE LICENSE IN LICENSE.md") && !licence("SEE-LICENSE-IN-"));
+    assert!(!licence("SEE LICENSE IN LICENSE.md"));
 }
 
 #[test]
