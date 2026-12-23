@@ -1366,12 +1366,19 @@ skip lists and cached policy bundles can send the whole tree to Trivy.
 
 Trivy treats any folder that holds `roles`, `inventory`, `playbooks`,
 `group_vars` or `host_vars` as an Ansible project, even in a Java or web
-application. Its Ansible checks read one module, `s3_bucket`. When no YAML
-file or extensionless `main` contains that name, or an escape that could hide
-it, they have nothing to report and these folders are ordinary files. Trees
-with an `ansible.cfg`, `include_` or `import_` tasks, or role dependencies
-still go to Trivy: includes and dependencies that refer to each other make it
-recurse until it crashes, which must stay a reported gap.
+application. Its Ansible checks read one module, `s3_bucket`. Rust follows
+Trivy's loader through playbooks, roles, role dependencies and included files.
+When none of the files it reaches has an `s3_bucket` task, Ansible has nothing
+to report and the project's files are ordinary files. Includes named by a
+template count as every file that could match, or as none when Trivy doesn't
+know the variable. A project stays with Trivy when Rust can't tell what it
+loads, and when Trivy would fail: it crashes on an empty task and on files or
+roles that include each other, and rejects some `ansible.cfg` files. Those
+must stay reported gaps. One intended difference: Trivy also reads Ansible
+configuration, inventories and roles from the scanner's own disk, through
+default locations such as `/etc/ansible` or absolute paths in a project. The
+Rust check ignores these, because they aren't part of the repository. A role
+named by a literal absolute path still goes to Trivy.
 
 Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
 so other YAML and JSON produce no configuration findings. Rust marks a file
@@ -1406,7 +1413,8 @@ them per scan and leaves the tree to Trivy only if one contains the name
 `Chart.yaml` or can't be unpacked. One without a gzip header is ignored, as in Trivy. Trivy ignores plain `.tar` files.
 A YAML file whose first document is a list containing a `hosts` key, a merge
 key or an alias could be a playbook that pulls neighbouring files into a
-project. Rust rules this out only when the first document starts with
+project. One with a `tasks`, `pre_tasks` or `post_tasks` key counts too, because
+Trivy crashes on an empty task there. Rust rules this out only when the first document starts with
 something other than a list, alias or node property, or when it parses the
 list. Then, as for an unread YAML file, Trivy scans the whole tree with no
 exclusions, unless its Ansible checks have nothing to report. Inert files are never passed as skip-files; when Trivy runs for

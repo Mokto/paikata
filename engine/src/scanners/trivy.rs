@@ -1,3 +1,4 @@
+mod ansible;
 mod configmap;
 mod docker;
 mod kcv;
@@ -117,8 +118,8 @@ pub(crate) enum Plan {
         manifests: usize,
         // A Dockerfile left for Trivy joins its batch, and one failing policy drops results for all.
         docker_mixed: bool,
-        /// Files that could hold Ansible tasks.
-        tasks: Vec<String>,
+        /// Trivy's Ansible checks were shown to have nothing to report.
+        no_ansible: bool,
     },
     Trivy,
 }
@@ -154,32 +155,6 @@ fn chart_archive(path: &Path, budget: &mut u64) -> Result<bool> {
     Ok(memchr::memmem::find(&data, b"Chart.yaml").is_some())
 }
 
-/// Whether Trivy's Ansible checks can find nothing, given every file its projects could load tasks
-/// from. Its adapter reads only `s3_bucket` tasks. Includes and role dependencies can recurse without
-/// end, which crashes Trivy, so they stay with it.
-fn no_ansible_findings(root: &Path, files: &[String]) -> bool {
-    let mut budget: u64 = 64 << 20;
-    let continued = regex::bytes::Regex::new(r"\\\r?\n\s*").unwrap();
-    files.iter().all(|path| {
-        (|| {
-            let data = crate::evidence(&root.join(path), budget.min(16 << 20)).ok()?;
-            budget -= data.len() as u64;
-            // A double-quoted key can continue on the next line.
-            let data = continued.replace_all(&data, &b""[..]);
-            let text = String::from_utf8_lossy(&data);
-            let mut words = ["s3_bucket", "include_", "import_"].iter();
-            let dependencies = path.contains("meta/") && text.contains("dependencies");
-            // yaml.v3 also reads UTF-16.
-            (!text.contains('\0')
-                && !dependencies
-                && !yaml::hidden(&text)
-                && !words.any(|word| text.contains(word)))
-            .then_some(())
-        })()
-        .is_some()
-    })
-}
-
 #[cfg(test)]
 fn plan(root: &Path) -> Result<Plan> {
     discover(root).map(|(plan, _)| plan)
@@ -194,8 +169,6 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut full_trivy = false;
     let mut manifests = 0;
     let mut candidates = 0;
-    let mut ansible_inputs = false;
-    let mut tasks = Vec::new();
     let mut ansible = BTreeSet::new();
     let mut json = Vec::new();
     let mut projects = BTreeSet::new();
@@ -223,7 +196,14 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             if (ty.is_dir() || ty.is_file())
                 && matches!(
                     entry.file_name().to_str(),
-                    Some("roles" | "group_vars" | "host_vars" | "inventory" | "playbooks")
+                    Some(
+                        "ansible.cfg"
+                            | "roles"
+                            | "group_vars"
+                            | "host_vars"
+                            | "inventory"
+                            | "playbooks"
+                    )
                 )
             {
                 ansible.insert(dir.strip_prefix(root)?.to_owned());
@@ -282,14 +262,8 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                     }
                 }
             }
-            if matches!(lower.as_str(), "chart.yaml" | "ansible.cfg") {
+            if lower == "chart.yaml" {
                 projects.insert(dir.strip_prefix(root)?.to_owned());
-            }
-            if name == "main" || name.ends_with(".yaml") || name.ends_with(".yml") {
-                match entry.path().strip_prefix(root)?.to_str() {
-                    Some(path) => tasks.push(path.to_owned()),
-                    None => return Ok((Plan::Trivy, Sast::all())),
-                }
             }
             let docker = dockerfile(name);
             if matches!(ext, "tf" | "tfvars" | "tofu" | "tfplan")
@@ -338,9 +312,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 } else {
                     mixed = true;
                 }
-            } else if (ext.is_empty() || ext == "ini") && lower != "tfplan" {
-                ansible_inputs = true;
-            } else if lower == "ansible.cfg" || matches!(ext, "" | "tfplan" | "json") {
+            } else if ext == "tfplan" || lower == "tfplan" || ext == "json" {
                 mixed = true;
             } else if ext == "tgz" || lower.ends_with(".tar.gz") {
                 // Helm finds charts by Chart.yaml (above) or in these archives, so templates,
@@ -352,7 +324,8 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     if full_trivy {
         return Ok((Plan::Trivy, sast));
     }
-    if !ansible.is_empty() && !no_ansible_findings(root, &tasks) {
+    let no_ansible = !ansible.is_empty() && ansible::harmless(root);
+    if !ansible.is_empty() && !no_ansible {
         projects.append(&mut ansible);
         mixed = true;
     }
@@ -378,9 +351,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         paths.retain(|p| !terraform_input(p));
         mixed = true;
     }
-    // Extensionless and INI files (e.g. LICENSE) can feed Ansible, but cannot start an Ansible
-    // project without a project marker or YAML playbook. The helper reports possible playbooks.
-    mixed |= paths.len() != count || (ansible_inputs && !projects.is_empty());
+    mixed |= paths.len() != count;
     let plan = if paths.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
@@ -390,7 +361,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             mixed,
             manifests,
             docker_mixed,
-            tasks,
+            no_ansible,
         }
     };
     Ok((plan, sast))
@@ -475,45 +446,9 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     // Trivy's Ansible checks read only `s3_bucket` tasks.
     fs::create_dir(dir.join("roles")).unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
-    fs::create_dir(dir.join("roles/meta")).unwrap();
-    for (name, text, plain) in [
-        (
-            "play.yml",
-            "- hosts: all\n  tasks: [{apt: {name: a}}]\n",
-            true,
-        ),
-        ("play.yml", "run: |\n  a \\\n    b\n", true),
-        (
-            "play.yml",
-            "- hosts: all\n  tasks: [{s3_bucket: {name: a}}]\n",
-            false,
-        ),
-        (
-            "play.yml",
-            "- hosts: all\n  tasks: [{\"s3\\x5fbucket\": {}}]\n",
-            false,
-        ),
-        (
-            "play.yml",
-            "- hosts: all\n  tasks: [{\"s3_\\\n  bucket\": {}}]\n",
-            false,
-        ),
-        (
-            "play.yml",
-            "- hosts: all\n  tasks: [{include_tasks: play.yml}]\n",
-            false,
-        ),
-        ("main", "- amazon.aws.s3_bucket: {name: a}\n", false),
-        ("roles/meta/main.yml", "dependencies: [{role: a}]\n", false),
-    ] {
-        fs::write(dir.join(name), text).unwrap();
-        let split = matches!(
-            plan(root.path()).unwrap(),
-            Plan::Trivy | Plan::Native { mixed: true, .. }
-        );
-        assert_eq!(split, !plain, "{text}");
-        fs::remove_file(dir.join(name)).unwrap();
-    }
+    fs::write(dir.join("play.yml"), "- s3_bucket: {}\n").unwrap();
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+    fs::remove_file(dir.join("play.yml")).unwrap();
     fs::remove_dir_all(dir.join("roles")).unwrap();
     for name in [
         "hosts",
@@ -530,7 +465,6 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         "DocKerfile.dev",
         "CHART.YAML",
         "values.schema.json",
-        "ansible.cfg",
         "chart.tar.gz",
         "chart.tgz",
     ] {
@@ -927,15 +861,15 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
 }
 
 pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
-    let (paths, mixed, manifests, docker_mixed, tasks) = match plan {
+    let (paths, mixed, manifests, docker_mixed, no_ansible) = match plan {
         Plan::Skip => return Ok(()),
         Plan::Native {
             paths,
             mixed,
             manifests,
             docker_mixed,
-            tasks,
-        } => (paths, mixed, manifests, docker_mixed, tasks),
+            no_ansible,
+        } => (paths, mixed, manifests, docker_mixed, no_ansible),
         Plan::Trivy => {
             ctx.cli.fallback("config", "plan");
             return fallback(ctx, report, &[], true);
@@ -951,7 +885,7 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
     };
     let needs_review = manifests != native.reviewed;
     // A possible playbook can make neighbouring files part of an Ansible project, so Trivy sees them all.
-    if native.ansible && !no_ansible_findings(Path::new(&ctx.input), &tasks) {
+    if native.ansible && !no_ansible && !ansible::harmless(Path::new(&ctx.input)) {
         ctx.cli.fallback("config", "ansible");
         return fallback(ctx, report, &[], needs_review);
     }

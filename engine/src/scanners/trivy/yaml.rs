@@ -496,8 +496,9 @@ fn json_detected(text: &str) -> bool {
 }
 
 /// Whether the first YAML document provably isn't a play list, as Paikata's Go `playbook` reads it:
-/// a sequence with an alias item, or a mapping item with a non-scalar, `hosts` or `<<` key.
-fn not_playbook(text: &str) -> bool {
+/// a sequence with an alias item, or a mapping item with a non-scalar, `hosts` or `<<` key. Task
+/// lists count too: Trivy crashes on an empty one while looking for `hosts`.
+pub(super) fn not_playbook(text: &str) -> bool {
     // Only a sequence, an alias or a node with properties can start a root that isn't a mapping
     // or a scalar, parseable or not.
     let mut first = None;
@@ -560,7 +561,12 @@ fn not_playbook(text: &str) -> bool {
                     Event::MappingStart { .. } => loop {
                         match events.next()? {
                             Event::MappingEnd { .. } => break,
-                            Event::Scalar { value, .. } if value != "hosts" && value != "<<" => {
+                            Event::Scalar { value, .. }
+                                if !matches!(
+                                    &*value,
+                                    "hosts" | "tasks" | "pre_tasks" | "post_tasks" | "<<"
+                                ) =>
+                            {
                                 let value = events.next()?;
                                 skip(&value, &mut events)?;
                             }
