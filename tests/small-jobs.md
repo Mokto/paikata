@@ -7283,3 +7283,86 @@ in every pair.
 Worker private memory sampled after the last result rose from 1.4 to
 9.4 MiB on the one-file jobs and from 9.2 to 9.6 MiB on the fixtures.
 These are snapshots, not steady-state measurements.
+
+## PHP policies on the shared engine
+
+The shared matcher and flow engine run the 12 structural and eight taint
+policies. PHP analysis now uses the Tree-sitter grammar already present for
+Composer reachability. This removes Mago, not Opengrep: other languages and
+uncertain file selection can still start it.
+
+The [fixture test](../engine/tests/php.rs) checks all 40 Opengrep ranges
+on six files. The former provider handled four files directly and left
+two, with five matches, to Opengrep. All 23 ranges in 27 earlier fallback
+controls also matched. A trailing NUL after a statement now produces an
+incomplete parse and retains the preceding match; standalone Opengrep
+reported the match without a diagnostic.
+
+On 21,540 PHP files from eight public projects the former provider
+deferred 616 files. Counting its direct answers and the recorded Opengrep
+answers on deferred files gives 761 distinct ranges. The shared engine
+matched those ranges exactly with no parse or budget failures. Standalone
+Opengrep reported 762: one cURL option in a closure has two ends, with
+and without its semicolon. The scanner keeps the single statement range,
+including the semicolon, as before. This comparison checks whole policies,
+not a replay of tool timeouts.
+
+Isolated rule parts do not agree everywhere. Across the same files,
+68,888 ranges were common, 23,530 appeared only in Opengrep and 4,346
+only in Rust. Of the Opengrep-only ranges, 19,673 were sinks in template
+text or text interpolation. Cast expressions accounted for 3,244
+Opengrep-only and 3,332 Rust-only sanitizer ranges. These are intermediate
+matches, not additional complete-policy findings.
+
+In 5,090 generated programs and focused controls the shared engine kept
+all 2,923 ranges from that same before comparison. It added 24 matches
+for PHP globals that standalone Opengrep also reported. An independent
+seed after the port reproduced all 1,462 ranges in 2,500 programs, included
+in those totals. Eight cURL cases differed from standalone Opengrep:
+four duplicate statement ends, three arrow functions with a different
+enclosing range and one condition inside a closure. Each kept the former
+scanner's range and count. These are development controls, not a held-out
+accuracy estimate.
+
+Offline packaged scans of the eight projects covered 28,343 files across
+languages. All 773 SAST records, including 761 PHP findings, were identical
+in order and content, including fingerprints. SAST completed on eight
+projects instead of seven. Two PHP analysis-limit diagnostics disappeared.
+Three projects still opened Opengrep, down from seven, so the strict
+no-open check on those mixed trees failed. A separate run recording tool
+arguments confirmed one invocation per project, with JavaScript/TypeScript
+rules and two, three and four JS/TS targets respectively. None used PHP
+rules. These comparisons cover SAST, not the completeness of unrelated
+scopes.
+
+### PHP timings
+
+On the six PHP fixtures, `scan` saved 929.6 ms of wall time, 916.3 ms of
+CPU and 104.3 MiB of peak process RSS in this run. The wall and CPU
+savings were much smaller for `run` and `worker`. On `client.php` alone,
+which was already native, `scan` cost 12.9 ms more wall time, 11.1 ms more
+CPU and 4.5 MiB more peak RSS. The stripped Linux arm64 binary shrank by
+327,632 bytes (71,082,104 to 70,754,472). Compressed image layers shrank
+by 179,008 bytes (157,266,851 to 157,087,843). No external runtime was
+removed.
+
+Medians of nine alternating pairs of fresh offline Linux arm64 containers
+per row, two CPUs and 2 GiB, compared with `0b8de93`. Each bundle has one
+commit. Worker times are per job for ten jobs after readiness. CPU includes
+children, RSS is the largest process peak and cgroup peak includes the
+harness and file cache. All jobs completed with byte-identical JSON and
+SARIF in each pair. The host was shared; these timings are not capacity
+estimates.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 6.1 → 6.5 | 10.2 → 10.4 | 19.6 → 19.5 | 11.8 → 12.1 |
+| `scan` | One PHP file | 19.9 → 32.8 | 24.0 → 35.1 | 21.2 → 25.7 | 12.3 → 13.5 |
+| `scan` | PHP fixtures | 1039.7 → 110.1 | 1019.3 → 103.0 | 132.0 → 27.7 | 86.0 → 16.1 |
+| `run` | PHP fixtures | 336.1 → 137.7 | 297.9 → 72.8 | 132.1 → 27.9 | 82.6 → 15.1 |
+| `worker` | One PHP file | 20.4 → 30.3 | 23.1 → 33.5 | 22.4 → 26.4 | 14.9 → 15.9 |
+| `worker` | PHP fixtures | 184.1 → 35.8 | 188.2 → 43.0 | 132.4 → 28.7 | 85.0 → 18.0 |
+
+Worker private memory sampled after the last result rose from 9.5 to
+9.6 MiB for one file and 9.3 to 9.4 MiB for the fixtures. These snapshots
+do not measure steady-state memory.

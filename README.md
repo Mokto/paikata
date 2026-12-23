@@ -3096,6 +3096,7 @@ assignments, branches, arguments, returns and fields within the file.
 Once Rust selects a file, syntax errors and exceeded budgets leave `sast`
 incomplete rather than starting Opengrep. Custom ignores and uncertain
 discovery can still leave selection to Opengrep.
+See [PHP parity and timings](tests/small-jobs.md#php-policies-on-the-shared-engine).
 
 The [Ruby front end](engine/src/scanners/opengrep/formats/ruby.rs) reads the
 original source with [Prism 2.3.0](https://crates.io/crates/ruby-prism/2.3.0)
