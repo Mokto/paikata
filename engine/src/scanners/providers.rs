@@ -1,7 +1,6 @@
 //! Native replacements for legacy tools. A [`Provider`] answers some of a legacy tool's policies in Rust, one
-//! file at a time, with the tool's own results. The tool keeps every other policy, and every file a
-//! provider can't analyse completely, so a port can start with one policy and grow until the tool
-//! is no longer needed. `examples/parity.rs` compares a provider with the tool on a source tree.
+//! file at a time. Gaps on natively selected files are reported without a per-file tool retry.
+//! `examples/parity.rs` compares a provider with the tool on a source tree.
 use std::{
     collections::{BTreeMap, HashMap},
     io::Read,
@@ -333,14 +332,11 @@ pub trait Provider: Sync {
     }
     /// Whether the provider answers for a file, by its path relative to the scanned root.
     fn selects(&self, path: &Path) -> bool;
-    /// All matches in a file, or `None` for incomplete analysis. Only some providers allow fallback.
+    /// All matches in a file, or `None` for incomplete analysis. The scanner reports missing answers as coverage gaps.
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>>;
 }
 
-const LANGUAGES: &[&dyn Provider] = &[
-    &crate::scanners::opengrep::rust::Rust(None),
-    &crate::scanners::opengrep::csharp::CSharp,
-];
+const LANGUAGES: &[&dyn Provider] = &[&crate::scanners::opengrep::csharp::CSharp];
 
 pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
     let formats = crate::scanners::opengrep::formats::PROVIDERS.iter();

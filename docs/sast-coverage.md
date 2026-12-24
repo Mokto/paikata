@@ -293,8 +293,10 @@ The [routing tests](../tests/native.rs) check for missing coverage without
 dispatching C# files or policies to Opengrep. See
 [repository comparisons](../tests/small-jobs.md#native-c-policies).
 
-The [Rust provider](../engine/src/scanners/opengrep/rust.rs) retains two
-Opengrep TLS policies in the annotated matrix below. Another 33 native policies
+The [Rust provider](../engine/src/scanners/opengrep/rust.rs) runs the two
+TLS policies in the annotated matrix on the [shared matcher](../engine/src/scanners/opengrep/formats/rust.rs).
+They match names and constant boolean arguments, not inferred client types.
+Another 33 native policies
 use [paired cases](../tests/coverage.py) through scan, run and worker, not
 that matrix. They include credentials derived from process IDs, null slice
 pointers, unchecked raw-slice lengths in safe wrappers, uninitialized values,

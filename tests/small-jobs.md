@@ -7477,3 +7477,64 @@ After ten jobs, median worker private memory rose from 1.5 to 9.2 MiB on
 both already-native inputs and fell from 9.6 to 8.9 MiB on the overload
 input. Anonymous memory was 1.3 MiB in all three pairs. These are separate
 `smaps_rollup` readings after the last reply, not startup or peak memory.
+
+## Rust TLS on the shared engine
+
+The shared matcher runs both Rust TLS policies from `rules.yaml` on the
+same Tree-sitter parse as the [33 native checks](rust-analysis.md).
+This removes the last per-file Opengrep retry, not the executable. Custom
+ignores and uncertain discovery can still require it.
+
+The four [recorded ranges](../engine/tests/rust/expected.tsv) matched.
+Across 335 generated inputs, all 224 standalone Opengrep ranges matched,
+including 14 in files with reference diagnostics. The 316 inputs without
+diagnostics accounted for 210 matches. The controls covered computed
+flags, imports, shadowing, branches, macros and the Rust 2015 `try!`
+repair. These are development checks, not accuracy estimates.
+
+Two malformed inputs produced one additional certificate match each.
+Both contained a complete call, literal backslash-`n` bytes and no closing
+brace. Opengrep found both calls on separate copies with real line breaks
+and a closing brace. Adding only the brace also found both calls but left
+parse errors. The scanner did not modify the inputs. Both original files
+still report incomplete coverage.
+
+Across ripgrep, actix-web, Deno, Meilisearch, Reqwest and Tokio, the
+standalone reference selected 2,384 Rust files and found no TLS matches.
+In the packaged arm64 image, all 8,509 files in the six projects kept the
+same 29 SAST records in order and the same seven diagnostics as `d7f13fe`.
+Projects opening Opengrep fell from three to one. Deno still opens it once
+to select JavaScript and TypeScript files. Deno and Meilisearch remained
+incomplete. These snapshots exercise the independent checks and discovery,
+not positive TLS coverage.
+
+The mixed fixtures and the reachability repository with a computed flag
+produced byte-identical JSON and SARIF in `scan`, `run` and `worker`.
+The reachability inventories also matched (56 components). The arm64 binary
+grew from 69,509,192 to 70,557,816 bytes and the compressed layers from
+156,936,221 to 157,016,170 bytes.
+
+### Rust TLS timings
+
+**The host was heavily loaded (load average 70 to 225 on 18 cores), so
+treat these times as rough.** Medians of nine alternating pairs of fresh
+offline Linux arm64 containers per row, two CPUs and 2 GiB, compared with
+`d7f13fe`. Each bundle has one commit. Worker times are per job for ten
+jobs after readiness. Every pair completed with byte-identical JSON and
+SARIF.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | `client.rs` | 10.4 → 13.4 | 16.1 → 18.8 | 22.3 → 23.0 | 12.0 → 12.1 |
+| `worker` | `client.rs` | 20.0 → 28.1 | 20.0 → 27.2 | 22.9 → 24.2 | 31.0 → 27.9 |
+| `scan` | computed flag | 339.6 → 10.9 | 348.5 → 15.4 | 95.6 → 23.0 | 45.4 → 11.9 |
+| `run` | computed flag | 558.5 → 18.3 | 559.6 → 21.6 | 95.5 → 23.7 | 45.1 → 12.1 |
+| `worker` | computed flag | 173.0 → 12.1 | 173.7 → 15.6 | 95.6 → 24.2 | 47.4 → 19.4 |
+
+The computed flag previously started Opengrep. `client.rs` was already
+native. A second run under higher load was stopped by its time limit
+before the last row. It reversed the `client.rs` wall-time change
+(`scan` 21.4 → 14.9 ms), so the total cost there is unresolved. Its SAST
+stage was slower in both runs, by 0.7 to 2.4 ms. Peak process RSS rose
+0.7 to 1.3 MiB. Worker private memory after ten jobs was 1.9 → 1.6 MiB on
+`client.rs` and 9.2 → 1.6 MiB on the computed flag.

@@ -52,7 +52,8 @@ with tempfile.TemporaryDirectory() as work:
     branches = {}
     for name, change in [
         ('docs', lambda: (repo / 'docs').mkdir() or (repo / 'docs/notes.md').write_text(secret + '\n')),
-        ('fallback', lambda: path.write_text('fn main() { let yes = true; client.danger_accept_invalid_certs(yes); }\n')),
+        ('computed', lambda: path.write_text('fn main() { let yes = true; client.danger_accept_invalid_certs(yes); }\n')),
+        ('broken', lambda: path.write_text('fn main(\n')),
         ('mixed', lambda: (repo / 'Dockerfile').write_text('FROM scratch\nUSER 1000\n')),
         ('deleted', lambda: (repo / 'Dockerfile').unlink()),
         ('manifest', lambda: (repo / 'package.json').write_text('{"name":"x","version":"1.0.0"}\n')),
@@ -92,7 +93,11 @@ with tempfile.TemporaryDirectory() as work:
     assert sarif['runs'][0]['properties']['changes'] == changes
     assert secret not in json.dumps([result, sarif])
     assert run('native', head, '--diff-base', base, OPENGREP_BIN='/missing') == result
-    partial = run('partial', branches['fallback'], '--diff-base', base, OPENGREP_BIN='/missing')
+    computed = run('computed', branches['computed'], '--diff-base', base, OPENGREP_BIN='/missing')
+    assert computed['changes'] == changes and not computed['failed_scopes']
+    assert located(computed) == located(result)
+    assert computed['findings'][1]['rule_id'] == 'rust-reqwest-certificates'
+    partial = run('partial', branches['broken'], '--diff-base', base, OPENGREP_BIN='/missing')
     assert partial['changes'] == changes and partial['failed_scopes'] == ['sast:acme/repo']
     assert partial['findings'] == result['findings'][:1]
 

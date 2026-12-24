@@ -3,11 +3,13 @@
 ## Scope
 
 Baseline: `eb44911b9f1f44e60c6ce6f945fc195a22569d87` (includes #138 and #139).
-The two original `rules.yaml` policies still own their messages, CWEs, severities,
-`tool: opengrep`, occurrence ordering and fallback. They match method names, not
-inferred Reqwest types. The [provider](../engine/src/scanners/opengrep/rust.rs)
-answers literal booleans. Constants, computed booleans and unaccounted-for TLS
-spellings defer the two rules together; even a comment can cause an extra scan.
+The two original `rules.yaml` policies keep their messages, CWEs, severities,
+`tool: opengrep` and occurrence ordering. The [shared matcher](../engine/src/scanners/opengrep/formats/rust.rs)
+compares method names, not inferred Reqwest types. Simple local bindings,
+boolean negation, conjunction and disjunction can supply a constant argument.
+This does not evaluate arbitrary Rust expressions or expand macros. Selected
+files aren't retried externally. Custom ignores and uncertain discovery
+still leave file selection to Opengrep.
 The 33 [additional checks](../engine/src/scanners/opengrep/rust/checks.rs) use
 `tool: paikata`. Opengrep cannot supply those checks. Unreadable or unparseable
 selected files therefore leave `sast` incomplete even if Opengrep can finish
@@ -117,10 +119,10 @@ rules or scanner executable were added.
 - [coverage.py](coverage.py) runs 33 new positive/control pairs with exact
   rule, path, line, severity and CWE assertions. It checks scan, bundle and
   worker consistency; these are development tests, not accuracy estimates.
-  [native.rs](native.rs) covers mixed fallback, malformed input, shadowing,
+  [native.rs](native.rs) covers mixed discovery, malformed input, shadowing,
   aliases, closures, extractor fields and controls. [changes.py](changes.py)
-  checks a changed Rust file without an Opengrep executable and a failed
-  fallback. [reachability.py](reachability.py) checks a renamed, optional
+  checks changed Rust files with literal and computed flags and a malformed
+  control without an Opengrep executable. [reachability.py](reachability.py) checks a renamed, optional
   target dependency inherited through a workspace, an excluded member and
   the absence of usage on SBOM recheck. The existing external Cargo usage
   scorecard had five affected calls, four known negatives, two unknowns,
@@ -368,8 +370,9 @@ cache miss require the normal usage parser. Race, duplication or cache
 exhaustion can cost another parse, never a skipped check. No state survives
 the job. Tree-sitter evaluation bounds include a 1,000,000-byte file limit,
 depth 160, 500,000 visits and 4,096 matches per policy family per file.
-Unresolved legacy coverage goes to Opengrep. A failed native pass is not
-recovered by those two legacy rules.
+The shared TLS matcher charges branch copies and joins against its work
+budget. A failed pass leaves coverage incomplete. Neither a partial TLS
+result nor a failed native check populates the cache.
 
 ## Workloads and method
 
@@ -699,4 +702,6 @@ Results disappear after SAST; Cargo bindings are not cached by content.
 For a positive control, compare full JSON and SARIF on 48 identical files
 each containing two MD5 calls and one TLS switch, a same-length variant
 without MD5, and two identical uncertain TLS probes. The reports matched
-byte for byte with 165 unique fingerprints; both probes still deferred.
+byte for byte with 165 unique fingerprints; both probes still deferred
+in that build. See the [shared matcher comparison](small-jobs.md#rust-tls-on-the-shared-engine)
+for current behavior.

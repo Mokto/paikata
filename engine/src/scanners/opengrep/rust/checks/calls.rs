@@ -63,33 +63,6 @@ impl<'a> Check<'a> {
             );
         }
         if method {
-            if !self.following
-                && !generic
-                && let Some(i) = [
-                    "danger_accept_invalid_certs",
-                    "danger_accept_invalid_hostnames",
-                ]
-                .iter()
-                .position(|&id| id == name)
-            {
-                self.tls_calls += 1;
-                match (count, text) {
-                    (1, "true") => {
-                        if let Some(matches) = &mut self.legacy {
-                            let pos = n.start_position();
-                            matches.push(Match {
-                                start: n.start_byte(),
-                                end: n.end_byte(),
-                                line: pos.row + 1,
-                                column: pos.column + 1,
-                                rule: super::super::RULES[i],
-                            });
-                        }
-                    }
-                    (1, "false") => (),
-                    _ => self.legacy = None,
-                }
-            }
             let base = child(function, "value")?;
             if base.kind() == "identifier"
                 && matches!(receiver, Shell | ShellCommand)

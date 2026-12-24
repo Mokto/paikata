@@ -78,11 +78,18 @@ fn only_identical_bytes_share_a_tree_within_one_job() {
     );
 }
 
-pub(super) fn retry_legacy_try(
-    src: &str,
-    root: tree_sitter::Node,
-    deadline: Instant,
-) -> anyhow::Result<Tree> {
+pub(crate) fn tree(src: &str, deadline: Instant) -> anyhow::Result<Tree> {
+    let tree = syntax::raw(src, "rs", deadline)?;
+    if tree.root_node().has_error()
+        && src.contains("try!(")
+        && let Ok(fixed) = retry_legacy_try(src, tree.root_node(), deadline)
+    {
+        return Ok(fixed);
+    }
+    Ok(tree)
+}
+
+fn retry_legacy_try(src: &str, root: tree_sitter::Node, deadline: Instant) -> anyhow::Result<Tree> {
     use anyhow::ensure;
     ensure!(src.len() <= 1 << 20 && Instant::now() < deadline);
     let mut repaired = src.as_bytes().to_vec();

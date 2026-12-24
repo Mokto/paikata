@@ -886,7 +886,7 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, reference=Tr
         native = {rule["id"] for rule in rules if "csharp" in rule["languages"]}
         if languages and not ignore.exists():
             if js_targets:
-                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "javascript", "json", "kotlin", "php", "python", "ruby", "terraform", "typescript", "yaml"}
+                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "javascript", "json", "kotlin", "php", "python", "ruby", "rust", "terraform", "typescript", "yaml"}
                 native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
         expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
         if expected:
@@ -925,6 +925,10 @@ assert compare_rules(all_languages, jobs=3) == {"docker-mutable-base"}
 tiny = fixture_repo("php")
 (tiny / "main.php").write_text("<?php md5($data);\n")
 assert compare_rules({"php"}) == {"php-weak-hash"}
+
+tiny = fixture_repo("rust-tls")
+(tiny / "main.rs").write_text("fn f(){ let yes = !false; b.danger_accept_invalid_certs(yes); md5::compute(data); }\n")
+assert compare_rules({"rust"}) == {"rust-reqwest-certificates", "rust-md5"}
 
 tiny = fixture_repo("ruby")
 (tiny / "main.rb").write_text("eval(params[:code])\n")

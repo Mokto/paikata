@@ -976,6 +976,7 @@ pub(super) enum Language {
     Php,
     Python,
     Ruby,
+    Rust,
     Terraform,
     Yaml,
 }
@@ -1534,6 +1535,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
         Language::Php => super::php::pattern(text),
         Language::Python => super::python::pattern(text),
         Language::Ruby => super::ruby::pattern(text),
+        Language::Rust => super::rust::pattern(text),
         Language::Java | Language::Kotlin => super::jvm::pattern(text, lang),
     }
 }
