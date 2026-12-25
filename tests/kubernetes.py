@@ -512,12 +512,21 @@ with tempfile.TemporaryDirectory() as working:
     (repo / "launchSettings.json").write_text('{"$schema": "https://json.schemastore.org/a.json"}', encoding="utf-8-sig")
     (repo / "cache.yaml").write_text("listeners:\n  - !<org.demo.Listener> {}\n")
     (repo / "broken.tar.gz").write_text("broken\n")
-    # These folders make an Ansible project for Trivy, whose only Ansible checks read `s3_bucket` tasks.
+    # Trivy's only Ansible checks read `s3_bucket` tasks, and no play here reaches the one in `unused`.
     (repo / "app/roles/web/tasks").mkdir(parents=True)
     (repo / "app/roles/web/tasks/main.yml").write_text("- command: ls\n")
     (repo / "app/roles/Admin.java").write_text("class Admin {}\n")
     (repo / "app/inventory").write_text("[web]\nexample.org\n")
-    (repo / "app/site.yml").write_text("- hosts: all\n  tasks: [{ping: }]\n  roles: [web]\n")
+    (repo / "app/site.yml").write_text(
+        "- hosts: all\n  tasks: [{ping: }, {include_tasks: '{{ undefined }}.yml'}]\n  roles: [web]\n"
+        "- import_playbook: deploy.yml\n")
+    (repo / "app/deploy.yml").write_text("- hosts: all\n  tasks: [{import_tasks: roles/web/tasks/other.yml}]\n")
+    (repo / "app/roles/web/tasks/other.yml").write_text("- include_role: {name: db, tasks_from: setup}\n")
+    (repo / "app/ansible.cfg").write_text("[defaults]\n# Local hosts\ninventory = inventory\n")
+    for name, body in [("web/meta/main.yml", "dependencies: [{role: db}]\n"), ("db/tasks/setup.yml", "- command: ls\n"),
+                       ("unused/tasks/main.yml", "- s3_bucket: {name: demo}\n")]:
+        (repo / "app/roles" / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / "app/roles" / name).write_text(body)
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     subprocess.run([GIT, "add", "."], cwd=repo, check=True)
     subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -526,8 +535,7 @@ with tempfile.TemporaryDirectory() as working:
     assert not (root / "calls").exists()
     for name, body in [
         ("site.yml", "- hosts: all\n  tasks:\n    - amazon.aws.s3_bucket: {name: demo}\n"),
-        ("app/roles/web/tasks/other.yml", "- s3_bucket: {name: demo}\n"),
-        ("app/deploy.yml", "- hosts: all\n  tasks: [{import_tasks: roles/web/tasks/main.yml}]\n"),
+        ("app/roles/db/tasks/main.yml", "- s3_bucket: {name: demo}\n"),
         ("template.yaml", "Resources:\n  Bucket:\n    Type: AWS::S3::Bucket\n"),
         ("template.json", '{"Resources": {"Bucket": {"Type": "AWS::S3::Bucket"}}}'),
         ("azuredeploy.json", json.dumps({
@@ -542,6 +550,18 @@ with tempfile.TemporaryDirectory() as working:
         # Rust adapts supported CloudFormation templates; the rest need Trivy.
         assert (root / "config-args").exists() != name.startswith("template."), name
         (repo / name).unlink()
+    # Test cycles in Rust: isolating them here triggers repeated Trivy stack overflows.
+    for name, body in [
+        ("app/empty.yml", "- hosts: all\n  tasks:\n  -\n"),
+        ("app/ansible.cfg", "[defaults]\ninventory\n"),
+    ]:
+        path = repo / name
+        path.write_text(body)
+        subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "out"], check=True)
+        gap = json.loads((root / "out/findings.json").read_bytes())
+        assert any(s.startswith("iac:") for s in gap["failed_scopes"]), name
+        forced(root, repo, "out")
+        path.unlink()
 
 
 for group in ("fail", "pass"):

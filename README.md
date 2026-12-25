@@ -1366,12 +1366,18 @@ skip lists and cached policy bundles can send the whole tree to Trivy.
 
 Trivy treats any folder that holds `roles`, `inventory`, `playbooks`,
 `group_vars` or `host_vars` as an Ansible project, even in a Java or web
-application. Its Ansible checks read one module, `s3_bucket`. When no YAML
-file or extensionless `main` contains that name, or an escape that could hide
-it, they have nothing to report and these folders are ordinary files. Trees
-with an `ansible.cfg`, `include_` or `import_` tasks, or role dependencies
-still go to Trivy: includes and dependencies that refer to each other make it
-recurse until it crashes, which must stay a reported gap.
+application. Its Ansible checks read one module, `s3_bucket`. The
+[Rust loader](engine/src/scanners/trivy/ansible.rs) follows playbooks, roles,
+role dependencies and includes. It skips the Ansible check only when none of
+the files Trivy could load has a bucket task and the loader can finish normally.
+For simple templates Rust checks every matching path, or none if the variable
+is undefined and Trivy would skip the include. It never runs Ansible.
+
+A reachable bucket, an ambiguous include, a cycle, an empty task or an
+unrecognized `ansible.cfg` keeps Trivy in the scan. Trivy can fail on the last
+three, which must stay reported gaps. Rust does not read external inventories
+or roles. An absolute inventory path, a literal absolute role name, host Ansible
+configuration or an explicit `DEFAULT_ROLES_PATH` also keeps Trivy in the scan.
 
 Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
 so other YAML and JSON produce no configuration findings. Rust marks a file
@@ -1406,11 +1412,12 @@ them per scan and leaves the tree to Trivy only if one contains the name
 `Chart.yaml` or can't be unpacked. One without a gzip header is ignored, as in Trivy. Trivy ignores plain `.tar` files.
 A YAML file whose first document is a list containing a `hosts` key, a merge
 key or an alias could be a playbook that pulls neighbouring files into a
-project. Rust rules this out only when the first document starts with
-something other than a list, alias or node property, or when it parses the
-list. Then, as for an unread YAML file, Trivy scans the whole tree with no
-exclusions, unless its Ansible checks have nothing to report. Inert files are never passed as skip-files; when Trivy runs for
-another reason it reads them too. YAML with other names can be decoded but
+project. One with a `tasks`, `pre_tasks` or `post_tasks` key counts too, because
+Trivy crashes on an empty task there. Rust checks the first document for a
+possible play list. If it finds one or can't read the file, Trivy scans the
+whole tree without exclusions unless Rust can rule out Ansible findings and
+loader failures. Inert files are never passed as skip-files; when Trivy runs
+for another reason it reads them too. YAML with other names can be decoded but
 not excluded, so Trivy rescans it and Paikata drops its native findings.
 
 When Trivy runs, `paikata-trivy` reviews YAML, JSON, `.tf`, `.tofu` and
@@ -2863,7 +2870,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
-| iac | Trivy config and native Kubernetes, Dockerfile, Terraform and CloudFormation checks; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
+| iac | Trivy config, native Kubernetes, Dockerfile, Terraform and CloudFormation checks, and Ansible discovery following [Trivy 0.77.0](https://github.com/aquasecurity/trivy/tree/v0.77.0/pkg/iac/scanners/ansible) · Apache-2.0; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Native CycloneDX reader and writer, [native image checks](#native-image-checks) with licence data from Trivy · Apache-2.0, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
