@@ -5896,6 +5896,9 @@ reasons, not links, now decide the fallback rate.
 
 ## Declined Kubernetes kinds and timestamps
 
+**Since then:** Rust reads any kind that no check names, without a schema. See
+[Kubernetes kinds without a schema](#kubernetes-kinds-without-a-schema).
+
 The Rust decoder used to decline IngressClasses, `autoscaling/v1` and
 `v2beta2` HorizontalPodAutoscalers, admission webhook configurations, `v1`
 Lists and documents with unquoted timestamps, so Trivy read them. They are
@@ -5926,6 +5929,32 @@ Forced Trivy and native reports were byte-identical (24 IaC findings), and the
 call trace showed Trivy reading only the two `v2beta1` files. Unit controls
 include unknown fields, `v2beta1` metrics on `v1`, Lists with a namespace,
 `spec` or another API, invalid dates and other timestamp layouts.
+
+## Kubernetes kinds without a schema
+
+Rust used to need a strict schema for every Kubernetes manifest, so one custom
+resource or CustomResourceDefinition sent the repository's configuration check
+to Trivy. It now needs one only for the 20 kinds that a pinned check names, in
+any letter case.
+
+**What can still be reported.** For any other kind, Trivy can report only
+KSV-0037, use of `kube-system`, unless the manifest has `spec.containers`,
+`spec.initContainers` or `spec.automountServiceAccountToken`. Those go to
+Trivy, as do:
+
+- keys that could make the file an admission review or a CloudFormation, ARM or
+  Terraform document;
+- a top-level string that names a checked kind, because Trivy also compares
+  those under cloud providers' names;
+- `annotations` that aren't a map of strings, and other header fields Helm
+  can't decode, because Helm then skips the whole chart.
+
+Rust keeps only the header, namespace, labels and priority class of these
+manifests, so secrets and large schemas aren't held in memory.
+
+**Empty namespaces.** `namespace:` with no value in YAML isn't the default
+namespace to Trivy. In JSON, Trivy drops a null and the default applies, so
+JSON with one goes to Trivy.
 
 ## CloudFormation without Trivy
 

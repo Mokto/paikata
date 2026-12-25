@@ -1156,8 +1156,7 @@ spec:
     assert [r for r in inert["findings"] if r["scope"] == "iac:pods"] == rows
     for body in [service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
                  config + "  settings: [invalid]\n", config + "  data: null\n",
-                 monitor + "spec: {containers: []}\n", monitor + "spec: {endpoints: invalid}\n",
-                 monitor.replace("/v1", "/v2") + "spec: {}\n",
+                 monitor + "spec: {containers: []}\n", monitor.replace("namespace: kube-system", "annotations: 1"),
                  rbac + "- {apiGroups: [''], resources: [pods], verbs: create}\n",
                  binding.replace("subjects:", "unknown:"), legacy.replace("'pod-{{suffix}}'", "{{suffix}}"),
                  legacy.replace("fc: {lun: legacy}", "fc: invalid"), legacy.replace("volumes:", "unknownField:"),
@@ -1169,6 +1168,15 @@ spec:
                  pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:
         other.write_text(body)
         compare_iac(root, repo, partial=rows)
+    # No check names this kind, so its schema doesn't matter.
+    for body in [monitor + "spec: {endpoints: invalid}\n", monitor.replace("/v1", "/v2") + "spec: {}\n",
+                 monitor.replace(" kube-system", "") + "spec: {data: [null]}\n",
+                 "apiVersion: example.com/v1\nkind: Widget\nmetadata: {generateName: demo-}\nspec: {size: null}\n"]:
+        other.write_text(body)
+        other_kind, _ = compare_iac(root, repo)
+        found = [r for r in other_kind["findings"] if r["scope"] == "iac:pods"]
+        assert [r for r in found if r["file"] != "other.yaml"] == rows
+        assert [r["rule_id"] for r in found if r["file"] == "other.yaml"] == ["KSV-0037"] * body.count("kube-system"), body
 
     other.write_text(external + "---\napiVersion: v1\nkind: Pod\nmetadata: {name: inline}\n"
                      "spec: {containers: [{name: one, image: 'fixture:1'}, {name: two, image: 'fixture:2'}]}\n")
