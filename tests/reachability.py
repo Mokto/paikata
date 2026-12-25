@@ -188,51 +188,7 @@ const s = 'require("lodash").template()';
     subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "static imports"], cwd=repo, check=True)
     out = root / "source"
-    probe = root / "probe"
-    probe.write_text("""#!/bin/sh
-set -eu
-ts=0
-py=0
-repair=0
-for arg do
-    case "$arg" in */repaired*.ts) repair=$((repair+1));; *.ts) ts=$((ts+1));; *.py) py=$((py+1));; esac
-done
-echo "$ts:$py:$repair" >> "$COUNTS"
-if [ "$repair" -gt 1 ] && [ "$OMIT" = 1 ]; then
-    printf '{"results":[],"errors":[],"paths":{"scanned":["%s"]}}' "$arg"
-    exit 0
-fi
-exec opengrep "$@"
-""")
-    probe.chmod(0o700)
-    counts = root / "counts"
-    report = scan(out, "--metrics", OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="0")
-    assert not counts.exists()
-    # A CJS shebang leaves JS/TS discovery and batched repair to Opengrep.
-    cli = repo / "cli.cjs"
-    cli.write_text("#!/usr/bin/env node\n")
-    reference = root / "reference"
-    external = scan(reference, OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="0")
-    assert counts.read_text().splitlines() == ["0:0:0", "0:0:2"], counts.read_text()
-    assert not external["failed_scopes"]
-    # Opengrep appends the two repaired matches; native analysis keeps them in file order.
-    repaired = [i for i, r in enumerate(report["findings"]) if r["rule_id"] == "js-dynamic-function"
-                and (r["file"], r["line"]) in {("app/overloads.ts", 7), ("other/overloads.ts", 8)}]
-    assert len(repaired) == 2
-    last = max(i for i, r in enumerate(report["findings"]) if r["scope"] == "sast:acme/demo")
-    counts.unlink()
-    fallback = root / "fallback"
-    scan(fallback, OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="1")
-    assert counts.read_text().splitlines() == ["0:0:0", "0:0:2", "0:0:1", "0:0:1"], counts.read_text()
-    for name in ("findings.json", "findings.sarif"):
-        assert (fallback / name).read_bytes() == (reference / name).read_bytes()
-        native = json.loads((out / name).read_bytes())
-        rows = native["findings"] if name == "findings.json" else native["runs"][0]["results"]
-        first, second_match = repaired
-        rows.insert(last, rows.pop(second_match))
-        rows.insert(last - 1, rows.pop(first))
-        assert native == json.loads((reference / name).read_bytes())
-    cli.unlink()
+    report = scan(out, "--metrics")
     assert not report["failed_scopes"], report["failed_scopes"]
     assert overloads.read_text() == source
     assert recovered(report) == [1, 7]

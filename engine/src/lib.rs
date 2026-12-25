@@ -242,7 +242,7 @@ fn discover(root: &str) -> (scanners::trivy::Plan, scanners::opengrep::Sast) {
     scanners::trivy::discover(Path::new(root)).unwrap_or_else(|_| {
         (
             scanners::trivy::Plan::Trivy,
-            scanners::opengrep::Sast::all(),
+            scanners::opengrep::Sast::default(),
         )
     })
 }
@@ -256,7 +256,7 @@ fn changes(ctx: &Context, merge_base: &str) -> Option<runner::Diff> {
     let mut diff =
         runner::changes(Path::new(&ctx.input), base, merge_base, ctx.cli.timeout).ok()?;
     let full = &mut diff.changes.full;
-    let ignore = |p: &str| p.ends_with(".semgrepignore") || p.ends_with(".opengrepignore");
+    let ignore = |p: &str| p.ends_with(".semgrepignore");
     if diff.custom_ignore || diff.paths.iter().any(|(p, _)| ignore(p)) {
         full.push("sast");
     }

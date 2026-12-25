@@ -3,7 +3,7 @@
 //! Usage: parity [--record <file>] <tool report> <tree> [<tree as the tool saw it>]
 //!
 //! The report is `opengrep scan --json` output with at least the providers' policies;
-//! `tests/native-parity.sh` produces one with the scanner image. Files the tool reported errors for
+//! `tests/native-parity.sh` produces one with the scanner image. Both must select the same files. Files the tool reported errors for
 //! and files a provider leaves to the tool are listed, not compared. Exits 1 on any difference.
 //! `--record` writes the tool's matches in the compared files as the expectations of a corpus test
 //! such as `engine/tests/javascript.rs`.
@@ -127,7 +127,36 @@ fn main() -> ExitCode {
     for (rule, [agree, native_only, tool_only]) in &counts {
         println!("{rule:28} agree {agree:5} native only {native_only:4} tool only {tool_only:4}");
     }
+    let selected: BTreeSet<PathBuf> = providers::select(root, deadline)
+        .expect("complete selection")
+        .into_iter()
+        .collect();
+    let skipped: BTreeSet<PathBuf> = report["paths"]["skipped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["reason"] != "semgrepignore_patterns_match")
+        .filter_map(|s| rel(&s["path"]))
+        .collect();
     let mut differences = 0;
+    for path in selected
+        .iter()
+        .filter(|p| !scanned.contains(*p) && !skipped.contains(*p))
+    {
+        differences += 1;
+        println!("SELECTED ONLY BY NATIVE {}", path.display());
+    }
+    for path in scanned.iter().filter(|p| !selected.contains(*p)) {
+        let script = !path
+            .to_string_lossy()
+            .rsplit('/')
+            .next()
+            .is_some_and(|n| n.contains('.'));
+        if script || providers.iter().any(|p| p.selects(path)) {
+            differences += 1;
+            println!("SELECTED ONLY BY TOOL   {}", path.display());
+        }
+    }
     for (label, set) in [
         ("NATIVE ONLY", &native - &tool),
         ("TOOL ONLY", &tool - &native),

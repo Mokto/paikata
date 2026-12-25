@@ -6,7 +6,7 @@ use matcher::{Flows, Language, Rule, search};
 use regex::{Captures, Regex};
 use std::{
     borrow::Cow,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     ops::ControlFlow,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
@@ -322,12 +322,8 @@ pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 14]> = LazyLock::new(|| 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
 pub(super) struct State<'a> {
-    /// Extensionless shell scripts, relative to the root.
-    pub(super) scripts: BTreeSet<PathBuf>,
-    /// The same for Python.
-    pub(super) python: BTreeSet<PathBuf>,
-    pub(super) php: BTreeSet<PathBuf>,
-    pub(super) ruby: BTreeSet<PathBuf>,
+    /// Extensionless executables, relative to the root, and the extension of the language they run.
+    pub(super) scripts: BTreeMap<PathBuf, &'static str>,
     /// The parsed Python files of the job, and what links them.
     pub(super) trees: Option<&'a Trees>,
     pub(super) project: Mutex<Project>,
@@ -459,18 +455,28 @@ impl Provider for Format<'_> {
 
     fn selects(&self, path: &Path) -> bool {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+        let ext = self.extension(path);
         match self.language {
-            Language::Bash => matches!(ext, "sh" | "bash") || self.state.scripts.contains(path),
+            Language::Bash => matches!(ext, "sh" | "bash"),
             Language::C => matches!(
                 ext,
-                "c" | "h" | "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx"
+                "c" | "h"
+                    | "C"
+                    | "cc"
+                    | "cpp"
+                    | "cxx"
+                    | "c++"
+                    | "hh"
+                    | "hpp"
+                    | "hxx"
+                    | "inl"
+                    | "ipp"
             ),
             Language::Docker => {
                 matches!(name, "Dockerfile" | "dockerfile")
                     || matches!(ext, "Dockerfile" | "dockerfile")
             }
-            Language::Go => ext == "go" && !name.ends_with("_test.go"),
+            Language::Go => ext == "go",
             Language::Java => ext == "java",
             Language::JavaScript => {
                 crate::parsers::js::EXTENSIONS.contains(&ext)
@@ -482,11 +488,9 @@ impl Provider for Format<'_> {
                 name,
                 "package.json" | "package-lock.json" | "npm-shrinkwrap.json"
             ),
-            Language::Php => {
-                matches!(ext, "php" | "phtml" | "tpl") || self.state.php.contains(path)
-            }
-            Language::Python => matches!(ext, "py" | "pyi") || self.state.python.contains(path),
-            Language::Ruby => ext == "rb" || self.state.ruby.contains(path),
+            Language::Php => matches!(ext, "php" | "phtml" | "tpl"),
+            Language::Python => matches!(ext, "py" | "pyi"),
+            Language::Ruby => ext == "rb",
             Language::Rust => ext == "rs",
             Language::Terraform => matches!(ext, "tf" | "tfvars" | "hcl"),
             Language::Yaml => matches!(ext, "yml" | "yaml"),
@@ -546,7 +550,7 @@ impl Provider for Format<'_> {
                 let (root, error, program) = match self.language {
                     Language::Go => go::parse(&src, deadline)?,
                     Language::JavaScript => {
-                        let ext = rel.rsplit_once('.')?.1;
+                        let ext = self.extension(path);
                         if invalid.is_none()
                             && !src.contains('\0')
                             && javascript::irrelevant(&src, ext, deadline)
@@ -608,6 +612,14 @@ impl Provider for Format<'_> {
 }
 
 impl Format<'_> {
+    fn extension<'p>(&self, path: &'p Path) -> &'p str {
+        if let Some(ext) = self.state.scripts.get(path) {
+            return ext;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        name.rsplit_once('.').map_or("", |(_, ext)| ext)
+    }
+
     pub(super) fn matches(
         &self,
         path: &Path,
@@ -798,7 +810,7 @@ pub(super) fn error(tree: &tree_sitter::Tree) -> Option<usize> {
 #[cfg(test)]
 fn found(name: &str, src: &str) -> (Vec<(&'static str, usize, usize)>, Option<usize>) {
     let state = State {
-        scripts: ["script".into()].into(),
+        scripts: [("script".into(), "sh")].into(),
         ..Default::default()
     };
     let formats = formats(&state);

@@ -92,12 +92,11 @@ with tempfile.TemporaryDirectory() as work:
     sarif = json.loads((root / 'pr/findings.sarif').read_bytes())
     assert sarif['runs'][0]['properties']['changes'] == changes
     assert secret not in json.dumps([result, sarif])
-    assert run('native', head, '--diff-base', base, OPENGREP_BIN='/missing') == result
-    computed = run('computed', branches['computed'], '--diff-base', base, OPENGREP_BIN='/missing')
+    computed = run('computed', branches['computed'], '--diff-base', base)
     assert computed['changes'] == changes and not computed['failed_scopes']
     assert located(computed) == located(result)
     assert computed['findings'][1]['rule_id'] == 'rust-reqwest-certificates'
-    partial = run('partial', branches['broken'], '--diff-base', base, OPENGREP_BIN='/missing')
+    partial = run('partial', branches['broken'], '--diff-base', base)
     assert partial['changes'] == changes and partial['failed_scopes'] == ['sast:acme/repo']
     assert partial['findings'] == result['findings'][:1]
 

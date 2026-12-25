@@ -2,10 +2,9 @@ use super::formats::{self, Format};
 use crate::{
     Context, Finding,
     parsers::{self, rust::Trees},
-    scanners::providers::{self, Match, Provider, Tool},
-    tool,
+    scanners::providers::{Match, Provider},
 };
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -181,8 +180,6 @@ impl<'a> Checks<'a> {
         &self,
         ctx: &Context,
         data: &Value,
-        native: bool,
-        deadline: Instant,
         findings: &mut Vec<Finding>,
         status: &mut Value,
     ) -> Result<()> {
@@ -203,37 +200,12 @@ impl<'a> Checks<'a> {
                 continue;
             }
             let rel = PathBuf::from(ctx.file(path).context(crate::Reason::ExtractionFailed)?);
-            ensure!(paths.len() < 200_000, crate::Reason::ResourceLimit);
             paths.push(rel);
-        }
-        // With custom ignores or uncertain discovery only Opengrep knows the selected files.
-        if !native {
-            let safe: Vec<_> = paths
-                .iter()
-                .filter(|p| {
-                    let full = root.join(p);
-                    Instant::now() < deadline && full.canonicalize().is_ok_and(|p| p == full)
-                })
-                .cloned()
-                .collect();
-            providers::analyse_targets(
-                root,
-                Tool::Opengrep,
-                &[&provider],
-                &safe,
-                tool::parallelism(),
-                deadline,
-                &providers::Sources::default(),
-            );
         }
         let mut results = self.results.lock().unwrap();
         let errors = status.as_array_mut().context("missing scan errors")?;
-        if native {
-            for path in results.limited.drain(..) {
-                errors.push(
-                    serde_json::json!({"path":root.join(path),"type":"Too many Rust matches"}),
-                );
-            }
+        for path in results.limited.drain(..) {
+            errors.push(serde_json::json!({"path":root.join(path),"type":"Too many Rust matches"}));
         }
         let files = &mut results.files;
         for path in paths {

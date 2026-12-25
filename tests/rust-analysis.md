@@ -7,13 +7,10 @@ The two original `rules.yaml` policies keep their messages, CWEs, severities,
 `tool: opengrep` and occurrence ordering. The [shared matcher](../engine/src/scanners/opengrep/formats/rust.rs)
 compares method names, not inferred Reqwest types. Simple local bindings,
 boolean negation, conjunction and disjunction can supply a constant argument.
-This does not evaluate arbitrary Rust expressions or expand macros. Selected
-files aren't retried externally. Custom ignores and uncertain discovery
-still leave file selection to Opengrep.
+This does not evaluate arbitrary Rust expressions or expand macros.
 The 33 [additional checks](../engine/src/scanners/opengrep/rust/checks.rs) use
-`tool: paikata`. Opengrep cannot supply those checks. Unreadable or unparseable
-selected files therefore leave `sast` incomplete even if Opengrep can finish
-its part. A malformed control with no TLS tokens was silently clean on the
+`tool: paikata`. Unreadable or unparseable selected files leave `sast`
+incomplete. A malformed control with no TLS tokens was silently clean on the
 baseline; it now has `unparsed_source_file`. Other files' findings survive.
 
 The native pass visits scopes in source order after collecting their item

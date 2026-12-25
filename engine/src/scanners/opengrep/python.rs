@@ -6,7 +6,6 @@ use std::{collections::BTreeSet, path::Path, time::Instant};
 
 pub(super) mod project;
 mod receivers;
-pub(super) use receivers::refine;
 
 const COMMAND: &str = "python-command-injection";
 const CODE: &str = "python-code-injection";

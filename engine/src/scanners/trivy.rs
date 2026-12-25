@@ -182,7 +182,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             let entry = entry?;
             entries += 1;
             if entries > 500_000 {
-                return Ok((Plan::Trivy, Sast::all()));
+                return Ok((Plan::Trivy, Sast::default()));
             }
             let ty = entry.file_type()?;
             // Go's case mapping and folding turn only these into ASCII letters, so Trivy may detect
@@ -218,28 +218,20 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 continue;
             }
             if ty.is_symlink() {
-                // Keep full Trivy and Opengrep targeting.
-                if matches!(
-                    entry.file_name().to_str(),
-                    Some(".semgrepignore" | ".opengrepignore")
-                ) {
-                    return Ok((Plan::Trivy, Sast::all()));
-                }
                 // Trivy's walker and the manifest review read regular files only and don't follow
                 // links, so a link and everything behind it is invisible to configuration checks.
-                sast.require_all();
                 continue;
             }
             if !ty.is_file() {
-                return Ok((Plan::Trivy, Sast::all()));
+                return Ok((Plan::Trivy, Sast::default()));
             }
             let name = entry.file_name();
             let Some(name) = name.to_str() else {
-                return Ok((Plan::Trivy, Sast::all()));
+                return Ok((Plan::Trivy, Sast::default()));
             };
             let lower = name.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
-            sast.observe(&entry, &lower, ext);
+            sast.observe(&lower);
             if full_trivy {
                 continue;
             }
@@ -288,7 +280,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             } else if docker || matches!(ext, "yaml" | "yml" | "tf" | "tofu" | "tfvars") {
                 let path = entry.path();
                 let Some(relative) = path.strip_prefix(root)?.to_str() else {
-                    return Ok((Plan::Trivy, Sast::all()));
+                    return Ok((Plan::Trivy, Sast::default()));
                 };
                 // Trivy can't exclude other names, so only YAML may have them; it rescans those.
                 if (!docker && !name.ends_with(&format!(".{ext}")))

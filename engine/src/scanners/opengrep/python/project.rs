@@ -484,56 +484,6 @@ impl Project {
         anyhow::ensure!(link.remaining > 0, crate::Reason::ResourceLimit);
         Ok(())
     }
-
-    pub(in crate::scanners::opengrep) fn read_scanned(
-        &mut self,
-        root: &Path,
-        data: &Value,
-        deadline: Instant,
-    ) {
-        let mut bytes_read = 0;
-        for path in data["paths"]["scanned"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(Path::new)
-        {
-            if path.extension().is_none_or(|ext| ext != "py") {
-                continue;
-            }
-            if Instant::now() >= deadline {
-                self.failure = Some(crate::Reason::Timeout);
-                return;
-            }
-            let Ok(rel) = path.strip_prefix(root) else {
-                continue;
-            };
-            if !path.canonicalize().is_ok_and(|p| p == path) {
-                continue;
-            }
-            let Ok(bytes) = crate::evidence(path, 512 * 1024) else {
-                continue;
-            };
-            bytes_read += bytes.len();
-            if bytes_read > 64 * 1024 * 1024 {
-                self.failure = Some(crate::Reason::ResourceLimit);
-                return;
-            }
-            let Ok(src) = std::str::from_utf8(&bytes) else {
-                continue;
-            };
-            let doc = super::Trees::default().parse(src, deadline);
-            if let Some(parsed) = doc.parsed()
-                && let Some(module) = Module::collect(rel, src, parsed)
-            {
-                self.insert(rel, src.len(), module);
-                if self.failure.is_some() {
-                    return;
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
