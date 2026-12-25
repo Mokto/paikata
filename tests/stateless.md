@@ -2378,6 +2378,57 @@ Scanning rendered files in place of the originals shifted two secret findings
 in Docker Compose by one line, so only the Kubernetes checks see the rendered
 text. See the [timings](small-jobs.md#helm-template-rendering).
 
+## Kubernetes kinds and more Helm functions on unseen repositories
+
+**On 42 new unseen Helm repositories, scans that never run Trivy rose from 3 to
+8**, seven of them complete. The [renderer](#rendering-helm-templates-in-rust)
+alone had taken them from 1 to 3. Trivy runs across the 42 scans fell from 79 to
+72. The same 24 scans were complete on all three builds.
+
+Two changes account for this. Rust no longer needs a schema for
+[Kubernetes kinds that no check names](small-jobs.md#kubernetes-kinds-without-a-schema),
+such as custom resources, and it renders 19 more Helm functions, including
+`merge`, `keys`, `substr`, `regexFind` and `sortAlpha`.
+
+| Repositories | `2a0fbfe` | Renderer | This change | Matching jobs |
+| --- | ---: | ---: | ---: | ---: |
+| Development (42) | 4 | 10 | 12 | 252 of 252 |
+| Held out for the [skipped charts](#helm-charts-on-unseen-repositories) (42) | 5 | 8 | 13 | 252 of 252 |
+| Unseen for the renderer (42) | 1 | 2 | 7 | 252 of 252 |
+| Unseen (42) | 1 | 3 | 8 | 252 of 252 |
+
+The middle columns count scans that never run Trivy. Only the last row estimates
+new repositories. They come from the `helm-chart` and `helm` GitHub topics, have
+more than 10 stars, appear in no earlier panel and were first scanned with the
+finished code. Matching jobs compares this change with `2a0fbfe`, including
+scans forced through Trivy.
+
+Of the 34 that still use Trivy, 33 need its configuration check, because of at
+least one chart or file Rust can't settle.
+
+**One native scan differs from its forced scan** on every build, for
+`k8s-stuff/helm-framework`. Its npm lock installs the same `picomatch` and `fdir`
+versions more than once, and Trivy keeps the edges of one copy at random: over ten
+forced scans it gave two different dependency paths, four and six times. Rust
+always gives the same one. The findings are the same, but that path is wrong. It
+goes through a copy of `fdir` that uses a fixed `picomatch`, so the upgrade advice
+names the wrong parent.
+
+**Checks against Trivy and Helm:**
+
+| Input | Total | Rust decided | Wrong |
+| --- | ---: | ---: | ---: |
+| Manifests from public repositories | 2,159 | 1,610 | 0 |
+| Generated manifests | 4,000 | 1,376 | 0 |
+| Generated charts with the new functions | 12,000 | 2,664 | 0 |
+| Hand-written `merge` and `keys` charts | 66 | 62 | 0 |
+
+A chart whose `annotations` isn't a map of strings was the one error found on the
+way: Helm skips the whole chart, but Rust had kept scanning it. All 18 bugs planted
+in the new functions were caught, as were all four safety conditions removed from
+the manifest checks. The 340 synthetic charts and 400 random layouts gave the same
+reports as forced Trivy, 345 of them without its configuration check.
+
 ## Ansible projects on unseen repositories
 
 **26 of 42 held-out repositories** scanned without starting Trivy, up from 3
