@@ -1160,10 +1160,15 @@ ServiceAccounts, `storage.k8s.io` StorageClasses and `policy` PodDisruptionBudge
 HorizontalPodAutoscalers, `networking.k8s.io` IngressClasses, admission
 webhook configurations (`v1` and `v1beta1`), `v1` Lists and
 `networking.k8s.io/v1`, `networking.k8s.io/v1beta1` and `extensions/v1beta1`
-Ingresses. Trivy's checks match a List itself, which has no `spec`, so its
-items are not checked; a List with a namespace or `spec` goes to Trivy.
-`autoscaling/v2beta1` has its own metric fields and stays with Trivy. When a manifest omits the networking group and says `v1` for an
-Ingress, the decoder still requires the networking v1 schema.
+Ingresses. Trivy's checks match a List itself, so its items are not checked.
+When a manifest omits the networking group and says `v1` for an Ingress, the
+decoder still requires the networking v1 schema.
+
+Any other kind that no pinned check names, such as a custom resource or a
+CustomResourceDefinition, needs no schema: Trivy can report only its use of
+`kube-system`. It goes to Trivy if its `spec` has `containers`,
+`initContainers` or `automountServiceAccountToken`, or if its header isn't one
+Helm can read. See [Kubernetes kinds without a schema](tests/small-jobs.md#kubernetes-kinds-without-a-schema).
 
 [Control-plane checks](engine/src/scanners/trivy/kcv.rs) inspect the declared
 commands and arguments of API server, controller manager, scheduler and etcd
@@ -1209,13 +1214,11 @@ Integral floats compare as integers, as in Trivy's Rego. An unquoted RFC 3339
 timestamp or date reads as the RFC 3339 string Trivy passes to Rego, without
 fractional seconds; other timestamp layouts and a timestamp as a map key go
 to Trivy. Resource quantities
-may be numbers or strings in the Kubernetes quantity grammar. ServiceMonitors,
-PrometheusRules, APIServices, PodSecurityPolicies and InitializerConfigurations
-are checked against the same small field sets the reference decoder accepts.
+may be numbers or strings in the Kubernetes quantity grammar.
 
-Uncertain scalar types, aliases, explicit tags, duplicate or unknown fields
-and unsupported kinds defer the **whole file**, not just the uncertain
-document. Such files go to Trivy config and manifest review. Other supported
+Uncertain scalar types, aliases, explicit tags, duplicate fields, and unknown
+fields on kinds that a check names defer the **whole file**, not just the
+uncertain document. Such files go to Trivy config and manifest review. Other supported
 files still use Rust. See
 [JSON and legacy API comparisons](tests/small-jobs.md#kubernetes-json-and-legacy-apis).
 Custom policy caches still require Trivy. This is not

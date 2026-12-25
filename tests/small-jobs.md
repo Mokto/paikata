@@ -5970,7 +5970,7 @@ include unknown fields, `v2beta1` metrics on `v1`, Lists with a namespace,
 
 Rust used to need a strict schema for every Kubernetes manifest, so one custom
 resource or CustomResourceDefinition sent the repository's configuration check
-to Trivy. It now needs one only for the 20 kinds that a pinned check names, in
+to Trivy. It now needs one only for the 21 kinds that a pinned check names, in
 any letter case.
 
 **What can still be reported.** For any other kind, Trivy can report only
