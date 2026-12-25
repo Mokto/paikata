@@ -1378,20 +1378,33 @@ checks each part between `---` lines. CloudFormation ignores unknown fields, so
 a template that mentions `Resources` must also have a syntax error, which an
 unquoted `{{ … }}` alone isn't.
 
-Rust also renders one unpacked v2 application chart when the rest of the
-configuration is native. It substitutes simple `{{ .Values.app.name }}` paths
-from nested string and integer mappings in `values.yaml`. Each YAML file
-directly in `templates/` must render one supported Kubernetes object. Rust
-preserves the template path and counts lines from the `# Source:` header that
-Helm adds. Only the Kubernetes checks see the rendered text. Source, secret and
-history checks still read the original files.
+Rust renders unpacked application charts itself with their default values when
+the rest of the configuration is native. The [interpreter](engine/src/scanners/trivy/helm/exec.rs)
+covers Go's template language and the Sprig and Helm functions charts use most,
+such as `include`, `tpl`, `toYaml`, `nindent`, `default`, `dict` and
+`semverCompare`. Each chart has one of three outcomes:
 
-If Trivy can read both the raw and the rendered form of a template, the raw one
-wins, so Rust renders only templates that Go can't decode. It leaves the entire
-chart to Trivy when it can't prove that, when any template fails, or for
-helpers, pipes, hooks, subcharts, schemas and archives. Rendering is bounded to
-256 entries, 256 KiB per input, 2 MiB of inputs and 4 MiB of output. No Helm
-executable, plugins, cluster or network access are needed.
+- **Rendered:** Rust checks every manifest at its template's path, counting
+  lines from the `# Source:` header that Helm adds. Like Trivy, it leaves out
+  hooks.
+- **Rejected by Helm:** for example a `required` value has no default. Trivy
+  skips the chart, so only the raw files count.
+- **Unsure:** Trivy checks the whole tree. That covers random values,
+  certificates and dates, functions and YAML that Rust doesn't model exactly,
+  subcharts, archives, files read with `.Files`, and manifests that the native
+  checks don't support.
+
+Trivy passes Helm only YAML, JSON, `.tpl`, `.helmignore` and archive files, so a
+template that reads any other file gets an empty string. A `values.schema.json`
+must consist of [keywords Rust knows](engine/src/scanners/trivy/helm/schema.rs),
+without `format` or remote references. If Trivy can read both the raw and the
+rendered form of a template, the raw one wins.
+
+Only the Kubernetes checks see rendered text. Source, secret and history checks
+still read the original files. Rendering a chart is bounded to 20,000 directory
+entries, 512 KiB per file, 4 MiB of input, 2 million steps and 64 MiB of
+generated text. It uses no Helm executable, plugins, cluster or network access.
+See the [comparison with Helm](tests/stateless.md#rendering-helm-templates-in-rust).
 
 #### Mixed configuration files
 
@@ -2914,7 +2927,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
-| iac | Trivy config, native Kubernetes, Dockerfile, Terraform and CloudFormation checks, [Helm chart rendering](#helm-charts) following [Helm 4.3.2](https://github.com/helm/helm/tree/v4.3.2) · Apache-2.0 and Ansible discovery following [Trivy 0.77.0](https://github.com/aquasecurity/trivy/tree/v0.77.0/pkg/iac/scanners/ansible) · Apache-2.0; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
+| iac | Trivy config, native Kubernetes, Dockerfile, Terraform and CloudFormation checks, [Helm chart rendering](#helm-charts) following [Helm 4.3.2](https://github.com/helm/helm/tree/v4.3.2) · Apache-2.0, [Sprig 3.3.0](https://github.com/Masterminds/sprig/tree/v3.3.0) · MIT and [go-yaml 2.4.4](engine/src/scanners/trivy/helm/go-yaml.LICENSE) · Apache-2.0/MIT, and Ansible discovery following [Trivy 0.77.0](https://github.com/aquasecurity/trivy/tree/v0.77.0/pkg/iac/scanners/ansible) · Apache-2.0; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Native CycloneDX reader and writer, [native image checks](#native-image-checks) with licence data from Trivy · Apache-2.0, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |

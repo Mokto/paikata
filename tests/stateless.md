@@ -2272,7 +2272,7 @@ See the [timings](small-jobs.md#configuration-fallback-timings).
 same reports as the previous build, and 31 scans were complete on both.
 
 The gain comes from [charts that Helm can't load](../README.md#helm-charts),
-not from the renderer. Their dependencies aren't in the repository, so Trivy
+not from rendering. Their dependencies aren't in the repository, so Trivy
 skips the chart and only checks the raw files. The other 37 repositories still
 use Trivy for configuration: 35 have a chart or other input that Rust leaves
 to it, and two have a file Rust can't check.
@@ -2284,7 +2284,7 @@ first search (`stars:>30`) yielded 66 eligible snapshots. The other 18 came
 from `stars:11..30`. Both searches excluded forks and archives, required
 `size:<40000 pushed:>2026-01-01` and excluded earlier panels. Each snapshot
 contains regular files and a synthetic commit, not full history. An earlier
-build with only the renderer ran on 39 of the held-out repositories and dropped
+build with only a simpler renderer ran on 39 of the held-out repositories and dropped
 Trivy on none. No rule was chosen from the held-out results.
 
 On the development set, 4 of 42 scans stopped using Trivy, three of them
@@ -2317,13 +2317,66 @@ scan. With `trivy config --timeout 12s`, the same repository gave exit 0 with
 deadline. That happened in two of six such runs; the other four failed openly.
 Paikata's own limit now ends Trivy first, which marks the scope incomplete.
 
-The [Rust renderer](../README.md#helm-charts) handles direct scalar
-substitutions, not general Go templates. Of 11 known repositories with charts,
-only Docker Compose stopped using Trivy because of it. Its 11 templates produce
-30 Kubernetes findings. Scanning rendered files in place of the originals got
-those right but shifted two secret findings by one line, so only the Kubernetes
-checks see the rendered text. All 261 findings and their locations matched. See
-[paired timings](small-jobs.md#helm-value-substitutions).
+## Rendering Helm templates in Rust
+
+**On 42 unseen Helm repositories, scans that never run Trivy only rose from 1
+to 2.** The new one is a complete scan with 79 findings. Trivy runs across the
+42 scans fell from 84 to 65, mostly because fewer need its separate manifest
+review (40 → 24). All 252 jobs, forced Trivy included, gave the same reports as
+`2a0fbfe`, and 33 scans were complete on both.
+
+| Repositories | Scans without Trivy | Complete ones | Matching jobs |
+| --- | ---: | ---: | ---: |
+| Development (42) | 4 → 10 | 3 → 7 | 252 of 252 |
+| Held out for the [previous batch](#helm-charts-on-unseen-repositories) (42) | 5 → 8 | 5 → 8 | 252 of 252 |
+| Unseen (42) | 1 → 2 | 0 → 1 | 252 of 252 |
+
+The [renderer](../README.md#helm-charts) was written against the development
+set, so only the last row estimates new repositories. Those come from the
+`helm-charts` GitHub topic, have more than 10 stars and appear in no earlier
+panel. They were first scanned with the finished code.
+
+Rust drops Trivy's configuration check only when it can settle every chart in
+the repository. Of the 40 unseen repositories that still use Trivy, 22 have
+three or more top-level charts, and one has 63. A text search found random
+values in 19 of the 40, `lookup` in 17, dependencies that aren't included in
+16, `.Files` in 14 and schemas in 12. These are possible causes, not proven
+ones. In 30, at least one chart has none of them.
+
+A Go program using Trivy's Helm checked the final renderer:
+
+| Charts | Total | Rust decided | Wrong |
+| --- | ---: | ---: | ---: |
+| Unpacked development charts | 139 | 75 | 0 |
+| Mutations of them | 12,000 | 3,829 | 0 |
+| Generated templates, type-correct | 60,000 | 14,698 | 0 |
+| Generated templates, random | 30,000 | 8,624 | 0 |
+| Generated map keys | 40,000 | 21,387 | 0 |
+| Generated `Chart.yaml` metadata | 30,000 | 7,242 | 0 |
+
+"Decided" means that Rust rendered the same manifests as Helm, or that both
+rejected the chart. Everything else goes to Trivy. Earlier rounds found errors
+in `dig`, YAML key order and numbers with underscores. Planted bugs check the
+comparison itself: it caught seven of eight, and the eighth, a wrong key order,
+only after the map key charts were added.
+
+Comparing rendered text isn't enough. Whole scans of synthetic charts found
+three more errors in how the renderer was connected: a chart named `Y`, plain
+manifests inside charts that skipped the raw checks, and equal manifests in one
+template that were counted twice. On the final code, 500 random layouts and the
+340 synthetic charts above gave the same reports as forced Trivy, 365 of them
+without its configuration check.
+
+Normalized CycloneDX inventories matched on all 126 Helm repositories above.
+
+On the 35 snapshots, 207 of 210 jobs matched. The other three are the forced
+scan of `marked` and the two rechecks of its inventory. Trivy's report for it
+varies: 23 builds, including these two, gave six different ones, while Paikata's
+own scan never changed.
+
+Scanning rendered files in place of the originals shifted two secret findings
+in Docker Compose by one line, so only the Kubernetes checks see the rendered
+text. See the [timings](small-jobs.md#helm-template-rendering).
 
 ## Ansible projects on unseen repositories
 
