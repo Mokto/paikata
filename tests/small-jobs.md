@@ -5778,6 +5778,42 @@ All four are development inputs chosen because Trivy is gone. They don't
 estimate a typical Helm repository: on 42 unseen ones, only one more scan
 stopped using Trivy, and scans that still do weren't timed.
 
+## Kubernetes kinds and Helm function timings
+
+Five unseen repositories stopped starting Trivy
+[with these two changes](stateless.md#kubernetes-kinds-and-more-helm-functions-on-unseen-repositories).
+All five are complete scans. Median paired savings:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Prismer-AI/k8s4claw `513849e404e2` | 501.5 | 682.7 | 145.1 | 130.4 |
+| alcounit/selenosis-deploy `0071772246e9` | 676.9 | 808.0 | 191.7 | 148.5 |
+| ekristen/dockit `bb55a0196b86` | 415.8 | 533.7 | 141.0 | 111.7 |
+| oguzhan-yilmaz/steampipe-powerpipe-kubernetes `0ecbe216cd5a` | 512.3 | 622.9 | 156.3 | 121.7 |
+| ownkube/kubernetes-events-exporter `f2ab739a0f6f` | 452.2 | 569.0 | 160.7 | 126.1 |
+
+All 100 pairs were faster. Express, an unchanged control, was level on wall time
+and used 1.6 ms more CPU and 0.2 MiB more peak RSS by paired median. It was faster
+in 10 of 20 pairs. Medians per build:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Prismer-AI/k8s4claw | 753.1 → 253.6 | 1224.6 → 533.2 | 208.6 → 63.8 | 200.3 → 69.3 |
+| alcounit/selenosis-deploy | 693.3 → 15.6 | 854.4 → 45.0 | 231.3 → 39.4 | 175.9 → 25.8 |
+| ekristen/dockit | 487.6 → 67.1 | 701.2 → 162.7 | 186.9 → 45.8 | 141.7 → 30.1 |
+| oguzhan-yilmaz/steampipe-powerpipe-kubernetes | 527.4 → 15.0 | 667.4 → 45.6 | 199.1 → 42.8 | 147.9 → 26.6 |
+| ownkube/kubernetes-events-exporter | 518.5 → 67.9 | 738.6 → 167.6 | 206.0 → 46.2 | 155.2 → 30.2 |
+| express (control) | 34.5 → 34.1 | 80.6 → 81.9 | 57.9 → 58.1 | 44.5 → 44.7 |
+
+Before is the build that [renders Helm templates](#helm-template-rendering)
+without these changes. Each input ran in 20 alternating pairs of fresh offline
+processes, and JSON, SARIF and normalized CycloneDX graphs matched in every pair.
+The host was busy (load average 10 at the start, 15 at the end), so rely on the
+paired savings. These are not warm worker measurements.
+
+These five were chosen because Trivy is gone. The other 37 unseen repositories
+weren't timed, and 34 of them still start Trivy.
+
 ## Helm value substitutions
 
 Four complete scans that stopped starting Trivy, by median paired saving:
