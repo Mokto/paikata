@@ -213,7 +213,7 @@ fn classify(path: &str, text: &str) -> (bool, bool) {
                 false
             }
             Event::StreamEnd { .. } => {
-                complete = true;
+                complete = !misread(text);
                 false
             }
             Event::Scalar { value, .. } => {
@@ -244,12 +244,34 @@ fn classify(path: &str, text: &str) -> (bool, bool) {
         (true, false) => scalars.iter().any(|s| s.contains(word)),
         _ => text.contains(word) || hidden(text),
     };
-    (!detectable(has), !not_playbook(text))
+    // The CloudFormation detector decodes the first document, the Kubernetes one every part.
+    let separator = if text.contains("\r\n---\r\n") {
+        "\r\n---\r\n"
+    } else {
+        "\n---\n"
+    };
+    let inert = !detectable(has)
+        || (!has("Resources") || super::helm::undecodable(text, true))
+            && text.split(separator).all(|part| {
+                super::helm::undecodable(part, false)
+                    || !hidden(part) && !detectable(|word| part.contains(word))
+            });
+    (inert, !not_playbook(text))
 }
 
 /// Whether Trivy's Kubernetes or CloudFormation detector could match a YAML file with these keys.
 fn detectable(has: impl Fn(&str) -> bool) -> bool {
     has("apiVersion") && has("kind") && has("metadata") || has("Resources")
+}
+
+/// Go's YAML reader also breaks lines at NEL, LS and PS, so it can see keys, comments and block ends
+/// that the Rust one doesn't. It rejects a byte order mark after the first character.
+pub(super) fn misread(text: &str) -> bool {
+    text.contains(['\u{85}', '\u{2028}', '\u{2029}'])
+        || text
+            .strip_prefix('\u{feff}')
+            .unwrap_or(text)
+            .contains('\u{feff}')
 }
 
 /// Whether a YAML key could hold letters its text doesn't show. Only a numeric escape, an escaped
@@ -325,10 +347,12 @@ fn reviewed(path: &str, text: &str) -> bool {
     {
         return false;
     }
+    // Go rejects a document end without a document.
     if !path.ends_with(".json")
-        && text
-            .lines()
-            .any(|l| tab_indented(l) || l.contains("-\t") || l.contains("- \t"))
+        && (misread(text)
+            || text.lines().any(|l| {
+                tab_indented(l) || l.contains("-\t") || l.contains("- \t") || l.starts_with("...")
+            }))
     {
         return false;
     }
@@ -385,6 +409,10 @@ fn reviewed(path: &str, text: &str) -> bool {
             }
             Event::Scalar { value, style, .. } => {
                 let plain = style.is_plain();
+                // Go ends a block scalar at the root where its text isn't indented.
+                if stack.is_empty() && !plain {
+                    return false;
+                }
                 if plain
                     && value.starts_with(|c: char| "0123456789+-.".contains(c))
                     && risky(&value)
@@ -985,7 +1013,7 @@ fn tab_indented(line: &str) -> bool {
     line[..line.len() - line.trim_start().len()].contains('\t')
 }
 
-fn parse(
+pub(super) fn parse(
     text: &str,
     events: &mut usize,
     documents: &mut usize,
@@ -1430,6 +1458,37 @@ fn declined_files_are_classified_conservatively() {
         (true, false)
     );
     assert_eq!(yaml("{{ template \"x\" }}\nhosts: [\n"), (true, false));
+    // Go decodes no part of a template with an unquoted action, except for CloudFormation.
+    let action = "apiVersion: v1\nkind: X\nmetadata: {{ .a }}\n";
+    assert_eq!(yaml(action), (true, false));
+    assert_eq!(yaml(&format!("{action}---\n{action}")), (true, false));
+    assert_eq!(yaml(&format!("{action}---\n# end\n")), (true, false));
+    assert_eq!(yaml(&format!("{action}Resources: {{}}\n")), (false, false));
+    assert_eq!(
+        yaml(&format!("{{{{- if .b }}}}\n{action}Resources: {{}}\n")),
+        (true, false)
+    );
+    assert_eq!(
+        yaml(&format!(
+            "{action}---\napiVersion: v1\nkind: X\nmetadata: '{{{{ .a }}}}'\n"
+        )),
+        (false, false)
+    );
+    for text in [
+        "\u{85}apiVersion: v1\nkind: X\nmetadata: {}\n",
+        "a: 1\u{2028}Resources: {}\n",
+    ] {
+        assert_eq!(yaml(text), (false, false), "{text}");
+    }
+    for text in [
+        "...\napiVersion: v1\nkind: X\n",
+        "--- |\napiVersion: v1\nkind: X\n",
+        ">-\napiVersion: v1\nkind: X\n",
+        "apiVersion: v1\nkind: X\u{85}a: 1\n",
+        "# a\n\u{feff}# b\napiVersion: v1\nkind: X\n",
+    ] {
+        assert!(!reviewed("a.yaml", text), "{text}");
+    }
     // ERB doesn't parse, and `%` can't spell a key outside a tag.
     assert_eq!(
         yaml("a: <%= x ? %Q(\"#{y}\") : nil %>\n<% if z %>\n"),
