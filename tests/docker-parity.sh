@@ -18,7 +18,7 @@ fi
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
-for tool in curl git openssl python python3 java javac zap.sh; do
+for tool in curl git openssl python python3 java javac zap.sh opengrep; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
 for dir in /usr/lib/jvm /zap; do
