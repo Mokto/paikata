@@ -780,14 +780,13 @@ assert {f["rule_id"] for f in json.loads((out / "findings.json").read_bytes())["
 
 binary = root / "binary"
 binary.mkdir()
-# Opengrep copies the bytes it can't parse into its JSON report.
 (binary / "fake.js").write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff\xfe")
 out = root / "binary-out"
 subprocess.run(["paikata", "scan", binary, "--offline", "--out", out], capture_output=True, check=True)
 report = json.loads((out / "findings.json").read_bytes())
 assert "sast:binary" in report["failed_scopes"] and "skipped_scopes" not in report
 assert report["configuration_issues"] == [{"file": "fake.js", "code": "unparsed_source_file", "line": 1}], report
-# Next to a file Opengrep parsed, the same file is skipped. As test data it isn't a gap at all.
+# Next to a file that parses, the same file is skipped. As test data it isn't a gap at all.
 (binary / "app.js").write_text("const http = require('http');\nhttp.get(process.argv[2]);\n")
 subprocess.run(["paikata", "scan", binary, "--offline", "--out", root / "binary-skipped"], capture_output=True, check=True)
 report = json.loads((root / "binary-skipped/findings.json").read_bytes())
@@ -798,7 +797,7 @@ subprocess.run(["paikata", "scan", binary, "--offline", "--out", root / "binary-
 report = json.loads((root / "binary-test-data/findings.json").read_bytes())
 assert "sast:binary" not in report["failed_scopes"] and "configuration_issues" not in report, report
 
-# Valid syntax Opengrep rejects, including anonymous Ruby arguments parsed from the original source.
+# Valid syntax that some parsers reject, including anonymous Ruby arguments parsed from the original source.
 repaired = root / "repaired"
 repaired.mkdir()
 sources = {
@@ -1260,7 +1259,7 @@ def sast_lines(name):
 
 assert scan_rules() == {"docker-mutable-base"}
 assert sast_lines("Dockerfile") == [7] and (tiny / "Dockerfile").read_text() == docker
-# Opengrep rejects this YAML and this Dockerfile, which are valid.
+# Valid YAML and Dockerfile syntax that Opengrep rejected.
 (tiny / "deploy.yaml").write_text('apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n'
                                   '  a: "<strong>Лимит</strong> x"\nimmutable: false\n')
 (tiny / "Dockerfile").write_text(docker.replace("ARG URL=", "LABEL url="))
@@ -1287,7 +1286,7 @@ loop = 'set -eu\nfor url do\n  curl -k "$url"\ndone\n'
 assert scan_rules() == {"js-dynamic-function", "shell-tls-verification-disabled"}
 assert sast_lines("schema.ts") == [5] and sast_lines("publish.sh") == [3]
 assert (tiny / "schema.ts").read_text() == schema and (tiny / "publish.sh").read_text() == loop
-# Controls, which name the line that Opengrep leaves out: the template outside a chart, then a loop and an import type in files that stay malformed.
+# Controls, which name the unread line: the template outside a chart, then a loop and an import type in files that stay malformed.
 (tiny / "chart/Chart.yaml").rename(tiny / "Chart.yaml.txt")
 scan_rules(failed=True)
 (tiny / "Chart.yaml.txt").rename(tiny / "chart/Chart.yaml")

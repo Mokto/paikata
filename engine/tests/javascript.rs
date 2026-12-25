@@ -1,6 +1,6 @@
 //! The JavaScript and TypeScript provider against Opengrep's results. `javascript/expected.tsv` holds
 //! Opengrep's matches for the corpus under `javascript/`; refresh it, after checking the corpus
-//! still agrees, with `RECORD=1 tests/native-parity.sh IMAGE engine/tests/javascript`.
+//! still agrees, with `RECORD=1 tests/native-parity.sh engine/tests/javascript`.
 use engine::scanners::providers::{self, Complete, Match, Tool};
 use std::{
     collections::BTreeSet,

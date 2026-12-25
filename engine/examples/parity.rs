@@ -3,8 +3,8 @@
 //! Usage: parity [--record <file>] <tool report> <tree> [<tree as the tool saw it>]
 //!
 //! The report is `opengrep scan --json` output with at least the providers' policies;
-//! `tests/native-parity.sh` produces one with the scanner image. Both must select the same files. Files the tool reported errors for
-//! and files a provider leaves to the tool are listed, not compared. Exits 1 on any difference.
+//! `tests/native-parity.sh` produces one. Both must select the same files. Files the tool reported
+//! errors for and files a provider can't analyse are listed, not compared. Exits 1 on any difference.
 //! `--record` writes the tool's matches in the compared files as the expectations of a corpus test
 //! such as `engine/tests/javascript.rs`.
 use engine::scanners::providers::{self, Match, Tool};

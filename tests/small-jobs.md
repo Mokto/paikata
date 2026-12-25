@@ -7649,3 +7649,21 @@ went from 317 to 36 s.
 
 The stripped binary grew by 208 bytes (70,557,816 to 70,558,024) and the
 compressed layers from 157,016,170 to 157,041,861 bytes.
+
+## Removing Opengrep from the scanner image
+
+The image no longer contains Opengrep 2.1.0. Nothing had started it since
+the [previous change](#selecting-source-files-without-opengrep). The
+Dockerfile's `opengrep` target still builds it as the reference for
+[native-parity.sh](native-parity.sh).
+
+| arm64 image | Before | After |
+| --- | ---: | ---: |
+| Compressed layers, bytes | 157,041,861 | 119,333,950 |
+| Layers | 32 | 31 |
+| `opengrep`, bytes on disk | 165,911,416 | 0 |
+
+The `paikata` binary is byte-identical before and after, so reports, scan
+times and memory don't change. The saving is in pulls and disk space.
+Trivy (163,840,160 bytes) and OSV-Scanner (57,147,552 bytes) are the external
+executables that remain.

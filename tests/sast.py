@@ -226,7 +226,7 @@ def malformed(root, local, policies):
 
 
 def oversized(root):
-    """Opengrep and the Perl analysis skip files over 1,000,000 bytes; those are gaps, path exclusions are not."""
+    """Static analysis skips files over 1,000,000 bytes; those are gaps, path exclusions are not."""
     repo = root / "oversized"
     shutil.copytree(FIXTURES / "javascript", repo / "valid")
     flaw = "import os\nos.system(input())  # SENTINEL\n"

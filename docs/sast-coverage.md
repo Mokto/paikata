@@ -12,11 +12,7 @@ Status levels:
   in [tests/sast](../tests/sast), exact rule, file, line, severity and CWE
   assertions, and `scan`, `run` and `worker` parity.
 - **Partial**: tested policies for a few settings or APIs; most categories absent.
-- **Parser only**: Opengrep 2.1 parses the language but Paikata has no policy for
-  it. A clean result means nothing.
 - **Unsupported**: no parser. Files are not analysed and not reported as unknown.
-
-Parser availability is not language support.
 
 ## Languages
 
@@ -34,7 +30,7 @@ Parser availability is not language support.
 | Rust | Tested (native pairs) | Axum, Actix Web, Rocket, Hyper requests, one same-file helper call, Tokio, Reqwest, SQLx, Diesel, Postgres, rkyv, OpenSSL, cURL, jsonwebtoken, ZIP, tar, selected unsafe APIs | Cross-file flow, macro expansion, custom guards, trait resolution, authorization logic, general unsafe-code soundness |
 | C, C++ | Tested | libc and POSIX (`system`, `popen`, `exec*` with `sh -c`, the printf family, `syslog`, `err`/`warn`, string copies, `scanf`, temporary names, `access`, `chmod`, `umask`, `rand`), C++ `std::` equivalents and `std::cin`, OpenSSL, libcurl, mbed TLS, Windows CryptoAPI and CNG, CommonCrypto | No taint tracking (all policies are structural), calls hidden behind macros (`#define SYSTEM system`), `v*printf` wrappers, buffer sizes and integer overflow, memory lifetime (use after free, double free), parse errors on macro-heavy code (see below) |
 | Shell | Tested | Bash and POSIX `sh` scripts (`.sh`, `.bash`, and extensionless executables with a shell shebang): curl, wget, git, npm, yarn, ssh, scp, rsync, `eval`, `chmod`, `mktemp` | Values from arguments or the environment are not tracked, `eval` of strings built in the same command, zsh/fish, shell in Dockerfile `RUN` and CI `run:` steps (GitHub Actions interpolation is covered separately), parse errors (see below) |
-| Scala, Swift, Dart, Elixir, Lua, Solidity, Apex, Julia, OCaml, Clojure | Parser only | — | No policies |
+| Scala, Swift, Dart, Elixir, Lua, Solidity, Apex, Julia, OCaml, Clojure | Unsupported | — | No parser or policies |
 
 ## Security categories
 
@@ -81,13 +77,14 @@ not `sast`.
 
 ## Engine assessment
 
-Opengrep provides syntax-aware matching with import and alias resolution,
-constant propagation and taint tracking. Paikata uses it as follows:
+The [Rust engine](../README.md#static-policy-coverage) follows Opengrep 2.1's
+syntax-aware matching with import and alias resolution, constant propagation
+and taint tracking. Paikata uses them as follows:
 
 - **Syntax-aware patterns** for explicit settings (TLS flags, cookie options,
   Electron preferences). Regex-only matching would confuse strings, comments
   and unrelated objects; the fixtures include such controls.
-- **Symbol resolution** through module import idioms. Opengrep does not resolve
+- **Symbol resolution** through module import idioms. The engine does not resolve
   the `node:` prefix or `fs/promises`, so policies match `require` and `import`
   forms of the module explicitly, including destructuring and aliases.
 - **Bounded data flow**: injection policies use taint mode with
@@ -254,8 +251,8 @@ matches. The [range test](../engine/tests/php.rs) checks all six PHP
 fixtures against recorded Opengrep byte offsets.
 
 All 21 Go policies run on the [shared matcher](../engine/src/scanners/opengrep/formats/matcher.rs)
-and [taint engine](../engine/src/scanners/opengrep/formats/taint.rs), and never
-start Opengrep. A file that doesn't parse, or takes too long, leaves `sast`
+and [taint engine](../engine/src/scanners/opengrep/formats/taint.rs).
+A file that doesn't parse, or takes too long, leaves `sast`
 incomplete. `new(...)` with a value, which Go 1.26 allows, is read as well.
 
 The timeout rule excludes an entire server declaration when a matching
@@ -450,6 +447,19 @@ does not see that guard on a field path (also a `todook` fixture). The two
 XSS misses call non-existent Angular methods. Both open redirect labels are
 flawed allowlist logic, which taint cannot judge, and the handler
 destructures `{ query }` from the request, which the sources don't follow.
+
+Those tables left out every fix that Opengrep couldn't parse. The scorecard
+now uses Paikata's own diagnostics, which also name fragments that start in
+the middle of a class, and leaves out only such files without a finding:
+
+| Family | App lines found | Wrong fixes flagged | Correct fixes flagged | Not scored |
+| --- | --- | --- | --- | --- |
+| SQL injection | 5/5 | 11/11 | 0/2 | 5 |
+| NoSQL injection | 1/1 | 2/2 | 1/1 | 0 |
+| XSS | 3/3 | 6/6 | 0/0 | 6 |
+| Open redirect | 0/2 | 0/6 | 0/2 | 0 |
+
+Files left out can hide misses, so the flagged share is an upper bound.
 
 ### Python project flows
 

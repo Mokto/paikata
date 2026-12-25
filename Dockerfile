@@ -9,6 +9,7 @@ RUN tar xzf /cpansa.tar.gz --strip-components=1 CPANSA-DB-20261214.001/cpan-secu
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
 
+# Reference for tests/native-parity.sh; the scanner image doesn't contain it.
 FROM go AS opengrep
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
@@ -19,7 +20,8 @@ RUN case "$TARGETARCH" in \
     (curl --proto '=https' -fsSL --retry 3 --max-time 180 "https://github.com/opengrep/opengrep/releases/download/v2.1.0/opengrep_linux_$arch" -o /tmp/opengrep || \
      curl --proto '=https' -fsSL --retry 3 --max-time 180 -H 'Accept: application/octet-stream' \
         "https://api.github.com/repos/opengrep/opengrep/releases/assets/$asset" -o /tmp/opengrep) && \
-    echo "$sha  /tmp/opengrep" | sha256sum -c - && chmod 755 /tmp/opengrep
+    echo "$sha  /tmp/opengrep" | sha256sum -c - && install -m 755 /tmp/opengrep /usr/local/bin/
+ENTRYPOINT ["opengrep"]
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS literals
 ARG TARGETARCH
@@ -147,7 +149,6 @@ LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=literals /hs.copyright /usr/share/doc/hs/copyright
 COPY engine/src/scanners/gitleaks/LICENSE /usr/share/doc/gitleaks/copyright
-COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright

@@ -38,7 +38,6 @@ import ast
 import hashlib
 import io
 import json
-import os
 import re
 import subprocess
 import sys
@@ -552,29 +551,21 @@ def juice_shop(local):
         hit = any(r in rules and min(lines) - 3 <= n <= max(lines) + 3 for r, n in found[rel])
         scores[family]["app_detected" if hit else "app_missed"] += 1
     # Code-fix alternatives: wrong fixes stay vulnerable, correct fixes must stay quiet.
-    unparsed = parse_failures(repo)
+    unparsed = {i["file"] for i in report["configuration_issues"] if i["code"] == "unparsed_source_file"}
     for path in sorted((repo / "data/static/codefixes").glob("*.ts")):
         match = FIX.match(path.name)
         if not match or match[1] not in challenge_family:
             continue
         family = challenge_family[match[1]]
         rel = path.relative_to(repo).as_posix()
-        if rel in unparsed:
+        hit = any(r in FAMILIES[family][0] for r, _ in found[rel])
+        if rel in unparsed and not hit:
             scores[family]["fix_unparsed"] += 1
             continue
-        hit = any(r in FAMILIES[family][0] for r, _ in found[rel])
         kind = "correct" if match[2] else "wrong"
         scores[family][f"{kind}_fix_{'flagged' if hit else 'quiet'}"] += 1
     other = Counter(rule for rows in found.values() for rule, _ in rows if rule not in rule_family)
     return {"revision": revision, "scores": scores, "unlabelled_findings": other, "unparsed_files": len(unparsed)}
-
-
-def parse_failures(repo):
-    rules = Path("/rules.yaml") if Path("/rules.yaml").exists() else Path(__file__).parent.parent / "rules.yaml"
-    proc = subprocess.run([os.environ.get("OPENGREP_BIN", "opengrep"), "scan", "--config", rules, "--json", "--quiet", "--no-git-ignore",
-                           "--disable-nosem", "--no-rewrite-rule-ids", repo], capture_output=True, text=True)
-    errors = json.loads(proc.stdout)["errors"]
-    return {Path(e["path"]).resolve().relative_to(repo.resolve()).as_posix() for e in errors if e.get("path")}
 
 
 if __name__ == "__main__":

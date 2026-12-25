@@ -2307,7 +2307,7 @@ case, or Maven's `src/test/resources`, `src/test/resources-*` or
 same treatment: a directory named `template` or `templates`, or starting with
 `template-`, inside a `create-*` package, such as
 `packages/create-vite/template-react/package.json`. Static analysis excuses
-the same directories: a source file there that Opengrep can't fully parse
+the same directories: a source file there that can't be fully parsed
 doesn't leave `sast` incomplete, and its matches are still reported.
 
 `pixi.lock` (versions 4 to 7) and conda-lock v1 `conda-lock.yml` or
@@ -2832,7 +2832,9 @@ uses Debian Bookworm slim. It contains no ZAP, JVM, Java runtime or
 browser. It runs as uid 1000, user `zap`, with `HOME=/home/zap`; the name
 is kept for compatibility with existing deployments.
 
-Opengrep uses the official standalone release. If the release URL fails, the build
+The image contains no Opengrep. The Dockerfile's `opengrep` target supplies
+the official standalone release as a [test reference](#native-analysis-engine).
+If the release URL fails, the build
 requests the same asset by GitHub release asset ID. Both paths verify the
 same architecture-specific SHA-256 before making it executable.
 The image contains the unmodified JSON and Artistic License 2.0 from
@@ -2907,7 +2909,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | --- | --- | --- |
 | deps, license | [Native package checks](#native-package-checks), [roxmltree 0.20](https://crates.io/crates/roxmltree/0.20.0) · MIT or Apache-2.0, and [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) policy and detection, ported to Rust · MIT | Working tree and Git history, default rules plus an original YAML credential check. |
-| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings. GitHub Actions, Kubernetes, Terraform, shell, Dockerfile, npm, C and C++ policies run in Rust. |
+| sast | Paikata · MIT, with [Tree-sitter grammars and other parsers](#static-policy-coverage) · MIT or Apache-2.0 | [Original MIT rules](#static-policy-coverage) for application code, GitHub Actions, Kubernetes, Terraform, shell, Dockerfiles and npm. |
 | provenance | Paikata, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), and OpenSSL 3 · Apache-2.0 | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
@@ -3009,8 +3011,7 @@ It mirrors Opengrep's intrafile taint analysis: flow-sensitive state per
 function, summaries for the file's own methods resolved by name, field and
 literal-key paths, and each policy's sanitizers and allowlist guards.
 
-C# never falls back to Opengrep. A C#-only scan runs without that process;
-mixed scans can still use it for other languages. The report retains
+The report retains
 `tool: opengrep` for identity compatibility. Syntax errors, unresolved flows
 or constants, exhausted budgets, files over 512 KiB and `.ashx` and `.asmx`
 handlers leave `sast` incomplete. See `configuration_issues` for the affected
@@ -3165,11 +3166,11 @@ To port a policy, add or extend a provider, then compare it with the tool
 on pinned trees and review every difference:
 
 ```sh
-tests/native-parity.sh IMAGE TREE...
+tests/native-parity.sh TREE...
 ```
 
-The script runs Opengrep from a scanner image with the scanner's
-arguments and every policy in rules.yaml, then
+The script builds the Dockerfile's `opengrep` target, runs Opengrep with every
+policy in rules.yaml, then
 [engine/examples/parity.rs](engine/examples/parity.rs) compares matches
 by file, policy and byte range. It lists files the tool reported errors
 for and files a provider left to the tool, and exits 1 on any difference.
@@ -3187,9 +3188,9 @@ JavaScript provider in `cargo test` against Opengrep's byte ranges in
 callbacks, sanitizers and imports. It also checks the provider against the
 `tests/sast` annotations, damaged and truncated input, uncertainty,
 thread counts and an expired deadline. To add cases, add files,
-confirm `tests/native-parity.sh IMAGE engine/tests/javascript` agrees, then
+confirm `tests/native-parity.sh engine/tests/javascript` agrees, then
 record Opengrep's matches with
-`RECORD=1 tests/native-parity.sh IMAGE engine/tests/javascript`. Keep each
+`RECORD=1 tests/native-parity.sh engine/tests/javascript`. Keep each
 file small: Opengrep times out or stops at "too many matches" on large
 ones, and a file with tool errors is left out of the expectations.
 The comparison also fails when Rust and Opengrep select different files.
@@ -3198,46 +3199,24 @@ Opengrep that fails the test if anything starts it.
 
 In the offline Linux scanner image, [the execution check](tests/native_execution.py)
 runs each language's fixtures separately through `scan`, bundle `run` and
-`worker`. It requires complete, matching reports and watches the real
-Opengrep executable with inotify. To compare a candidate on `PATH` with
-a trusted same-version reference, mount the reference binary read-only:
+`worker`. It requires complete, matching reports. To compare a candidate on
+`PATH` with a trusted same-version reference, mount the reference binary
+read-only:
 
 ```sh
 python3 /tests/native_execution.py --baseline /usr/local/bin/paikata-before
 ```
 
 This checks JSON and SARIF byte for byte against the reference in each
-mode. The source CI job requires zero Opengrep opens on all ten fixture
-groups. Passing a fixture does not establish that all inputs in that
-language run natively.
+mode. The image check in [Docker parity](tests/docker-parity.sh) fails if the
+image contains Opengrep.
 
 The source job also runs `python3 /tests/native_execution.py --file-coverage`.
-It checks one fixture file per repository, preserving its relative path.
-Reports must be complete and agree across `scan`, `run` and `worker`.
-Opening Opengrep in any mode fails the check, including on new fixtures.
-
-| Fixture group | Minimum fixture files | Files allowed to open Opengrep |
-| --- | ---: | ---: |
-| Bash | 2 | 0 |
-| C | 2 | 0 |
-| C# | 9 | 0 |
-| Go | 10 | 0 |
-| JavaScript / TypeScript | 19 | 0 |
-| Perl | 5 | 0 |
-| PHP | 6 | 0 |
-| Python | 14 | 0 |
-| Ruby | 19 | 0 |
-| Rust | 1 | 0 |
-
-The same check then runs all files that passed without Opengrep together
-in one repository, keeping their language directories. All three modes must
-still agree without opening Opengrep. A listed file that stops needing
-fallback joins this mixed check automatically. The mixed check supplements
-the full fixture suite; it does not replace it.
-
-Add `--baseline` to compare JSON and SARIF byte for byte and reject new
-Opengrep opens relative to the reference in each mode, including on the
-listed files. Use the full command above before removing any fallback.
+It checks one fixture file per repository, preserving its relative path, then
+all files together in one repository. Reports must be complete and agree
+across `scan`, `run` and `worker`. The check also fails if a language has
+fewer fixture files than `MIN_FILES` lists. It supplements the full fixture
+suite; it does not replace it.
 
 After the infrastructure discovery walk, static analysis and infrastructure
 checks run concurrently. Trivy and the manifest
@@ -3325,7 +3304,7 @@ normalized paths and Django's URL validators clear a value in the branch
 they guard. Every source policy has a CWE in `ids`. Native-only Rust pairs
 run in [tests/coverage.py](tests/coverage.py). For the annotated fixtures in
 [tests/sast](tests/sast), run
-`python3 tests/sast.py --local` with `paikata` and `opengrep` on `PATH` for
+`python3 tests/sast.py --local` with `paikata` and `git` on `PATH` for
 an exact rule, file and line comparison. The timeout rules distinguish Requests (no default timeout)
 from HTTPX (finite default) and don't assume an unpacked options dictionary
 omits the timeout. The AWS load balancer rules distinguish a missing deletion
