@@ -1,6 +1,7 @@
 mod ansible;
 mod configmap;
 mod docker;
+mod helm;
 mod kcv;
 #[cfg(test)]
 mod nightly;
@@ -114,6 +115,7 @@ pub(crate) enum Plan {
     Skip,
     Native {
         paths: Vec<String>,
+        chart: Option<std::path::PathBuf>,
         mixed: bool,
         manifests: usize,
         // A Dockerfile left for Trivy joins its batch, and one failing policy drops results for all.
@@ -264,6 +266,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             }
             if lower == "chart.yaml" {
                 projects.insert(dir.strip_prefix(root)?.to_owned());
+                mixed |= name != "Chart.yaml";
             }
             let docker = dockerfile(name);
             if matches!(ext, "tf" | "tfvars" | "tofu" | "tfplan")
@@ -274,12 +277,11 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             {
                 terraform_inputs += 1;
             }
-            if lower == "chart.yaml"
-                || (docker
-                    && matches!(
-                        ext,
-                        "tf" | "json" | "yaml" | "yml" | "tofu" | "tfvars" | "tfplan"
-                    ))
+            if docker
+                && matches!(
+                    ext,
+                    "tf" | "json" | "yaml" | "yml" | "tofu" | "tfvars" | "tfplan"
+                )
             {
                 docker_mixed |= docker;
                 mixed = true;
@@ -303,7 +305,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 // The decoder shows whether Trivy's built-in checks read it.
                 if let Some(path) = entry.path().strip_prefix(root)?.to_str().filter(|p| {
                     !matches!(p.split('/').next(), Some("proc" | "sys" | "dev"))
-                        && !matches!(lower.as_str(), "values.schema.json" | "modules.json")
+                        && lower != "modules.json"
                         && ![".tf.json", ".tofu.json", ".tfvars.json"]
                             .iter()
                             .any(|s| lower.ends_with(s))
@@ -324,6 +326,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     if full_trivy {
         return Ok((Plan::Trivy, sast));
     }
+    helm::drop_unloadable(root, &mut projects);
     let no_ansible = !ansible.is_empty() && ansible::harmless(root);
     if !ansible.is_empty() && !no_ansible {
         projects.append(&mut ansible);
@@ -351,13 +354,24 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         paths.retain(|p| !terraform_input(p));
         mixed = true;
     }
-    mixed |= paths.len() != count;
-    let plan = if paths.is_empty() {
+    let chart = if !mixed && projects.len() == 1 {
+        projects
+            .first()
+            .filter(|dir| {
+                fs::symlink_metadata(root.join(dir).join("values.yaml")).is_ok_and(|m| m.is_file())
+            })
+            .cloned()
+    } else {
+        None
+    };
+    mixed |= !projects.is_empty() || paths.len() != count;
+    let plan = if paths.is_empty() && chart.is_none() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
         paths.sort_unstable();
         Plan::Native {
             paths,
+            chart,
             mixed,
             manifests,
             docker_mixed,
@@ -473,7 +487,6 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         "plan.tfplan",
         "DocKerfile.dev",
         "CHART.YAML",
-        "values.schema.json",
         "chart.tar.gz",
         "chart.tgz",
     ] {
@@ -870,15 +883,16 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
 }
 
 pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
-    let (paths, mixed, manifests, docker_mixed, no_ansible) = match plan {
+    let (paths, chart, mut mixed, manifests, docker_mixed, no_ansible) = match plan {
         Plan::Skip => return Ok(()),
         Plan::Native {
             paths,
+            chart,
             mixed,
             manifests,
             docker_mixed,
             no_ansible,
-        } => (paths, mixed, manifests, docker_mixed, no_ansible),
+        } => (paths, chart, mixed, manifests, docker_mixed, no_ansible),
         Plan::Trivy => {
             ctx.cli.fallback("config", "plan");
             return fallback(ctx, report, &[], true);
@@ -898,7 +912,16 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
         ctx.cli.fallback("config", "ansible");
         return fallback(ctx, report, &[], needs_review);
     }
-    if !mixed && native.handled.len() + native.inert == count {
+    let complete = native.handled.len() + native.inert == count;
+    if complete
+        && let Some(dir) = chart
+        && let Some(findings) = helm::check(ctx, &dir)
+    {
+        native.findings.extend(findings);
+        native.findings.sort_by(|a, b| a.file.cmp(&b.file));
+        mixed = false;
+    }
+    if complete && !mixed {
         report.findings.extend(native.findings);
         // Rust-decoded manifests need no review, as when every file is native.
         if native.inert > 0

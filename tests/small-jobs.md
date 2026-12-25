@@ -5744,6 +5744,39 @@ CPU 219 → 197 ms, maximum RSS 103 MiB both; job wall 80 → 75 ms, within the
 62–99 ms spread. Reports were identical. Not measured: a quiet host, worker
 jobs and image build time.
 
+## Helm value substitutions
+
+Four complete scans that stopped starting Trivy, by median paired saving:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| BorisPolonsky/dify-helm `fdb4779ac0af` | 625.6 | 754.3 | 128.4 | 108.6 |
+| docker/compose `051fa5e1c71b` | 417.7 | 783.0 | 143.0 | 108.7 |
+| companyinfo/helm-charts `4726fed1ed25` | 385.6 | 449.6 | 148.5 | 109.0 |
+| cloudquery/helm-charts `cb0da4bc440b` | 309.0 | 387.5 | 144.9 | 101.9 |
+
+All 80 pairs were faster. Express, an unchanged control, took 1.2 ms more wall
+time and the same CPU by paired median, with 1.7 MiB more RSS and 0.1 MiB more
+cgroup memory. It was faster in 6 of 20 pairs. Medians per build:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| BorisPolonsky/dify-helm | 701.1 → 51.0 | 944.4 → 161.1 | 186.9 → 58.6 | 153.8 → 45.1 |
+| docker/compose | 1,159.7 → 692.8 | 2,258.5 → 1,372.1 | 218.1 → 75.3 | 210.6 → 99.3 |
+| companyinfo/helm-charts | 406.0 → 20.6 | 502.7 → 45.9 | 188.7 → 39.9 | 138.5 → 27.1 |
+| cloudquery/helm-charts | 328.5 → 20.0 | 419.0 → 34.5 | 180.4 → 35.1 | 124.0 → 21.8 |
+| express (control) `4d9352bb2213` | 28.6 → 28.5 | 63.9 → 65.1 | 57.1 → 58.6 | 43.5 → 43.5 |
+
+Before is `d7f13fe` with the [Ansible batch](#ansible-projects), whose timing
+method applies with 20 pairs per input. JSON, SARIF and normalized CycloneDX
+graphs matched in every pair. The host was busy (load average 17 at the start,
+64 at the end), so rely on the paired savings, not the columns above. The
+Docker Compose snapshot excludes one link.
+
+These are fresh offline processes, not warm worker measurements. All four are
+development inputs where Trivy is gone, not a speed estimate for Helm
+repositories: [most still start it](stateless.md#helm-charts-on-unseen-repositories).
+
 ## Ansible projects
 
 On the [held-out Ansible panel](stateless.md#ansible-projects-on-unseen-repositories),

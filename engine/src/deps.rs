@@ -52,6 +52,10 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
         "--ignorefile",
         "/dev/null",
     ]);
+    // At its own limit, 5 minutes by default, Trivy can skip the remaining Helm charts and still
+    // succeed. Ours must end the scan first, so that it counts as incomplete.
+    let limit = ctx.cli.timeout.saturating_add(60).min(31_536_000);
+    cmd.arg("--timeout").arg(format!("{limit}s"));
     if matches!(mode, "fs" | "config") {
         tune_go(&mut cmd);
     }
@@ -67,6 +71,28 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
             .env("TRIVY_SKIP_CHECK_UPDATE", "true");
     }
     cmd
+}
+
+#[test]
+fn trivy_never_reaches_its_own_time_limit_first() {
+    use clap::Parser;
+    for (seconds, limit) in [("600", "660s"), ("18446744073709551615", "31536000s")] {
+        let ctx = Context {
+            cli: Box::leak(Box::new(crate::Cli::parse_from([
+                "paikata",
+                "scan",
+                "/data/repo",
+                "--timeout",
+                seconds,
+            ]))),
+            ..crate::fixture()
+        };
+        for mode in ["config", "fs", "image", "k8s", "sbom"] {
+            let cmd = trivy(&ctx, mode);
+            let args: Vec<_> = cmd.get_args().collect();
+            assert!(args.windows(2).any(|a| a == ["--timeout", limit]), "{mode}");
+        }
+    }
 }
 
 fn scan(ctx: &Context, mode: &str, scanners: &str) -> Command {

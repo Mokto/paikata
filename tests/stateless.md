@@ -2265,6 +2265,66 @@ on the guiding panels, 16 stop at a package's version, licence or property, 15
 at packages only OSV found and 3 at a lock type.
 See the [timings](small-jobs.md#configuration-fallback-timings).
 
+## Helm charts on unseen repositories
+
+**On 42 held-out Helm repositories, scans that never run Trivy rose from 0 to
+5.** All five are complete scans. All 252 jobs, forced Trivy included, gave the
+same reports as the previous build, and 31 scans were complete on both.
+
+The gain comes from [charts that Helm can't load](../README.md#helm-charts),
+not from the renderer. Their dependencies aren't in the repository, so Trivy
+skips the chart and only checks the raw files. The other 37 repositories still
+use Trivy for configuration: 35 have a chart or other input that Rust leaves
+to it, and two have a file Rust can't check.
+
+The development and held-out sets each contain 42 repositories from the
+`helm-chart` GitHub topic with a `Chart.yaml`. Selection alternated by zero-based
+rank, even for development and odd for measurement, descending by stars. The
+first search (`stars:>30`) yielded 66 eligible snapshots. The other 18 came
+from `stars:11..30`. Both searches excluded forks and archives, required
+`size:<40000 pushed:>2026-01-01` and excluded earlier panels. Each snapshot
+contains regular files and a synthetic commit, not full history. An earlier
+build with only the renderer ran on 39 of the held-out repositories and dropped
+Trivy on none. No rule was chosen from the held-out results.
+
+On the development set, 4 of 42 scans stopped using Trivy, three of them
+complete. All 252 jobs matched after the baseline for `ory-k8s`, which had hit
+Trivy's time limit (below), was repeated on a quieter machine. A separate scan
+of all 84 snapshots found identical normalized CycloneDX inventories. In eight repositories every chart lacks a dependency. The other four
+still need Trivy, either to review manifests or for files outside their charts,
+such as Azure Terraform.
+
+An empty Trivy result isn't proof that a chart was skipped, so Rust checks the
+declared dependencies itself. These comparisons back that up:
+
+| Input | Compared with | Result |
+| --- | --- | --- |
+| 246 dependency layouts | forced Trivy | identical reports, 124 without Trivy, 40 of those with findings |
+| 94 single charts | forced Trivy | identical reports, 38 without Trivy |
+| 43,202 real and mutated YAML files | Go's decoders | none wrongly skipped |
+
+The mutations also exposed two errors in the existing YAML classification: it
+missed line breaks that only Go's reader recognizes, and it accepted block
+scalars at the root of a document that Go rejects. Both now go to Trivy.
+
+The panels also exposed an older error, now fixed. Trivy stops after 5 minutes
+unless told otherwise, and Paikata didn't pass its own limit. When the time ran
+out while Trivy was scanning charts, it skipped the rest. If Helm was the last
+of its scanners, whose order is random, it still exited 0. One forced scan of
+`ory-k8s` on a busy machine reported 12,163 of 23,743 findings as a complete
+scan. With `trivy config --timeout 12s`, the same repository gave exit 0 with
+8,027 of 23,718 configuration findings and 1,081 charts skipped at the
+deadline. That happened in two of six such runs; the other four failed openly.
+Paikata's own limit now ends Trivy first, which marks the scope incomplete.
+
+The [Rust renderer](../README.md#helm-charts) handles direct scalar
+substitutions, not general Go templates. Of 11 known repositories with charts,
+only Docker Compose stopped using Trivy because of it. Its 11 templates produce
+30 Kubernetes findings. Scanning rendered files in place of the originals got
+those right but shifted two secret findings by one line, so only the Kubernetes
+checks see the rendered text. All 261 findings and their locations matched. See
+[paired timings](small-jobs.md#helm-value-substitutions).
+
 ## Ansible projects on unseen repositories
 
 **26 of 42 held-out repositories** scanned without starting Trivy, up from 3
