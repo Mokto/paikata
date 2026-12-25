@@ -158,12 +158,7 @@ exit 1
 #[test]
 fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
     let dir = tempfile::tempdir().unwrap();
-    let stub = dir.path().join("opengrep");
-    let mut partial: Value =
-        serde_json::from_str(include_str!("../fixtures/json/sast.json")).unwrap();
-    partial["errors"] = serde_json::json!([{"message":"SENSITIVE"}]);
-    partial["results"] = serde_json::json!([]);
-    // The workflow is matched natively; only the large file runs the stub.
+    let stub = dir.path().join("trivy");
     let repo = dir.path().join("repo");
     let copied = Command::new("cp")
         .args(["-R", "fixtures/repo"])
@@ -171,15 +166,11 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
         .status();
     assert!(copied.unwrap().success());
     fs::write(repo.join("large.rs"), "#".repeat(1_000_001)).unwrap();
-    fs::write(
-        &stub,
-        format!("#!/bin/sh\necho SENSITIVE >&2\nprintf '%s' '{partial}'\n"),
-    )
-    .unwrap();
+    fs::write(&stub, "#!/bin/sh\necho SENSITIVE >&2\necho SENSITIVE\n").unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
     cmd.env_clear()
-        .env("OPENGREP_BIN", &stub)
+        .env("TRIVY_BIN", &stub)
         .env("PATH", dir.path())
         .args(["scan", "repo", "--offline", "--target", "test", "--out"])
         .arg(dir.path())

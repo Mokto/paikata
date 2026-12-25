@@ -63,20 +63,6 @@ case "${0##*/}:$1" in
         fi
         /usr/bin/sed '1,2d;3s/^.*"Results": //;$d;s|/data/repo/||g' "$FIXTURES/$result.json"
         exit 0 ;;
-    opengrep:scan)
-        case " $* " in
-            *" --project-root "*" --force-exclude "*) test -f "$last" ;;
-            *" --project-root "*|*" --force-exclude "*) exit 2 ;;
-            *)
-                if [ -f "$last/large.py" ]; then
-                    test "$5" = 2
-                    test "$OCAMLRUNPARAM" = "s=4000000"
-                elif [ ! -f "$last/package.json" ] && [ ! -d "$last/reports" ]; then
-                    test "$5" = 1
-                    test -z "${OCAMLRUNPARAM+x}"
-                fi ;;
-        esac
-        result=sast ;;
     osv-scanner:scan)
         case " $* " in
             *" --recursive "*) case " $* " in *" --x-plugins julia/manifesttoml,ocaml/opam,erlang/rebarlock,dotnet/paketlock,dotnet/projectassetsjson,go/vendormodules,php/composerinstalled,javascript/yarnpnp "*) ;; *) exit 2 ;; esac ;;

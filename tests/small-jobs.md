@@ -7610,3 +7610,42 @@ before the last row. It reversed the `client.rs` wall-time change
 stage was slower in both runs, by 0.7 to 2.4 ms. Peak process RSS rose
 0.7 to 1.3 MiB. Worker private memory after ten jobs was 1.9 → 1.6 MiB on
 `client.rs` and 9.2 → 1.6 MiB on the computed flag.
+
+## Selecting source files without Opengrep
+
+Rust now selects every source file itself, so no command starts Opengrep.
+Before this, any link in the repository, a `.semgrepignore`, a script with an
+unrecognized interpreter or a `.cjs` file with a shebang sent files to
+Opengrep. The executable is still in the image.
+
+Compared with an arm64 image of `5dad388`, on fresh archives that keep links
+and file modes: 28 repositories chosen for a root `.semgrepignore` (one turned
+out to have none) and 15 chosen for links or scripts, 120,920 files.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Repositories that opened Opengrep | 38 | 0 |
+| SAST findings | 1,124 | 1,132 |
+| Repositories with incomplete SAST that was complete before | | 1 |
+| Repositories with complete SAST that was incomplete before | | 5 |
+| Sum of `scan` wall times, s | 567 | 151 |
+
+One finding was lost and nine were new. Those repositories now get the native
+matchers that repositories without links or ignore files already had. To check
+that nothing else changed, each of the 790 files whose findings or
+diagnostics differ was scanned alone with the old image, where the native
+matcher ran: all 790 gave the new result. The lost match is
+`ruby-sql-injection` in `brave-intl/publishers`, a false positive: it
+interpolates a relation name set in the class body, not input.
+
+The file selection was also compared directly on these 43 repositories and
+n8n. Opengrep scanned 70,410 files, and Rust selected the same ones among
+those a policy can read, with no differences.
+
+The times are single runs on a busy host, without other scanners' databases.
+Read them as a direction, not as a benchmark. Among the 38 repositories the
+median ratio was 3.9. A 29,831-file n8n snapshot with two such `.cjs` files
+went from 317 to 36 s.
+
+The stripped binary grew by 208 bytes (70,557,816 to 70,558,024) and the
+compressed layers from 157,016,170 to 157,041,861 bytes.

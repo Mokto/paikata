@@ -20,7 +20,7 @@ fn hosted_job_limits_credentials_and_cleans_up() {
     let tmp = root.path().join("tmp");
     fs::create_dir(&tmp).unwrap();
     let git = root.path().join("git");
-    let scanner = root.path().join("opengrep");
+    let scanner = root.path().join("trivy");
     script(
         &git,
         r#"
@@ -43,10 +43,8 @@ esac
     script(
         &scanner,
         r#"
-test -z "${PAIKATA_AUTH-}${GIT_SSL_CAINFO-}"
-for arg do last="$arg"; done
-test -f "$last/ready"
-echo '{"results":[],"errors":[]}'
+if test -z "${PAIKATA_AUTH-}${GIT_SSL_CAINFO-}"; then echo clean; else echo leaked; fi >> "$0.seen"
+exit 1
 "#,
     );
     let out = root.path().join("out");
@@ -56,8 +54,7 @@ echo '{"results":[],"errors":[]}'
             .env("TMPDIR", &tmp)
             .env("PATH", "/usr/bin:/bin")
             .env("GIT_BIN", &git)
-            .env("OPENGREP_BIN", &scanner)
-            .env("TRIVY_BIN", "/nonexistent")
+            .env("TRIVY_BIN", &scanner)
             .env("OSV_SCANNER_BIN", "/nonexistent")
             .args(["run", "acme/demo", SHA, "--token-stdin", "--out"])
             .arg(&out)
@@ -79,6 +76,8 @@ echo '{"results":[],"errors":[]}'
         output.status.success()
     };
     assert!(run(&[]));
+    let seen = fs::read_to_string(root.path().join("trivy.seen")).unwrap();
+    assert!(seen.contains("clean") && !seen.contains("leaked"));
     assert!(!out.join("metrics.prom").exists());
     let fetch_args = || fs::read_to_string(root.path().join("git.args")).unwrap();
     let fetch = fetch_args();

@@ -309,10 +309,7 @@ pub fn changes(root: &Path, base: &str, merge_base: &str, timeout: u64) -> Resul
     let index = repo.open_index()?;
     let custom_ignore = index.entries().iter().any(|entry| {
         let path: &[u8] = entry.path(&index);
-        matches!(
-            path.rsplit(|&b| b == b'/').next(),
-            Some(b".semgrepignore" | b".opengrepignore")
-        )
+        path.rsplit(|&b| b == b'/').next() == Some(b".semgrepignore")
     });
     ensure!(start.elapsed() < timeout, crate::Reason::Timeout);
     Ok(Diff {

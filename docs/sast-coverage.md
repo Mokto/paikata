@@ -334,71 +334,44 @@ validation or framework route discovery for other languages.
   Parse errors under test data directories and scaffolding templates (see
   the README) don't mark `sast` incomplete. Fixtures under
   `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go, Ruby, C#, C, shell and Perl.
-- Opengrep skips files that contain none of a rule's required literals before
-  parsing. Such files cannot match, so their parse errors are not reported.
 - Source files over 1,000,000 bytes are skipped and named in
   `configuration_issues` (`source_analysis_limit_reached`); `sast` is then
   incomplete. In the noise-check repositories they are bundled JavaScript
   (OrchardCore's Monaco and Font Awesome, a Graphviz build in Discourse) and
-  generated Go and OpenAPI files in kubernetes. Paikata reads the list from
-  Opengrep's `--verbose` output, so it matches what Opengrep did; a file it
-  could not read is named with `unparsed_source_file`. JSON and YAML files
-  that a rule reads are rescanned up to 8,000,000 bytes (a 4.5 MB
-  `package-lock.json` took 1.6 s and 490 MB). Built-in path exclusions
+  generated Go and OpenAPI files in kubernetes. A file that can't be read
+  is named with `unparsed_source_file`. JSON and YAML files that a rule reads
+  have a limit of 8,000,000 bytes. Built-in path exclusions
   (`tests/`, `vendor/`, `build/`, `*.min.js` and others, listed in the
   README) and Yarn's `.pnp.cjs` loader are scope, not gaps, and are not
   named.
-- Opengrep's YAML parser rejects some valid YAML, such as double-quoted
-  strings mixing markup and Cyrillic in Rails locale files (188 Mastodon
-  locale files). Outside GitHub workflow and action files only the Kubernetes
-  rules read YAML, and each needs a `kind` key, so a rejected file without
-  one doesn't mark `sast` incomplete. A rejected file with a `kind` key still
-  does. A guard test fails if a YAML rule stops needing `kind`.
-- Opengrep's and tree-sitter's TypeScript parsers can miss the automatic
-  semicolon between generic call signatures in an interface, including ones
-  separated by doc comments (Vite's `importGlob.d.ts`). Paikata rescans a
-  temporary copy with one indentation character before each such signature
-  replaced by `;`, keeping every line and offset, and accepts it only if the
-  copy parses with each inserted `;` between call signatures.
-- Opengrep's Dockerfile parser rejects `ARG NAME=` with an empty default and
-  skips the following instructions, including a later `FROM`. Paikata
-  rescans a temporary copy with that `=` replaced by a space, which keeps
-  every line and offset, and merges the new matches. Other Dockerfile parse
-  errors, such as `LABEL key=`, still mark `sast` incomplete.
-- Opengrep can't parse Helm templates as YAML. A YAML file with `{{` under a
+- Outside GitHub workflow and action files only the Kubernetes rules read
+  YAML, and each needs a `kind` key, so a file that doesn't parse and has no
+  such key doesn't mark `sast` incomplete. A guard test fails if a YAML rule
+  stops needing `kind`.
+- The TypeScript grammar can miss the automatic semicolon between generic
+  call signatures in an interface, including ones separated by doc comments
+  (Vite's `importGlob.d.ts`). The front end parses again in memory with one
+  indentation character before each such signature replaced by `;`, and
+  accepts it only if each inserted `;` is between call signatures.
+- Helm templates aren't YAML. A YAML file with `{{` under a
   `templates/` directory next to a `Chart.yaml` doesn't mark `sast`
   incomplete: the `iac` scope renders and checks the chart. The same file
   outside a chart still does.
-- Opengrep's TypeScript parser skips the rest of a type argument list that
-  starts with an import type, such as Drizzle's `$type<import("./m").T>()`.
-  Paikata rescans a temporary copy with each `import("m")` replaced by an
-  identifier of the same length and merges the new matches.
-- Opengrep's Bash parser rejects `for name do`, the POSIX loop over the
-  positional parameters, and skips the loop. Paikata rescans a temporary copy
-  with `for name;do`, which keeps every line and offset.
-- Opengrep's Bash parser also rejects `<`, `>`, `;`, `(`, `)`, `|` and `&`
-  in the word of a parameter expansion (`${v:-<unset>}`, `${v%;}`) and a
-  line starting with a nested brace expansion (`{{,us-}ascii,arabic}`).
-  Paikata rescans a copy with each such character, or the first brace,
-  replaced by `_`. Extensionless scripts with a `sh`, `bash`, `dash` or `ksh`
-  shebang get the same repairs. An operand with a command substitution or a
-  line break is not repaired.
-- Prism reads Ruby 3.1's anonymous block argument `&` across line breaks.
-  When Opengrep selects files instead, its parser can reject that syntax.
-  Paikata retries those files with `_` in place of the anonymous argument.
+- The Bash grammar rejects some valid syntax: `for name do`, operators in the
+  word of a parameter expansion (`${v:-<unset>}`, `${v%;}`) and a line starting
+  with a nested brace expansion (`{{,us-}ascii,arabic}`). The front end
+  parses again with an equivalent of the same length. An operand with a
+  command substitution or a line break is not repaired.
 - The C and C++ parsers don't expand Windows SAL annotations
   (`_In_`, `_Out_opt_` and similar ones without arguments), the calling
   conventions `WINAPI`, `APIENTRY`, `CALLBACK`, `__stdcall`, `__cdecl`,
-  `__fastcall` and `__vectorcall`, or GLib's `g_autoptr(T)`. Paikata rescans
-  a copy with the annotations and conventions blanked and `g_autoptr(T)`
+  `__fastcall` and `__vectorcall`, or GLib's `g_autoptr(T)`. The front end parses
+  again with the annotations and conventions blanked and `g_autoptr(T)`
   written as `T *` in the same span, outside comments, strings and
   preprocessor lines.
-- Every repair keeps each line and offset and leaves the original file
-  unchanged. Paikata repairs at most 8 files per scan, and accepts a
-  repaired copy only if it parses without errors, so any other parse error
-  in that file still marks `sast` incomplete.
-- Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
-  `vendor/`, `node_modules/`, minified bundles) without reporting them.
+- Every repair happens in memory, keeps each line and offset and is accepted
+  only if the result parses, so any other parse error in that file still
+  marks `sast` incomplete.
 - The Java and Kotlin taint policies follow values as Opengrep does within a
   file, so they share its gaps. They look into a constructor only for
   `T x = new T(...)`, and don't follow values through superclasses,
@@ -422,10 +395,6 @@ validation or framework route discovery for other languages.
   an unknown object can run the only method of that name in the file. In
   circular calls, and for lists that several functions change, the Rust
   version and Opengrep can disagree.
-- When Opengrep selects the files, it stops a rule after 5 seconds on one file. Ruby taint rules can
-  exceed that on very large RSpec files (8,000 to 12,000 lines of nested
-  blocks in Discourse); the timeout marks `sast` incomplete and matches from
-  other rules and files are kept.
 - Opengrep can report one taint match once per identical trace; Paikata keeps
   one finding per rule and location.
 - C and C++ run in Rust, and macros are not expanded. A file whose macros
@@ -439,7 +408,7 @@ validation or framework route discovery for other languages.
   Opengrep left 853 incomplete. An earlier attempt based on the lines
   Opengrep skipped made no repository complete, because those lines often
   hold a call that did parse.
-- Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
+- `.semgrepignore` is not applied to the native Perl analysis.
 
 ## Held-out evaluation
 

@@ -87,7 +87,7 @@ It selects checks from what the pull request changed:
   before the final revision.
 - Static policies run on the changed files whose languages the embedded
   rules cover, such as TypeScript, Python, Dockerfile or YAML. A changed or
-  existing `.semgrepignore` or `.opengrepignore` selects the whole revision.
+  existing `.semgrepignore` selects the whole revision.
 - Infrastructure checks run on the whole revision when a changed or removed
   path is an infrastructure input under the same discovery as a full scan,
   because Terraform modules, charts and Ansible projects span files.
@@ -546,7 +546,8 @@ For a native install on macOS or Linux, install a C compiler, Rust 1.100 or newe
 `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below for the checks you use. Secret and history checks
 need none: they run in Rust, and `GITLEAKS_BIN` no longer has any effect.
-Absolute paths in `TRIVY_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`,
+Static analysis needs none either, and `OPENGREP_BIN` has no effect.
+Absolute paths in `TRIVY_BIN`, `OSV_SCANNER_BIN`,
 `GIT_BIN` (external checkout and history reference),
 `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
 `PAIKATA_TRIVY_BIN` and `PAIKATA_TYPESCRIPT_BIN` override PATH for
@@ -1097,7 +1098,7 @@ It is used for:
 
 - `deps` and `malware`: unlocked, unsupported, unreadable or oversized
   dependency files, when at least one package was read from another file.
-- `sast`: source files Opengrep couldn't fully parse or skipped for size,
+- `sast`: source files that couldn't be fully parsed or are too large,
   when it fully parsed another file.
 - `iac`: Kubernetes or Terraform files with invalid syntax. Unlike the other
   scopes this doesn't require a valid file.
@@ -1134,8 +1135,8 @@ depend on which scanner finishes first.
 Workers detect the available CPUs before sandboxing, when the Linux cgroup
 quota is still visible. Full-history secret checks use up to that many
 threads, and the worker's Go tools default to it for `GOMAXPROCS`.
-An explicit `GOMAXPROCS` takes precedence. OpenGrep uses the detected count
-up to its usual 16 jobs. These are per-process limits, not a shared CPU budget.
+An explicit `GOMAXPROCS` takes precedence. Static analysis uses the detected count
+up to 16 threads. These are per-process limits, not a shared CPU budget.
 
 Budget memory for simultaneous processes. Unless you set `GOGC` or
 `GOMEMLIMIT`, Trivy filesystem and configuration scans and indexed OSV
@@ -2971,10 +2972,8 @@ Trivy checks infrastructure separately under `iac`.
 The [JavaScript and TypeScript front end](engine/src/scanners/opengrep/formats/javascript.rs)
 runs all 36 policies from `rules.yaml` on the shared Rust matcher and taint
 engine. Findings keep `tool: opengrep` and the same fingerprint scheme.
-Once Rust selects a file, it never retries it with Opengrep. Syntax errors
-and analysis limits leave `sast` incomplete. A damaged file can still
-contribute matches. Uncertain target selection and custom ignore files
-still use Opengrep. See [the JS/TS comparison](tests/small-jobs.md#javascript-and-typescript-on-the-shared-engine).
+Syntax errors and analysis limits leave `sast` incomplete. A damaged file
+can still contribute matches. See [the JS/TS comparison](tests/small-jobs.md#javascript-and-typescript-on-the-shared-engine).
 
 All 51 Terraform, YAML, Bash, Dockerfile and JSON policies, the 12 for C and
 C++, the 31 for Java and Kotlin and the 21 for Go also run in Rust.
@@ -2989,10 +2988,8 @@ and JSON small parsers of their own, and the others
 [tree-sitter-java](https://github.com/tree-sitter/tree-sitter-java),
 [tree-sitter-kt](https://github.com/joowani/tree-sitter-kotlin) (MIT) and
 [tree-sitter-hcl](https://github.com/tree-sitter-grammars/tree-sitter-hcl)
-(Apache-2.0). Opengrep never runs these policies: a file that doesn't parse, or
-exceeds the matching budget, is a gap that leaves `sast` incomplete. Only a
-root ignore file or uncertain discovery still leaves their selection to
-Opengrep. [Recorded Opengrep results](engine/src/scanners/opengrep/formats.tsv)
+(Apache-2.0). A file that doesn't parse, or exceeds the matching budget, is a
+gap that leaves `sast` incomplete. [Recorded Opengrep results](engine/src/scanners/opengrep/formats.tsv)
 for awkward input are checked by `cargo test`. The new code also reads some
 files Opengrep rejects or misreads, such as Cyrillic text in YAML, YAML with a
 byte order mark and `LABEL a=` in a Dockerfile. A C or C++ file that a macro
@@ -3048,7 +3045,7 @@ to Rust. A provider answers some of a tool's policies, one file at a time,
 with the tool's own results. Native providers share a target walk and
 read each selected file once. The scanner omits their policies from the
 main tool run. A selected file that can't be analysed leaves a coverage
-gap instead of triggering a per-file Opengrep run.
+gap.
 
 The JavaScript and TypeScript provider first uses a bounded
 [Oxc](https://github.com/oxc-project/oxc) parse
@@ -3106,9 +3103,8 @@ result is reported only once.
 The pass follows up to six calls. It does not import packages, run
 decorators or evaluate dynamic dispatch. It keeps at most 8,192
 module summaries covering 16 MiB of input and 150,000 summary entries.
-The interpreter has a 500,000-step job budget. When Opengrep selects
-the files itself, the pass reads only its scanned paths, up to 64 MiB
-in total. Exceeding these job budgets marks SAST incomplete.
+The interpreter has a 500,000-step job budget. Exceeding these job
+budgets marks SAST incomplete.
 See [coverage and limitations](docs/sast-coverage.md#python-project-flows).
 
 Before reporting Flask debug and Paramiko host-key candidates, the scanner
@@ -3119,10 +3115,6 @@ It also recognises a direct or immediately assigned instance of a
 plain local class defining the matching method. Inherited, decorated,
 shadowed and unknown receivers stay reportable. Missing or unsupported
 source leaves the candidate intact.
-
-Rust selects `.py` and `.pyi` files and executable scripts that name Python
-in their first line, using Opengrep's default exclusions. A root ignore file
-or uncertain discovery still leaves the selection to Opengrep.
 
 SAST, PyPI reachability and literal `setup.py` requirement extraction can
 share one Ruff parse for identical bytes within a job. A negative SAST
@@ -3140,9 +3132,7 @@ The shared matcher runs all 12 structural and eight taint policies on
 `.php`, `.phtml`, `.tpl` and executable PHP scripts. The
 [flow engine](engine/src/scanners/opengrep/formats/php/program.rs) follows
 assignments, branches, arguments, returns and fields within the file.
-Once Rust selects a file, syntax errors and exceeded budgets leave `sast`
-incomplete rather than starting Opengrep. Custom ignores and uncertain
-discovery can still leave selection to Opengrep.
+Syntax errors and exceeded budgets leave `sast` incomplete.
 See [PHP parity and timings](tests/small-jobs.md#php-policies-on-the-shared-engine).
 
 The [Ruby front end](engine/src/scanners/opengrep/formats/ruby.rs) reads the
@@ -3150,9 +3140,7 @@ original source with [Prism 2.3.0](https://crates.io/crates/ruby-prism/2.3.0)
 ([MIT licence](engine/src/parsers/ruby.LICENSE)). The shared matcher and
 taint engine run all 26 policies from `rules.yaml` on selected `.rb` files
 and extensionless Ruby executables. No application code runs. Syntax errors
-and analysis limits leave SAST incomplete without retrying those files in
-Opengrep. Custom ignores and uncertain discovery still use Opengrep for
-selection. See [Ruby coverage](docs/sast-coverage.md#ruby-brakeman-test-applications).
+and analysis limits leave SAST incomplete. See [Ruby coverage](docs/sast-coverage.md#ruby-brakeman-test-applications).
 
 The [Rust provider](engine/src/scanners/opengrep/rust.rs) uses the
 [shared matcher](engine/src/scanners/opengrep/formats/rust.rs) for both
@@ -3162,9 +3150,7 @@ can finish files that parse cleanly and contain no candidate APIs or sources.
 Candidates and uncertain files use the cancellable Tree-sitter analysis.
 For a recognized Rust 2015 `try!(expr)` parse error it retries at the same
 byte offsets, without rewriting the scanned file. TLS calls with literals,
-local constants and simple boolean expressions run without a per-file
-retry. Custom ignores and uncertain targeting keep Opengrep's file selection.
-Incomplete syntax or analysis leaves the SAST scope incomplete even if
+local constants and simple boolean expressions are matched. Incomplete syntax or analysis leaves the SAST scope incomplete even if
 the matcher found other calls.
 With Cargo.lock present, SAST shares syntax validation for up to 4,096 source
 digests with reachability (at most 1,024 trees, 2 MiB of source, 400,000 nodes).
@@ -3206,8 +3192,9 @@ record Opengrep's matches with
 `RECORD=1 tests/native-parity.sh IMAGE engine/tests/javascript`. Keep each
 file small: Opengrep times out or stops at "too many matches" on large
 ones, and a file with tool errors is left out of the expectations.
-[tests/native.rs](tests/native.rs) checks how `scan` splits policies
-between providers and Opengrep, with a stub Opengrep.
+The comparison also fails when Rust and Opengrep select different files.
+[tests/native.rs](tests/native.rs) scans whole repositories with a stub
+Opengrep that fails the test if anything starts it.
 
 In the offline Linux scanner image, [the execution check](tests/native_execution.py)
 runs each language's fixtures separately through `scan`, bundle `run` and
@@ -3252,77 +3239,49 @@ Add `--baseline` to compare JSON and SARIF byte for byte and reject new
 Opengrep opens relative to the reference in each mode, including on the
 listed files. Use the full command above before removing any fallback.
 
-The infrastructure discovery walk also selects whole language groups from
-our embedded rules. After discovery, static analysis and infrastructure
-checks run concurrently. Extensionless executables with a shell shebang add
-the `bash` group. Files without a shebang add nothing. Plain `#!/usr/bin/perl`,
-`#!/usr/local/bin/perl` and `#!/usr/bin/env perl` scripts with no suffix
-are handled by the independent Perl pass and request no external rules.
-Other shebangs, unreadable files, links, uncertain discovery and
-unrecognized rule layouts keep the full rule set. Non-ASCII file names
-don't: the languages are still known. Neither sends the whole tree to
-Trivy config. Trivy and the manifest
+After the infrastructure discovery walk, static analysis and infrastructure
+checks run concurrently. Trivy and the manifest
 review read regular files only and never follow a link, so links and
 anything behind them are invisible to configuration checks. A file whose
 path Trivy's skip list can't name is rescanned by Trivy when it runs, and
 its native findings are dropped.
-When upgrading Opengrep, check its filename and interpreter matching against
-`GROUPS` in [engine/src/scanners/opengrep.rs](engine/src/scanners/opengrep.rs).
 
-Without a root `.semgrepignore` or `.opengrepignore`, static analysis
+#### Files that static analysis reads
+
+[Rust selects the files](engine/src/scanners/opengrep/files.rs) with the
+rules of Opengrep 2.1, and nothing starts Opengrep. A file's extension
+decides its language. An executable without an extension is read as Shell,
+Python, PHP, Ruby, JavaScript (`node`) or TypeScript (`ts-node`) when its
+first line names that program. Links are never followed. A directory or
+ignore file that can't be read, or a selected file whose name isn't UTF-8,
+leaves `sast` incomplete.
+
+Without a root `.semgrepignore`, static analysis
 leaves out version-control folders, `build/`, `dist/`, `vendor/`,
 `node_modules/`, `.venv/`, `.env/`, `.tox/`, `.npm/`, `.yarn/`, `_opam/`,
 `_build/`, `_cargo/`, `test/`, `tests/`, `testsuite/` at any depth,
 `*_test.go` and `*.min.js` (Opengrep 2.1's built-in list; the Perl analysis
-also skips `t/`, `xt/`, `blib/` and `local/`). Yarn Plug'n'Play's generated
-`.pnp.cjs`, `.pnp.js` and `.pnp.loader.mjs` are always left out. These paths
-are outside the scope, not gaps. A root ignore file replaces the built-in
-list for Opengrep. Source files over 1,000,000 bytes are not analysed: each
+also skips `t/`, `xt/`, `blib/` and `local/`). `.git` and Yarn Plug'n'Play's
+generated `.pnp.cjs`, `.pnp.js` and `.pnp.loader.mjs` are always left out.
+These paths are outside the scope, not gaps.
+
+A root `.semgrepignore` replaces the built-in list, except for the Perl
+analysis. It uses gitignore patterns, matched byte by byte, and the last
+match wins. Files in subdirectories add rules for their own directory.
+`:include FILE` reads the patterns of another file in the repository. An
+include or a linked ignore file outside the repository is not read, so
+nothing it names is left out. An ignore file above the scanned directory isn't read
+either. Opengrep never read `.opengrepignore`, and neither does Paikata.
+[Recorded Opengrep selections](engine/tests/semgrepignore.json) are checked
+by `cargo test`.
+
+Source files over 1,000,000 bytes are not analysed: each
 is named with `source_analysis_limit_reached` and leaves `sast` incomplete.
 JSON and YAML files up to 8,000,000 bytes that a rule reads (npm manifests
 and lockfiles, workflows, YAML with a `kind` key) are analysed, and larger ones that no rule reads are not gaps. Analysing them
 was measured and rejected: on OrchardCore, whose oversized files are bundled
 JavaScript, it took 832 s instead of 49 s and 9.3 GB of memory for 8 more
 findings.
-
-Paikata skips Opengrep when no candidates remain. It uses one job for one
-or two files, and for [small workloads](tests/small-jobs.md#adaptive-opengrep-parallelism)
-of up to 192 files and 64 KiB.
-JavaScript, TypeScript, Ruby, C# and Java bytes count twice in this estimate.
-Larger or uncertain workloads use the CPU budget, capped at 16 jobs. These
-thresholds affect scheduling only, not the files or policies scanned.
-
-For parallel scans Paikata starts Opengrep with the same 4,000,000-word
-minor heap that [Opengrep 2.1 sets on each parsing domain](https://github.com/opengrep/opengrep/blob/v2.1.0/libs/parallelism/Domainslib_.ml).
-This reduces [garbage collections during parsing](tests/small-jobs.md#opengrep-parser-heap)
-without changing rules or parser selection. It is not a memory cap.
-Single-job scans and repairs keep the runtime defaults. An existing
-`OCAMLRUNPARAM` or `CAMLRUNPARAM` in the scanner environment takes precedence.
-
-Opengrep skips a file for a rule only when the file lacks a literal that
-every match must contain. It ignores metavariable regexes on objects,
-arguments and decorators, and it drops a taint rule's source side if any
-source lacks such a literal. Policies where that left every file parsed
-carry a whole-file anchor: a `pattern-regex` ending in `.*` that requires
-the identifiers their metavariable regexes accept. Never anchor on string
-contents: Opengrep folds constants, so `"Pass" + "word=x"` matches a
-`password` string pattern. Each match lies inside the
-anchor's range, so the anchor removes no findings. A file that no rule
-can match is no longer parsed, so its parse errors no longer mark `sast`
-incomplete. It starts at the first
-word, or at `\A` where a match can begin before the word. Keep anchors in
-step with the metavariable regexes, and place them outside a block whose
-positive pattern is a bare `$X`. See the [measurements](tests/small-jobs.md#opengrep-prefilter-anchors).
-
-For TypeScript interfaces with consecutive generic call signatures, Opengrep
-can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
-`.ts` files (1 MiB each) using temporary copies. It replaces one indentation
-byte with a semicolon only where Tree-sitter confirms two adjacent call
-signatures in the same interface. Paths, line numbers and offsets stay intact.
-Rust sends the repaired copies to Opengrep in one invocation. If the batch
-fails or omits a file, Paikata retries the copies individually within the
-same deadline. The original findings remain, and `sast` stays incomplete
-unless Opengrep confirms it scanned each affected file without errors.
 
 | Source | Checks |
 | --- | --- |
@@ -3710,8 +3669,7 @@ produce a job summary. The audit uses no customer data.
 ### Offline performance
 
 See the [small-job measurements](tests/small-jobs.md) for Gitleaks startup
-costs, scheduling trade-offs, [rule selection](tests/small-jobs.md#opengrep-language-selection),
-[Opengrep parsing and retry costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs)
+costs, scheduling trade-offs, the [former Opengrep costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs)
 and report parity checks. See [Rust analysis](tests/rust-analysis.md) for
 parser comparisons, isolated SAST timings and offline worker measurements
 against the two-policy Opengrep baseline.

@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(('127.0.0.1', 443), Enter
     git('init', '-q', '--template=', '-b', 'main')
     ancestor = commit('.semgrepignore', '\n')
     git('checkout', '-qb', 'pr')
-    head = commit('fixture.rs', 'fn main() {}\n')
+    head = commit('fixture.rs', 'fn main() { md5::compute(data); }\n')
     git('checkout', '-q', 'main')
     base = commit('README.md', 'other branch\n')
     refs = git('upload-pack', '--stateless-rpc', '--advertise-refs', '.')
@@ -133,19 +133,19 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(('127.0.0.1', 443), Enter
     (root / '.netrc').write_text(f'machine {HOST} login ignored password ignored\n')
     (root / '.netrc').chmod(0o600)
     marker = root / 'scanned'
-    scanner = root / 'opengrep'
+    scanner = root / 'trivy'
     scanner.write_text(f'''#!/test-python/bin/python3
 import os, sys
 from pathlib import Path
 seen = repr((sys.argv, dict(os.environ))).encode() + sys.stdin.buffer.read()
 clean = not any(s in seen for s in ({TOKEN!r}, {BASIC!r}, b'ca.pem', b'PAIKATA_AUTH', b'GIT_SSL_CAINFO'))
-correct = (Path(sys.argv[-1]) / 'fixture.rs').read_text() == 'fn main() {{}}\\n'
-Path({str(marker)!r}).write_text('ok' if clean and correct else 'failed')
-print('{{"results":[],"errors":[]}}')
+with open({str(marker)!r}, 'a') as marks:
+    marks.write('ok\\n' if clean else 'failed\\n')
+sys.exit(1)
 ''')
     scanner.chmod(0o700)
-    env = dict(PATH='/usr/local/bin', HOME=work, TMPDIR=str(scratch), OPENGREP_BIN=str(scanner),
-               TRIVY_BIN='/missing', OSV_SCANNER_BIN='/missing',
+    env = dict(PATH='/usr/local/bin', HOME=work, TMPDIR=str(scratch), TRIVY_BIN=str(scanner),
+               OSV_SCANNER_BIN='/missing',
                HTTPS_PROXY='http://127.0.0.1:1', GIT_SSL_NO_VERIFY='true')
     requests, wants = [], []
 
@@ -179,7 +179,9 @@ print('{{"results":[],"errors":[]}}')
         if not success:
             assert not marker.exists() and not report.exists(), case
             return
-        assert marker.read_text() == 'ok', case
+        # No changed path needs an external scanner in the pull request case.
+        assert marker.exists() == (case != 'diff'), case
+        assert case == 'diff' or set(marker.read_text().split()) == {'ok'}, case
         assert len(wants) == 1
         lines = wants[0].splitlines()
         assert lines[0][4:].split()[:2] == [b'want', head.encode()]
@@ -188,6 +190,7 @@ print('{{"results":[],"errors":[]}}')
         assert lines[1:] == ([pkt(b'want ' + extra.encode() + b'\n')[:-1]] if extra else []) + [b'00000009done']
         data = json.loads(report.read_bytes())
         assert data['source'] == dict(host=HOST, repository=REPO, commit=head)
+        assert [(r['file'], r['rule_id']) for r in data['findings']] == [('fixture.rs', 'rust-md5')], case
         return data
 
     run('hostname')

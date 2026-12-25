@@ -259,23 +259,6 @@ pub enum Tool {
 }
 
 impl Tool {
-    fn enters(self, dir: &str) -> bool {
-        match self {
-            Tool::Opengrep => {
-                !OPENGREP_IGNORED.contains(&dir) && self.reads(dir) && !dir.ends_with("_test.go")
-            }
-        }
-    }
-
-    fn reads(self, name: &str) -> bool {
-        match self {
-            Tool::Opengrep => {
-                !name.ends_with(".min.js")
-                    && !matches!(name, ".pnp.cjs" | ".pnp.js" | ".pnp.loader.mjs")
-            }
-        }
-    }
-
     /// The largest file the caller lets the tool scan.
     fn max_bytes(self) -> u64 {
         match self {
@@ -283,33 +266,6 @@ impl Tool {
         }
     }
 }
-
-/// Opengrep 2.1's built-in ignores.
-const OPENGREP_IGNORED: &[&str] = &[
-    ".git",
-    ".svn",
-    ".hg",
-    "_darcs",
-    "CVS",
-    "build",
-    "vendor",
-    "dist",
-    ".env",
-    ".tox",
-    "node_modules",
-    ".npm",
-    ".yarn",
-    ".venv",
-    "_opam",
-    "_build",
-    "_cargo",
-    "test",
-    "tests",
-    "testsuite",
-    ".pnp.cjs",
-    ".pnp.js",
-    ".pnp.loader.mjs",
-];
 
 /// A policy match located as the tool reports it: byte offsets and the one-based line and column
 /// of the start.
@@ -350,12 +306,10 @@ pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
 /// The files a provider analysed completely, relative to the root, and their matches.
 pub type Complete = BTreeMap<PathBuf, Vec<Match>>;
 
-const MAX_FILES: usize = 200_000;
 pub(crate) const STACK: usize = 64 << 20;
 
 /// Runs providers of one tool over the files under `root` that the tool would scan, reading each
-/// file once. Returns one map per provider, in order. Missing files are unresolved, including
-/// every file when the walk fails or exceeds its limit.
+/// file once. Returns one map per provider, in order. Missing files are unresolved.
 pub fn analyse(
     root: &Path,
     tool: Tool,
@@ -363,29 +317,22 @@ pub fn analyse(
     threads: usize,
     deadline: Instant,
 ) -> Vec<Complete> {
-    let paths = targets(root, tool, providers, deadline).unwrap_or_default();
+    let files = crate::scanners::opengrep::files::select_for(root, providers, deadline);
     analyse_targets(
         root,
         tool,
         providers,
-        &paths,
+        &files.paths,
         threads,
         deadline,
         &Sources::default(),
     )
 }
 
-pub(super) fn targets(
-    root: &Path,
-    tool: Tool,
-    providers: &[&dyn Provider],
-    deadline: Instant,
-) -> Option<Vec<PathBuf>> {
-    let mut paths = Vec::new();
-    if !providers.is_empty() {
-        walk(root, root, tool, providers, &mut paths, deadline).ok()?;
-    }
-    (paths.len() <= MAX_FILES).then_some(paths)
+/// The files under `root` that `scan` analyses, or `None` when it couldn't select them all.
+pub fn select(root: &Path, deadline: Instant) -> Option<Vec<PathBuf>> {
+    let files = crate::scanners::opengrep::files::select(root, deadline);
+    (files.gaps.is_empty() && files.failure.is_none()).then_some(files.paths)
 }
 
 pub(super) fn analyse_targets(
@@ -435,43 +382,6 @@ pub(super) fn analyse_targets(
         .into_iter()
         .map(|m| m.into_inner().unwrap())
         .collect()
-}
-
-fn walk(
-    root: &Path,
-    dir: &Path,
-    tool: Tool,
-    providers: &[&dyn Provider],
-    out: &mut Vec<PathBuf>,
-    deadline: Instant,
-) -> std::io::Result<()> {
-    if Instant::now() >= deadline || dir.components().count() > 256 {
-        return Err(std::io::ErrorKind::TimedOut.into());
-    }
-    for entry in std::fs::read_dir(dir)? {
-        if Instant::now() >= deadline {
-            return Err(std::io::ErrorKind::TimedOut.into());
-        }
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_str().ok_or(std::io::ErrorKind::InvalidData)?;
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            if tool.enters(name) {
-                walk(root, &entry.path(), tool, providers, out, deadline)?;
-            }
-        } else if ty.is_file()
-            && tool.reads(name)
-            && let Ok(rel) = entry.path().strip_prefix(root)
-            && providers.iter().any(|p| p.selects(rel))
-        {
-            out.push(rel.to_owned());
-        }
-        if out.len() > MAX_FILES {
-            return Ok(());
-        }
-    }
-    Ok(())
 }
 
 #[derive(Clone, Default)]

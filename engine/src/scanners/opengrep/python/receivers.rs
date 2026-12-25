@@ -1,4 +1,3 @@
-use crate::parsers::py::Trees;
 use ruff_python_ast::{
     Alias, Expr, ExprContext, ModModule, Stmt,
     token::TokenKind,
@@ -6,12 +5,7 @@ use ruff_python_ast::{
 };
 use ruff_python_parser::Parsed;
 use ruff_text_size::{Ranged, TextSize};
-use serde_json::Value;
-use std::{
-    collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
-    time::Instant,
-};
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn candidate(rule: &str) -> bool {
     matches!(rule, "flask-debug-enabled" | "python-ssh-auto-add-host-key")
@@ -206,54 +200,6 @@ pub(super) fn unrelated(parsed: &Parsed<ModModule>, src: &str) -> HashSet<(usize
     receivers.unrelated
 }
 
-pub(in crate::scanners::opengrep) fn refine(root: &Path, rows: &mut Vec<Value>, deadline: Instant) {
-    let mut files = BTreeMap::<&str, Vec<usize>>::new();
-    for (i, row) in rows.iter().enumerate() {
-        if row["check_id"].as_str().is_some_and(candidate)
-            && let Some(file) = row["path"].as_str()
-        {
-            files.entry(file).or_default().push(i);
-        }
-    }
-    if files.is_empty() {
-        return;
-    }
-    let mut keep = vec![true; rows.len()];
-    for (file, indices) in files.into_iter().take(super::super::MAX_EXPLICIT_TARGETS) {
-        if Instant::now() >= deadline {
-            break;
-        }
-        let path = Path::new(file);
-        if !path.starts_with(root) || !path.canonicalize().is_ok_and(|p| p == path) {
-            continue;
-        }
-        let Ok(bytes) = crate::evidence(path, super::super::MAX_BYTES) else {
-            continue;
-        };
-        let Ok(src) = std::str::from_utf8(&bytes) else {
-            continue;
-        };
-        if src.contains('\0') {
-            continue;
-        }
-        let doc = Trees::default().parse(src, deadline);
-        let Some(parsed) = doc.parsed() else {
-            continue;
-        };
-        let ranges = unrelated(parsed, src);
-        for i in indices {
-            if let (Some(start), Some(end)) = (
-                rows[i]["start"]["offset"].as_u64(),
-                rows[i]["end"]["offset"].as_u64(),
-            ) {
-                keep[i] = !ranges.contains(&(start as usize, end as usize));
-            }
-        }
-    }
-    let mut keep = keep.into_iter();
-    rows.retain(|_| keep.next().unwrap());
-}
-
 #[test]
 fn local_receivers_need_a_unique_plain_class_and_a_matching_method() {
     let src = "class Job:
@@ -288,40 +234,4 @@ job.run(debug=True)
     ] {
         assert!(ranges(&format!("{src}{extra}")).is_empty());
     }
-}
-
-#[test]
-fn fallback_requires_exact_ranges_and_readable_contained_source() -> anyhow::Result<()> {
-    use serde_json::json;
-    use std::{fs, os::unix::fs::symlink, time::Duration};
-
-    let dir = tempfile::tempdir()?;
-    let root = dir.path().canonicalize()?;
-    let path = root.join("app.py");
-    let link = root.join("link.py");
-    let src = "import asyncio\nasyncio.run(main(), debug=True)";
-    fs::write(&path, src)?;
-    symlink(&path, &link)?;
-    let row = |file: &Path, end: usize| {
-        json!({
-            "path": file, "check_id": "flask-debug-enabled",
-            "start": {"offset": 15}, "end": {"offset": end},
-        })
-    };
-    let candidate = row(&path, src.len());
-    let mut rows = vec![
-        candidate.clone(),
-        row(&link, src.len()),
-        row(&path, src.len() - 1),
-    ];
-    let deadline = Instant::now() + Duration::from_secs(5);
-    refine(&root, &mut rows, Instant::now());
-    assert_eq!(rows.len(), 3);
-    refine(&root, &mut rows, deadline);
-    assert_eq!(rows, [row(&link, src.len()), row(&path, src.len() - 1)]);
-    fs::write(&path, format!("{src}\nif ("))?;
-    rows.push(candidate);
-    refine(&root, &mut rows, deadline);
-    assert_eq!(rows.len(), 3);
-    Ok(())
 }

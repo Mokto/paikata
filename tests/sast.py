@@ -5,7 +5,7 @@ line), `todoruleid: a` (known false negative) or `todook: a` (known false positi
 must produce no source findings. Never execute the fixtures.
 
     python3 tests/sast.py [--worker]          # in the scanner image
-    python3 tests/sast.py --local [--worker]  # with paikata, opengrep and git on PATH; other scopes may fail
+    python3 tests/sast.py --local [--worker]  # with paikata and git on PATH; other scopes may fail
     python3 tests/sast.py --matrix            # print the measured coverage table only
     python3 tests/sast.py --static            # check annotations and the coverage table without scanning
 """

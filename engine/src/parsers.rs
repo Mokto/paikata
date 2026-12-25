@@ -11,7 +11,7 @@ pub(crate) mod scala;
 mod syntax;
 pub(crate) mod ts;
 
-pub(crate) use syntax::{Usage, import_call, overloads, parse, repaired, tree};
+pub(crate) use syntax::{Usage, import_call, parse, repaired, tree};
 
 #[cfg(test)]
 mod tests {

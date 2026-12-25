@@ -848,96 +848,48 @@ def fixture_repo(name):
 
 
 tiny = fixture_repo("selection")
-probe = root / "opengrep"
-probe.write_text(f"""#!/bin/sh
-set -eu
-if [ ! -f "{root}/args" ]; then cp "$3" "{root}/selected.yaml"; printf '%s\\n' "$@" > "{root}/args"; fi
-if [ "$FULL" = 1 ]; then
-    test -z "$OCAMLRUNPARAM"
-    shift 5
-    exec opengrep scan --config /rules.yaml --jobs 3 "$@"
-fi
-exec /usr/local/bin/opengrep "$@"
-""")
-probe.chmod(0o700)
 
 
-def compare_rules(languages, failed=False, jobs=1, js_targets=True, reference=True):
-    selected = root / "selected.yaml"
-    ignore = tiny / ".semgrepignore"
-    for mode in ("selected", "full"):
-        selected.unlink(missing_ok=True)
-        (root / "args").unlink(missing_ok=True)
-        env = ({"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected"
-               else {"OPENGREP_BIN": str(probe), "OCAMLRUNPARAM": ""})
-        force_reference = mode == "full" and languages and not ignore.exists()
-        if force_reference:
-            # None of these fixture files relies on the default ignore list.
-            ignore.touch()
-        try:
-            subprocess.run(["paikata", "scan", tiny, "--offline", "--out", root / mode], check=True,
-                           env={**os.environ, **env, "PAIKATA_WORKER_CPUS": "3", "FULL": str(int(mode == "full"))})
-        finally:
-            if force_reference:
-                ignore.unlink()
-        if mode == "full":
-            assert selected.exists() == bool(languages)
-            continue
-        native = {rule["id"] for rule in rules if "csharp" in rule["languages"]}
-        if languages and not ignore.exists():
-            if js_targets:
-                formats = {"bash", "c", "cpp", "dockerfile", "go", "java", "javascript", "json", "kotlin", "php", "python", "ruby", "rust", "terraform", "typescript", "yaml"}
-                native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
-        expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
-        if expected:
-            args = (root / "args").read_text().splitlines()
-            assert args[args.index("--jobs") + 1] == str(jobs)
-            targets = args[next(i for i, arg in enumerate(args) if arg.startswith("--max-target-bytes=")) + 1:]
-            assert "--exclude" not in args and targets == [str(tiny)]
-            assert yaml.safe_load(selected.read_text())["rules"] == expected
-        else:
-            assert not selected.exists()
+def scan_rules(failed=False):
+    subprocess.run(["paikata", "scan", tiny, "--offline", "--out", root / "selected"], check=True)
     report = json.loads((root / "selected/findings.json").read_bytes())
     assert report["failed_scopes"] == (["sast:tiny"] if failed else [])
-    for name in ("findings.json", "findings.sarif") if reference else ():
-        assert (root / "selected" / name).read_bytes() == (root / "full" / name).read_bytes()
     return {r["rule_id"] for r in report["findings"] if r["scope"] == "sast:tiny"}
 
 
-compare_rules(None)
+assert scan_rules() == set()
 (tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
 (tiny / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = false }\n')
-assert "docker-mutable-base" in compare_rules({"dockerfile", "terraform"})
+assert "docker-mutable-base" in scan_rules()
 script = tiny / "script"
 script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n(cursor.execute)(request.GET['q'])\n")
 script.chmod(0o755)
-assert {"python-requests-timeout", "python-sql-injection"} <= compare_rules({"dockerfile", "terraform", "python"})
-all_languages = {lang for rule in rules for lang in rule["languages"]}
-script.write_text("#!/usr/bin/env node\n")
-compare_rules(all_languages, jobs=3, js_targets=False)
+assert {"python-requests-timeout", "python-sql-injection"} <= scan_rules()
+script.write_text("#!/usr/bin/env node\nconst https = require('https');\nhttps.get(url, {rejectUnauthorized: false}, cb);\n")
+assert "node-https-request-tls" in scan_rules()
 script.unlink()
 (tiny / "main.tf").unlink()
 (tiny / "app.js").write_text("const https = require('https');\nhttps.get(url, {rejectUnauthorized: false}, cb);\n")
-assert compare_rules({"javascript", "dockerfile"}) == {"node-https-request-tls", "docker-mutable-base"}
+assert scan_rules() == {"node-https-request-tls", "docker-mutable-base"}
 (tiny / ".semgrepignore").write_text("*.js\n")
-assert compare_rules(all_languages, jobs=3) == {"docker-mutable-base"}
+assert scan_rules() == {"docker-mutable-base"}
 
 tiny = fixture_repo("php")
 (tiny / "main.php").write_text("<?php md5($data);\n")
-assert compare_rules({"php"}) == {"php-weak-hash"}
+assert scan_rules() == {"php-weak-hash"}
 
 tiny = fixture_repo("rust-tls")
 (tiny / "main.rs").write_text("fn f(){ let yes = !false; b.danger_accept_invalid_certs(yes); md5::compute(data); }\n")
-assert compare_rules({"rust"}) == {"rust-reqwest-certificates", "rust-md5"}
+assert scan_rules() == {"rust-reqwest-certificates", "rust-md5"}
 
 tiny = fixture_repo("ruby")
 (tiny / "main.rb").write_text("eval(params[:code])\n")
-assert compare_rules({"ruby"}) == {"ruby-code-injection"}
+assert scan_rules() == {"ruby-code-injection"}
 
 tiny = fixture_repo("go")
 for path in Path("/tests/sast/go").glob("*.go"):
     (tiny / path.name).write_bytes(path.read_bytes())
-assert compare_rules({"go"}) == {r["id"] for r in rules if "go" in r["languages"]}
+assert scan_rules() == {r["id"] for r in rules if "go" in r["languages"]}
 
 tiny = fixture_repo("go-flow")
 (tiny / "helpers.go").write_text("""package sample
@@ -1210,7 +1162,7 @@ func route(w web.ResponseWriter, r *web.Request) {
     w.Write([]byte(output.Sprintf("<p>%s</p>", p)))
 }
 """)
-compare_rules({"go"})
+scan_rules()
 go_report = json.loads((root / "selected/findings.json").read_bytes())
 assert sorted((r["file"], r["line"], r["rule_id"]) for r in go_report["findings"] if r["scope"] == "sast:tiny") == [
     ("aliases.go", 13, "go-path-traversal"),
@@ -1264,7 +1216,7 @@ tiny = fixture_repo("overloads")
 
 new  Function(after);
 """)
-assert compare_rules({"javascript"}) == {"js-dynamic-function"}
+assert scan_rules() == {"js-dynamic-function"}
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "overloads.ts"] == [7]
 (tiny / "documented.ts").write_text("""export interface Glob {
@@ -1279,30 +1231,20 @@ assert [f["line"] for f in json.loads((root / "selected/findings.json").read_byt
 }
 new Function(documented);
 """)
-assert compare_rules({"javascript"}) == {"js-dynamic-function"}
+assert scan_rules() == {"js-dynamic-function"}
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "documented.ts"] == [11]
 (tiny / "bad.tsx").write_text("const view = <div>{new Function(body)};\n")
-assert compare_rules({"javascript"}, failed=True, reference=False) == {"js-dynamic-function"}
-for ext in ("json", "sarif"):
-    selected, full = [json.loads((root / mode / f"findings.{ext}").read_bytes()) for mode in ("selected", "full")]
-    if ext == "json":
-        rows = selected["findings"]
-        recovered = [r for r in rows if r.get("file") == "bad.tsx"]
-        assert [(r["rule_id"], r["line"]) for r in recovered] == [("js-dynamic-function", 1)]
-    else:
-        rows = selected["runs"][0]["results"]
-        recovered = [r for r in rows if r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "bad.tsx"]
-        assert [r["ruleId"] for r in recovered] == ["opengrep/js-dynamic-function"]
-    rows.remove(recovered[0])
-    assert selected == full
+assert scan_rules(failed=True) == {"js-dynamic-function"}
+assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
+        if f.get("file") == "bad.tsx"] == [1]
 
 tiny = fixture_repo("shadowed-binding")
 (tiny / "scoped.ts").write_text("""const verify = true;
 { const verify = false; }
 new https.Agent({ rejectUnauthorized: verify });
 """)
-assert compare_rules({"javascript"}) == {"node-https-agent-tls"}
+assert scan_rules() == {"node-https-agent-tls"}
 
 tiny = fixture_repo("parse-recovery")
 docker = "FROM alpine:3.18@sha256:" + "0" * 64 + "\n\nARG URL=\n\nRUN true\n\nFROM python:3.14\n"
@@ -1316,21 +1258,21 @@ def sast_lines(name):
             if f.get("file") == name and f["scope"] == "sast:tiny"]
 
 
-assert compare_rules({"dockerfile", "yaml"}) == {"docker-mutable-base"}
+assert scan_rules() == {"docker-mutable-base"}
 assert sast_lines("Dockerfile") == [7] and (tiny / "Dockerfile").read_text() == docker
 # Opengrep rejects this YAML and this Dockerfile, which are valid.
 (tiny / "deploy.yaml").write_text('apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n'
                                   '  a: "<strong>Лимит</strong> x"\nimmutable: false\n')
 (tiny / "Dockerfile").write_text(docker.replace("ARG URL=", "LABEL url="))
-assert compare_rules({"dockerfile", "yaml"}, reference=False) == {"docker-mutable-base", "kube-configmap-mutable-version"}
+assert scan_rules() == {"docker-mutable-base", "kube-configmap-mutable-version"}
 assert sast_lines("Dockerfile") == [7] and sast_lines("deploy.yaml") == [1]
 # Controls: real errors stay incomplete and keep the matches around them.
 (tiny / "Dockerfile").write_text(docker.replace("ARG URL=", "URL"))
-compare_rules({"dockerfile", "yaml"}, failed=True, reference=False)
+scan_rules(failed=True)
 assert sast_lines("Dockerfile") == [7]
 (tiny / "Dockerfile").write_text(docker)
 (tiny / "deploy.yaml").write_text("kind: ConfigMap\ndata: [\nimmutable: false\n")
-compare_rules({"dockerfile", "yaml"}, failed=True, reference=False)
+scan_rules(failed=True)
 
 tiny = fixture_repo("tool-syntax")
 schema = ("export const t = {\n  a: jsonb('a').$type<import('./m.ts').T[]>(),\n"
@@ -1342,16 +1284,15 @@ loop = 'set -eu\nfor url do\n  curl -k "$url"\ndone\n'
 (tiny / "chart/Chart.yaml").write_text("apiVersion: v2\nname: x\nversion: 0.1.0\n")
 (tiny / "chart/templates/pod.yaml").write_text(
     "{{- if .Values.enabled }}\napiVersion: v1\nkind: Pod\nmetadata:\n  name: {{ .Release.Name }}\n{{- end }}\n")
-languages = {"javascript", "bash", "yaml"}
-assert compare_rules(languages) == {"js-dynamic-function", "shell-tls-verification-disabled"}
+assert scan_rules() == {"js-dynamic-function", "shell-tls-verification-disabled"}
 assert sast_lines("schema.ts") == [5] and sast_lines("publish.sh") == [3]
 assert (tiny / "schema.ts").read_text() == schema and (tiny / "publish.sh").read_text() == loop
 # Controls, which name the line that Opengrep leaves out: the template outside a chart, then a loop and an import type in files that stay malformed.
 (tiny / "chart/Chart.yaml").rename(tiny / "Chart.yaml.txt")
-compare_rules(languages, failed=True, reference=False)
+scan_rules(failed=True)
 (tiny / "Chart.yaml.txt").rename(tiny / "chart/Chart.yaml")
 (tiny / "publish.sh").write_text(loop.replace('"$url"\n', '"$url" )\n'))
-compare_rules(languages, failed=True, reference=False)
+scan_rules(failed=True)
 (tiny / "publish.sh").write_text(loop)
 (tiny / "schema.ts").write_text(schema.replace("(),\n};", "(;\n};"))
-compare_rules(languages, failed=True)
+scan_rules(failed=True)

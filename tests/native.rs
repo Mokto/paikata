@@ -1,52 +1,22 @@
-//! How `scan` splits policies between the native providers and Opengrep, with a stub Opengrep that
-//! records each call and answers like Opengrep would.
+//! Static analysis of `scan`, with a stub Opengrep on `PATH` that fails the test if anything starts it.
 use serde_json::Value;
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::Command,
-};
-
-fn javascript() -> Vec<&'static str> {
-    policies(&["javascript, typescript"])
-}
-
-fn policies(languages: &[&str]) -> Vec<&'static str> {
-    let of = |rule: &str, l: &str| rule.contains(&format!("\n    languages: [{l}]\n"));
-    include_str!("../rules.yaml")
-        .split("\n  - id: ")
-        .filter(|rule| languages.iter().any(|l| of(rule, l)))
-        .filter_map(|rule| rule.lines().next())
-        .collect()
-}
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const ROUTE: &str = "app.get('/', (req, res) => {\n  res.send(req.query.q);\n});\n";
 
 struct Run {
     report: Value,
-    /// Each Opengrep call's config and the targets after the options.
-    calls: Vec<(String, Vec<String>)>,
 }
-
-fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
-    serde_json::json!({
-        "check_id": rule,
-        "path": path,
-        "start": {"line": line, "col": 3, "offset": start},
-        "end": {"offset": end},
-        "extra": {"severity": "ERROR", "message": "Stub match.", "metadata": {"cwe": "CWE-79"}},
-    })
-}
-
-/// Opengrep picks the files itself for scripts without an extension.
-const SCRIPT: &str = "#!/usr/bin/env node\n";
 
 fn large() -> String {
     "#".repeat(1_000_001)
 }
 
-fn scan(files: &[(&str, &str)], main: impl Fn(&Path) -> Vec<Value>) -> Run {
+fn scan(files: &[(&str, &str)]) -> Run {
+    scan_with(files, |_| ())
+}
+
+fn scan_with(files: &[(&str, &str)], prepare: impl Fn(&Path)) -> Run {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("repo");
     for (path, src) in files {
@@ -56,89 +26,26 @@ fn scan(files: &[(&str, &str)], main: impl Fn(&Path) -> Vec<Value>) -> Run {
             fs::set_permissions(root.join(path), fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
-    let root = fs::canonicalize(root).unwrap();
-    let scanned: Vec<PathBuf> = files
-        .iter()
-        .filter(|(p, _)| !p.starts_with('.'))
-        .map(|(p, _)| root.join(p))
-        .collect();
-    let answer = |results: Vec<Value>, scanned: &[PathBuf]| {
-        serde_json::json!({"results": results, "errors": [], "paths": {"scanned": scanned}})
-            .to_string()
-    };
-    fs::write(dir.path().join("main.json"), answer(main(&root), &scanned)).unwrap();
+    prepare(&root);
     let stub = dir.path().join("opengrep");
-    let calls = dir.path().join("calls");
-    fs::write(
-        &stub,
-        format!(
-            r#"#!/bin/sh
-n=0
-while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 1; done
-cp "$3" "{calls}/$n/config"
-printf '%s\n' "$@" > "{calls}/$n/args"
-for arg do :; done
-test -d "$arg" || exit 2
-test ! -f "$arg/main-error.rs" || exit 2
-cat "{dir}/main.json"
-"#,
-            calls = calls.display(),
-            dir = dir.path().display()
-        ),
-    )
-    .unwrap();
+    let called = dir.path().join("called");
+    fs::write(&stub, format!("#!/bin/sh\ntouch '{}'\n", called.display())).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::create_dir(&calls).unwrap();
     let out = dir.path().join("out");
     let status = Command::new(env!("CARGO_BIN_EXE_paikata"))
         .env_clear()
         .env("OPENGREP_BIN", &stub)
         .env("PAIKATA_WORKER_CPUS", "2")
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
         .args(["scan", "--offline", "--target", "test", "--out"])
         .arg(&out)
         .arg(&root)
         .status()
         .unwrap();
     assert!(status.success());
+    assert!(!called.exists());
     let report = serde_json::from_slice(&fs::read(out.join("findings.json")).unwrap()).unwrap();
-    let mut calls: Vec<_> = fs::read_dir(&calls)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    calls.sort_by_key(|p| {
-        p.file_name()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .parse::<u32>()
-            .unwrap()
-    });
-    let calls = calls
-        .iter()
-        .map(|call| {
-            let args = fs::read_to_string(call.join("args")).unwrap();
-            let targets = args
-                .lines()
-                .skip_while(|a| !a.starts_with("--max-target-bytes="))
-                .skip(1)
-                .map(|t| {
-                    t.strip_prefix(root.to_str().unwrap())
-                        .unwrap_or(t)
-                        .to_owned()
-                })
-                .collect();
-            (fs::read_to_string(call.join("config")).unwrap(), targets)
-        })
-        .collect();
-    Run { report, calls }
-}
-
-fn ids(config: &str) -> Vec<&str> {
-    config
-        .lines()
-        .filter_map(|l| l.strip_prefix("  - id: "))
-        .collect()
+    Run { report }
 }
 
 fn sast(report: &Value) -> Vec<(String, String, u64)> {
@@ -183,8 +90,7 @@ mod local {
     mod md5 {}
     fn f() { md5::compute(data); }
 }"#;
-    let run = scan(&[("src/main.rs", source)], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[("src/main.rs", source)]);
     let mut rows = sast(&run.report);
     rows.sort();
     assert_eq!(
@@ -234,8 +140,7 @@ fn ambiguous(_: String) {}
 mod inner {
     fn handler(q: axum::extract::Query<String>) { lookup(q); }
 }"#;
-    let run = scan(&[("src/main.rs", source)], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[("src/main.rs", source)]);
     let mut rows = sast(&run.report);
     rows.sort();
     assert_eq!(
@@ -255,14 +160,10 @@ fn rust_retries_legacy_try_without_hiding_other_parse_errors() {
     let value = try!(example::get());
     try!(store(md5::compute(value)));
 }"#;
-    let run = scan(
-        &[
-            ("old.rs", source),
-            ("bad.rs", "fn f(){try!(get()); let bad = ;}"),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("old.rs", source),
+        ("bad.rs", "fn f(){try!(get()); let bad = ;}"),
+    ]);
     assert_eq!(sast(&run.report), [("rust-md5".into(), "old.rs".into(), 3)]);
     assert!(
         run.report["failed_scopes"]
@@ -294,8 +195,7 @@ macro_rules! init {
     (good) => { 0u16 };
 }
 fn item() { let _ = (init!(bad), init!(bad), init!(good)); }"#;
-    let run = scan(&[("src/main.rs", source)], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[("src/main.rs", source)]);
     let mut rows = sast(&run.report);
     rows.sort();
     assert_eq!(
@@ -318,8 +218,7 @@ fn buffers() {
         Slot::uninit().assume_init()
     };
 }"#;
-    let run = scan(&[("src/main.rs", source)], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[("src/main.rs", source)]);
     assert_eq!(
         sast(&run.report),
         [
@@ -353,8 +252,7 @@ fn session_key() -> String {
     fn pid() -> String { secure_random() }
     format!("key-{}", pid())
 }"#;
-    let run = scan(&[("src/lib.rs", source)], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[("src/lib.rs", source)]);
     assert_eq!(
         sast(&run.report),
         [
@@ -380,15 +278,11 @@ impl Handler for Route {
     }
 }
 mod db { pub use diesel::sql_query as raw; }"#;
-    let run = scan(
-        &[
-            ("lib.rs", source),
-            ("copy.rs", source),
-            ("tests/ignored.rs", source),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("lib.rs", source),
+        ("copy.rs", source),
+        ("tests/ignored.rs", source),
+    ]);
     let mut rows = sast(&run.report);
     rows.sort();
     assert_eq!(
@@ -401,22 +295,18 @@ mod db { pub use diesel::sql_query as raw; }"#;
         ]
     );
 
-    let run = scan(
-        &[
-            ("lib.rs", source),
-            (
-                "computed.rs",
-                "fn f(){let yes=true; client.danger_accept_invalid_certs(yes); md5::compute(data);}",
-            ),
-            ("broken.rs", "fn broken("),
-            (
-                "partial.rs",
-                "fn f(){ b.danger_accept_invalid_hostnames(!false); let x = ; }",
-            ),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("lib.rs", source),
+        (
+            "computed.rs",
+            "fn f(){let yes=true; client.danger_accept_invalid_certs(yes); md5::compute(data);}",
+        ),
+        ("broken.rs", "fn broken("),
+        (
+            "partial.rs",
+            "fn f(){ b.danger_accept_invalid_hostnames(!false); let x = ; }",
+        ),
+    ]);
     let rows = sast(&run.report);
     assert_eq!(rows.len(), 5);
     assert!(rows.contains(&("rust-reqwest-hostnames".into(), "partial.rs".into(), 1)));
@@ -440,18 +330,14 @@ mod db { pub use diesel::sql_query as raw; }"#;
 
 #[test]
 fn javascript_only_scans_need_no_opengrep_when_native_analysis_finishes() {
-    let run = scan(
-        &[
-            ("app.js", ROUTE),
-            ("lib.ts", "export const x = 1;\n"),
-            (".tsx", "new Function();\n"),
-            ("tests/ignored.js", "new Function();\n"),
-            ("bundle.min.js", "new Function();\n"),
-            (".pnp.cjs", "new Function();\n"),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("app.js", ROUTE),
+        ("lib.ts", "export const x = 1;\n"),
+        (".tsx", "new Function();\n"),
+        ("tests/ignored.js", "new Function();\n"),
+        ("bundle.min.js", "new Function();\n"),
+        (".pnp.cjs", "new Function();\n"),
+    ]);
     assert_eq!(
         sast(&run.report),
         [
@@ -473,19 +359,15 @@ fn javascript_only_scans_need_no_opengrep_when_native_analysis_finishes() {
 #[test]
 fn go_never_starts_opengrep() {
     let source = "package demo\nfunc sum(b []byte) { _ = md5.Sum(b) }\n";
-    let run = scan(
-        &[
-            ("sum.go", source),
-            (
-                "alias.go",
-                "package demo\nimport h \"crypto/md5\"\nfunc f(b []byte) { _ = h.Sum(b) }\n",
-            ),
-            ("sum_test.go", source),
-            ("vendor/copy.go", source),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("sum.go", source),
+        (
+            "alias.go",
+            "package demo\nimport h \"crypto/md5\"\nfunc f(b []byte) { _ = h.Sum(b) }\n",
+        ),
+        ("sum_test.go", source),
+        ("vendor/copy.go", source),
+    ]);
     assert_eq!(
         sast(&run.report),
         [
@@ -493,62 +375,58 @@ fn go_never_starts_opengrep() {
             ("go-weak-hash".into(), "sum.go".into(), 2)
         ]
     );
-    let run = scan(
-        &[
-            ("sum.go", source),
-            (
-                "shadow.go",
-                "package demo\nimport h \"crypto/md5\"\nfunc f(b []byte) { _ = h.Sum(b) }\nfunc g(h Handler) { h.Sum(nil) }\n",
-            ),
-            ("broken.go", "package demo\nfunc broken( {\n"),
-            (
-                "carried.go",
-                "package demo\nfunc f(z *zip.Reader) {var paths []string; for _, f := range z.File {os.Create(paths[0]); paths = append(paths, f.Name)}}\n",
-            ),
-            (
-                "cycle.go",
-                "package demo\nfunc f(r *http.Request,n int){s:=\"\";for i:=0;i<n;i++{os.Open(s);s=r.URL.Path+s}}\n",
-            ),
-            (
-                "conversion.go",
-                "package demo\nvar r *http.Request\ntype T struct{}\nfunc (T) Itoa(i int) string {return r.URL.Path}\nfunc f(){strconv:=T{};db.Query(strconv.Itoa(1))}\n",
-            ),
-            (
-                "deferred.go",
-                "package demo\nfunc f(r *http.Request){defer func(){db.Query(r.URL.Path)}()}\n",
-            ),
-            (
-                "dispatch.go",
-                "package demo\nfunc (x *X) send(v string){os.Open(v)}\nfunc f(r *http.Request,x Sender){x.send(r.URL.Path)}\n",
-            ),
-            (
-                "fields.go",
-                "package demo\nfunc f(r *http.Request){ var p pair; p.A=r.URL.Path; p.B=r.Host }\n",
-            ),
-            (
-                "global.go",
-                "package demo\nvar q string\nfunc read(){db.Query(q)}\nfunc set(r *http.Request){q=r.URL.Path}\n",
-            ),
-            (
-                "jump.go",
-                "package demo\nfunc f(ok bool){repeat: if ok {goto repeat}}\n",
-            ),
-            (
-                "mixed.go",
-                "package demo\nfunc first(parts ...string) string {return parts[0]}\nfunc f(r *http.Request){ os.Open(first(\"local\", r.URL.Path)) }\n",
-            ),
-            (
-                "servers.go",
-                "package demo\nfunc f(){ x:=&app{A:&http.Server{}, B:&box{S:&http.Server{}}}; x.A.ReadTimeout=1 }\n",
-            ),
-            (
-                "recursive.go",
-                "package demo\nfunc loop(x string) string { return loop(x) }\nfunc f(r *http.Request){ os.Open(loop(r.URL.Path)) }\n",
-            ),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("sum.go", source),
+        (
+            "shadow.go",
+            "package demo\nimport h \"crypto/md5\"\nfunc f(b []byte) { _ = h.Sum(b) }\nfunc g(h Handler) { h.Sum(nil) }\n",
+        ),
+        ("broken.go", "package demo\nfunc broken( {\n"),
+        (
+            "carried.go",
+            "package demo\nfunc f(z *zip.Reader) {var paths []string; for _, f := range z.File {os.Create(paths[0]); paths = append(paths, f.Name)}}\n",
+        ),
+        (
+            "cycle.go",
+            "package demo\nfunc f(r *http.Request,n int){s:=\"\";for i:=0;i<n;i++{os.Open(s);s=r.URL.Path+s}}\n",
+        ),
+        (
+            "conversion.go",
+            "package demo\nvar r *http.Request\ntype T struct{}\nfunc (T) Itoa(i int) string {return r.URL.Path}\nfunc f(){strconv:=T{};db.Query(strconv.Itoa(1))}\n",
+        ),
+        (
+            "deferred.go",
+            "package demo\nfunc f(r *http.Request){defer func(){db.Query(r.URL.Path)}()}\n",
+        ),
+        (
+            "dispatch.go",
+            "package demo\nfunc (x *X) send(v string){os.Open(v)}\nfunc f(r *http.Request,x Sender){x.send(r.URL.Path)}\n",
+        ),
+        (
+            "fields.go",
+            "package demo\nfunc f(r *http.Request){ var p pair; p.A=r.URL.Path; p.B=r.Host }\n",
+        ),
+        (
+            "global.go",
+            "package demo\nvar q string\nfunc read(){db.Query(q)}\nfunc set(r *http.Request){q=r.URL.Path}\n",
+        ),
+        (
+            "jump.go",
+            "package demo\nfunc f(ok bool){repeat: if ok {goto repeat}}\n",
+        ),
+        (
+            "mixed.go",
+            "package demo\nfunc first(parts ...string) string {return parts[0]}\nfunc f(r *http.Request){ os.Open(first(\"local\", r.URL.Path)) }\n",
+        ),
+        (
+            "servers.go",
+            "package demo\nfunc f(){ x:=&app{A:&http.Server{}, B:&box{S:&http.Server{}}}; x.A.ReadTimeout=1 }\n",
+        ),
+        (
+            "recursive.go",
+            "package demo\nfunc loop(x string) string { return loop(x) }\nfunc f(r *http.Request){ os.Open(loop(r.URL.Path)) }\n",
+        ),
+    ]);
     let mut rows = sast(&run.report);
     rows.sort();
     let found = [
@@ -568,27 +446,19 @@ fn go_never_starts_opengrep() {
 #[test]
 fn csharp_reports_unsupported_files_without_invoking_opengrep() {
     let source = "class C { void M() { var md5 = MD5.Create(); } }\n";
-    let run = scan(
-        &[("Hash.cs", source), ("tests/Ignored.cs", source)],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[("Hash.cs", source), ("tests/Ignored.cs", source)]);
     assert_eq!(
         sast(&run.report),
         [("csharp-weak-hash".into(), "Hash.cs".into(), 1)]
     );
     let large = " ".repeat(1_000_001);
-    let run = scan(
-        &[
-            ("Hash.cs", source),
-            ("Broken.cs", "class C { void M( }\n"),
-            ("Handler.ashx", "handler"),
-            ("Service.asmx", "service"),
-            ("Oversized.cs", &large),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("Hash.cs", source),
+        ("Broken.cs", "class C { void M( }\n"),
+        ("Handler.ashx", "handler"),
+        ("Service.asmx", "service"),
+        ("Oversized.cs", &large),
+    ]);
     assert_eq!(
         sast(&run.report),
         [("csharp-weak-hash".into(), "Hash.cs".into(), 1)]
@@ -620,11 +490,12 @@ fn csharp_reports_unsupported_files_without_invoking_opengrep() {
 fn csharp_only_gaps_do_not_look_partially_complete() {
     for files in [
         vec![("Only.cs", "class C { void M( }")],
-        vec![("Only.cs", "class C {}"), (".semgrepignore", "excluded/")],
-        vec![(".opengrepignore", "excluded/"), ("Only.cs", "class C {}")],
+        vec![
+            ("Only.cs", "class C { void M( }"),
+            (".semgrepignore", "excluded/"),
+        ],
     ] {
-        let run = scan(&files, |_| vec![]);
-        assert!(run.calls.is_empty());
+        let run = scan(&files);
         assert!(
             run.report["failed_scopes"]
                 .as_array()
@@ -636,38 +507,15 @@ fn csharp_only_gaps_do_not_look_partially_complete() {
 }
 
 #[test]
-fn broad_language_selection_does_not_invalidate_csharp_discovery() {
-    let run = scan(
-        &[("Good.cs", "class Good {}"), ("report", SCRIPT)],
-        |_| vec![],
-    );
-    let [(config, _)] = run.calls.as_slice() else {
-        panic!("expected one external run for the non-C# file")
-    };
-    assert!(!config.contains("languages: [csharp]"));
-    assert!(javascript().iter().all(|id| ids(config).contains(id)));
-    assert!(
-        !run.report["failed_scopes"]
-            .as_array()
-            .unwrap()
-            .contains(&"sast:test".into())
-    );
-}
-
-#[test]
 fn java_and_kotlin_never_start_opengrep() {
     let java =
         "class A { void f(HttpServletRequest request) { r.exec(request.getHeader(\"a\")); } }";
     let kotlin = "fun f(request: HttpServletRequest) { rt.exec(request.getHeader(\"a\")) }";
-    let run = scan(
-        &[
-            ("A.java", java),
-            ("b.kt", kotlin),
-            ("Broken.java", "class {"),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("A.java", java),
+        ("b.kt", kotlin),
+        ("Broken.java", "class {"),
+    ]);
     assert_eq!(
         sast(&run.report),
         [
@@ -682,82 +530,12 @@ fn java_and_kotlin_never_start_opengrep() {
 }
 
 #[test]
-fn plain_perl_scripts_do_not_request_external_languages() {
-    let run = scan(
-        &[
-            ("report", "#!/usr/bin/env perl\n"),
-            ("other", "#!/usr/bin/perl\n"),
-            ("main.js", "const value = 1;\n"),
-        ],
-        |root| {
-            for name in ["report", "other"] {
-                fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o755)).unwrap();
-            }
-            vec![]
-        },
-    );
-    assert!(run.calls.is_empty());
-    assert!(
-        !run.report["failed_scopes"]
-            .as_array()
-            .unwrap()
-            .contains(&"sast:test".into())
-    );
-}
-
-#[test]
-fn unknown_ignore_rules_still_leave_csharp_incomplete() {
-    let run = scan(&[("Good.cs", "class Good {}")], |root| {
-        std::os::unix::fs::symlink("missing", root.join(".semgrepignore")).unwrap();
-        vec![]
-    });
-    assert!(
-        run.report["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|d| d["scope"] == "sast:test" && d["code"] == "unsupported_input")
-    );
-    assert!(
-        run.calls
-            .iter()
-            .all(|(config, _)| !config.contains("languages: [csharp]"))
-    );
-}
-
-#[test]
-fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
-    for extra in [("broken.rs", "fn broken("), (".semgrepignore", "excluded/")] {
-        let run = scan(
-            &[
-                ("Only.cs", "class C { void M( }"),
-                ("report", SCRIPT),
-                extra,
-            ],
-            |_| vec![],
-        );
-        assert_eq!(run.calls.len(), 1);
-        for (config, targets) in &run.calls {
-            assert!(!config.contains("languages: [csharp]"));
-            assert!(!targets.iter().any(|path| path.ends_with(".cs")));
-        }
-        assert!(
-            run.report["failed_scopes"]
-                .as_array()
-                .unwrap()
-                .contains(&"sast:test".into())
-        );
-    }
-}
-
-#[test]
 fn rust_match_limits_keep_independent_checks() {
     let source = format!(
         "fn f(){{ md5::compute(data); {} }}",
         "b.danger_accept_invalid_certs(true);".repeat(4097)
     );
-    let run = scan(&[("large.rs", &source)], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[("large.rs", &source)]);
     assert_eq!(
         sast(&run.report),
         [("rust-md5".into(), "large.rs".into(), 1)]
@@ -776,11 +554,7 @@ fn rust_match_limits_keep_independent_checks() {
 
 #[test]
 fn oversized_rust_keeps_native_javascript_findings() {
-    let run = scan(
-        &[("app.js", ROUTE), ("main-error.rs", &large())],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[("app.js", ROUTE), ("main-error.rs", &large())]);
     assert_eq!(
         sast(&run.report),
         [("node-reflected-xss".into(), "app.js".into(), 2)]
@@ -799,8 +573,7 @@ fn malformed_typescript_and_oversized_rust_keep_native_matches() {
     let broken = "app.get('/', (req, res) => {\n  res.send(req.query.q)\n";
     let app = ("app.js", ROUTE);
     let broken = ("src/broken.ts", broken);
-    let run = scan(&[app, broken], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[app, broken]);
     let mut expected = vec![
         ("node-reflected-xss".into(), "app.js".into(), 2),
         ("node-reflected-xss".into(), "src/broken.ts".into(), 2),
@@ -813,16 +586,12 @@ fn malformed_typescript_and_oversized_rust_keep_native_matches() {
     assert_eq!(issues[0]["file"], "src/broken.ts");
     assert_eq!(issues[0]["code"], "unparsed_source_file");
 
-    let run = scan(
-        &[
-            app,
-            broken,
-            ("tool.rs", &large()),
-            ("lib.rs", "fn f(){ md5::compute(data); }"),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        app,
+        broken,
+        ("tool.rs", &large()),
+        ("lib.rs", "fn f(){ md5::compute(data); }"),
+    ]);
     assert!(
         run.report["configuration_issues"]
             .as_array()
@@ -837,8 +606,7 @@ fn malformed_typescript_and_oversized_rust_keep_native_matches() {
 
 #[test]
 fn oversized_javascript_is_incomplete_without_opengrep() {
-    let run = scan(&[("app.js", ROUTE), ("large.js", &large())], |_| vec![]);
-    assert!(run.calls.is_empty());
+    let run = scan(&[("app.js", ROUTE), ("large.js", &large())]);
     assert_eq!(
         sast(&run.report),
         [("node-reflected-xss".into(), "app.js".into(), 2)]
@@ -854,22 +622,17 @@ fn oversized_javascript_is_incomplete_without_opengrep() {
 #[test]
 fn ruby_never_starts_opengrep() {
     let source = ("main.rb", "eval(params[:code])");
-    let run = scan(&[source, ("vendor/gem.rb", "eval(params)")], |_| vec![]);
+    let run = scan(&[source, ("vendor/gem.rb", "eval(params)")]);
     let expected = [("ruby-code-injection".into(), "main.rb".into(), 1)];
-    assert!(run.calls.is_empty());
     assert_eq!(sast(&run.report), expected);
     let failed = run.report["failed_scopes"].as_array().unwrap();
     assert!(!failed.iter().any(|s| s == "sast:test"));
 
-    let run = scan(
-        &[
-            source,
-            ("failed.rb", "def unfinished("),
-            ("guard.rb", "eval(params[:q]) if false"),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        source,
+        ("failed.rb", "def unfinished("),
+        ("guard.rb", "eval(params[:q]) if false"),
+    ]);
     assert_eq!(sast(&run.report), expected);
     for key in ["failed_scopes", "skipped_scopes"] {
         let scopes = run.report[key].as_array().unwrap();
@@ -887,17 +650,13 @@ fn ruby_never_starts_opengrep() {
 fn php_never_starts_opengrep() {
     let page = ("page.phtml", "<?= $_GET['q'] ?>");
     let page_match = ("php-reflected-xss".into(), "page.phtml".into(), 1);
-    let run = scan(
-        &[
-            page,
-            ("artisan", "#!/usr/bin/env php\n<?php md5($data);"),
-            ("lib.php", "<?php md5($data);"),
-            ("view.tpl", "<?= $_GET['name'] ?>"),
-            ("vendor/dep.php", "<?php md5($x);"),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        page,
+        ("artisan", "#!/usr/bin/env php\n<?php md5($data);"),
+        ("lib.php", "<?php md5($data);"),
+        ("view.tpl", "<?= $_GET['name'] ?>"),
+        ("vendor/dep.php", "<?php md5($x);"),
+    ]);
     assert_eq!(
         sast(&run.report),
         [
@@ -939,8 +698,7 @@ fn php_never_starts_opengrep() {
             vec![page_match],
         ),
     ] {
-        let run = scan(&[page, (file, source)], |_| vec![]);
-        assert!(run.calls.is_empty());
+        let run = scan(&[page, (file, source)]);
         assert_eq!(sast(&run.report), findings);
         for key in ["failed_scopes", "skipped_scopes"] {
             let scopes = run.report[key].as_array().unwrap();
@@ -956,22 +714,18 @@ fn php_never_starts_opengrep() {
 #[test]
 fn python_only_scans_need_no_opengrep_when_native_analysis_finishes() {
     for padding in [String::new(), "# context\n".repeat(7000)] {
-        let run = scan(
-            &[
-                ("app.py", "requests.get(url)\n"),
-                ("types.pyi", "requests.get(url)\n"),
-                ("db.py", "cursor.execute(request.GET['q'])\n"),
-                ("large.py", &padding),
-                (".semgrep/example.py", "requests.get(url)\n"),
-                ("tests/example.py", "requests.get(url)\n"),
-                ("app.min.js/example.py", "requests.get(url)\n"),
-                ("foo_test.go/example.py", "requests.get(url)\n"),
-                (".pnp.js/example.py", "requests.get(url)\n"),
-                ("ignored.PY", "requests.get(url)\n"),
-            ],
-            |_| vec![],
-        );
-        assert!(run.calls.is_empty());
+        let run = scan(&[
+            ("app.py", "requests.get(url)\n"),
+            ("types.pyi", "requests.get(url)\n"),
+            ("db.py", "cursor.execute(request.GET['q'])\n"),
+            ("large.py", &padding),
+            (".semgrep/example.py", "requests.get(url)\n"),
+            ("tests/example.py", "requests.get(url)\n"),
+            ("app.min.js/example.py", "requests.get(url)\n"),
+            ("foo_test.go/example.py", "requests.get(url)\n"),
+            (".pnp.js/example.py", "requests.get(url)\n"),
+            ("ignored.PY", "requests.get(url)\n"),
+        ]);
         assert_eq!(
             sast(&run.report),
             [
@@ -997,22 +751,18 @@ fn python_only_scans_need_no_opengrep_when_native_analysis_finishes() {
 
 #[test]
 fn python_never_starts_opengrep() {
-    let run = scan(
-        &[
-            ("db.py", "cursor.execute(unknown_query)\n"),
-            ("star.py", "from pickle import *\nloads(data)\n"),
-            (
-                "guard.py",
-                "def f(request):\n    if allowed:\n        open(request.GET['file'])\n",
-            ),
-            (
-                "script",
-                "#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n",
-            ),
-        ],
-        |_| vec![],
-    );
-    assert!(run.calls.is_empty());
+    let run = scan(&[
+        ("db.py", "cursor.execute(unknown_query)\n"),
+        ("star.py", "from pickle import *\nloads(data)\n"),
+        (
+            "guard.py",
+            "def f(request):\n    if allowed:\n        open(request.GET['file'])\n",
+        ),
+        (
+            "script",
+            "#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n",
+        ),
+    ]);
     let failed = run.report["failed_scopes"].as_array().unwrap();
     assert!(!failed.iter().any(|s| s == "sast:test"));
     assert_eq!(
@@ -1028,11 +778,7 @@ fn python_never_starts_opengrep() {
         ("broken.py", "requests.get(url".into()),
         ("big.py", large()),
     ] {
-        let run = scan(
-            &[("app.py", "requests.get(url)\n"), (bad.0, &bad.1)],
-            |_| vec![],
-        );
-        assert!(run.calls.is_empty());
+        let run = scan(&[("app.py", "requests.get(url)\n"), (bad.0, &bad.1)]);
         assert_eq!(
             sast(&run.report),
             [("python-requests-timeout".into(), "app.py".into(), 1)]
@@ -1042,52 +788,49 @@ fn python_never_starts_opengrep() {
     }
 }
 
+/// Every case that used to leave the choice of files to Opengrep.
 #[test]
-fn failed_external_discovery_keeps_native_findings_but_fails_coverage() {
-    let source = "fn f(){let yes=true; client.danger_accept_invalid_certs(yes);}";
-    let run = scan(
+fn ignore_files_scripts_and_links_keep_every_language_native() {
+    let run = scan_with(
         &[
-            ("app.py", "requests.get(url)\n"),
-            ("main-error.rs", source),
-            ("cli.cjs", SCRIPT),
+            (".semgrepignore", "generated/\n:include .extra\n"),
+            (".extra", "*.gen.js\n"),
+            ("app.js", ROUTE),
+            ("app.gen.js", ROUTE),
+            ("generated/app.js", ROUTE),
+            ("tests/app.js", ROUTE),
+            ("lib/.semgrepignore", "/skip.rb\n"),
+            ("lib/skip.rb", "eval(params[:code])\n"),
+            ("lib/keep.rb", "eval(params[:code])\n"),
+            ("serve", &format!("#!/usr/bin/env node\n{ROUTE}")),
+            (
+                "serve-ts",
+                &format!("#!/usr/bin/env ts-node\nlet n: number;\n{ROUTE}"),
+            ),
+            ("cli.cjs", &format!("#!/usr/bin/env node\n{ROUTE}")),
+            ("deno", &format!("#!/usr/bin/env deno\n{ROUTE}")),
+            ("report", "#!/usr/bin/env perl\n"),
+            ("Good.cs", "class Good {}"),
         ],
-        |_| vec![],
+        |root| {
+            std::os::unix::fs::symlink("app.js", root.join("link.js")).unwrap();
+            std::os::unix::fs::symlink("missing", root.join("broken")).unwrap();
+        },
     );
-    assert_eq!(run.calls.len(), 1);
-    assert_eq!(ids(&run.calls[0].0), javascript());
+    let xss = |file: &str, line| ("node-reflected-xss".into(), file.into(), line);
     assert_eq!(
         sast(&run.report),
         [
-            ("python-requests-timeout".into(), "app.py".into(), 1),
-            (
-                "rust-reqwest-certificates".into(),
-                "main-error.rs".into(),
-                1
-            ),
+            xss("app.js", 2),
+            xss("cli.cjs", 3),
+            ("ruby-code-injection".into(), "lib/keep.rb".into(), 1),
+            xss("serve", 3),
+            xss("serve-ts", 4),
+            xss("tests/app.js", 2),
         ]
     );
-    assert!(
-        run.report["failed_scopes"]
-            .as_array()
-            .unwrap()
-            .contains(&"sast:test".into())
-    );
-}
-
-#[test]
-fn a_root_ignore_file_keeps_javascript_policies_in_opengrep() {
-    let run = scan(
-        &[("app.js", ROUTE), (".semgrepignore", "vendor/\n")],
-        |root| vec![row(&root.join("app.js"), "node-reflected-xss", 2, 31, 52)],
-    );
-    let [(config, _)] = run.calls.as_slice() else {
-        panic!("one Opengrep call expected");
-    };
-    assert!(javascript().iter().all(|id| ids(config).contains(id)));
-    assert_eq!(
-        sast(&run.report),
-        [("node-reflected-xss".into(), "app.js".into(), 2)]
-    );
+    let failed = run.report["failed_scopes"].as_array().unwrap();
+    assert!(!failed.contains(&"sast:test".into()));
 }
 
 #[test]
@@ -1096,8 +839,8 @@ fn native_matches_keep_opengrep_order_and_fingerprints() {
     // fingerprints follow that order.
     let two =
         "app.get('/', (req, res) => {\n  res.send(req.query.a);\n  res.send(req.query.b);\n});\n";
-    let first = scan(&[("a.js", two), ("b.js", ROUTE)], |_| vec![]);
-    let again = scan(&[("b.js", ROUTE), ("a.js", two)], |_| vec![]);
+    let first = scan(&[("a.js", two), ("b.js", ROUTE)]);
+    let again = scan(&[("b.js", ROUTE), ("a.js", two)]);
     assert_eq!(
         sast(&first.report),
         [
