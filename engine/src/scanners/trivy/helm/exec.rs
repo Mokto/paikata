@@ -498,6 +498,14 @@ impl Machine<'_> {
                 }
                 V::Null
             }
+            ("all" | "any", values) => {
+                for value in values {
+                    if value.truth()? == (name == "any") {
+                        return Ok(V::Bool(name == "any"));
+                    }
+                }
+                V::Bool(name == "all")
+            }
             ("ternary", [yes, no, V::Bool(b)]) => if *b { yes } else { no }.clone(),
             ("ternary", [_, _, V::Opaque]) => return unsure(),
             ("ternary", [_, _, _]) => return fails(),
@@ -517,7 +525,7 @@ impl Machine<'_> {
             ("ge", [a, b]) => V::Bool(!less(a, b)?),
             ("len", [value]) => V::Int(match value {
                 V::Str(s) => s.len(),
-                V::List(l) => l.len(),
+                V::List(l) | V::Unordered(l) => l.len(),
                 V::Map(m) => m.borrow().len(),
                 V::None | V::Null | V::Bool(_) | V::Int(_) | V::Int64(_) | V::Float(_) => {
                     return fails();
@@ -607,6 +615,32 @@ impl Machine<'_> {
                 // Go could cut a character in two.
                 text(s.get(range).ok_or(Stop::Unsure)?)
             }
+            ("substr", [start, end, s]) => {
+                let (start, end, s) = (integer(start)?, integer(end)?, string(s)?);
+                let len = s.len() as i64;
+                let range = match (start, end) {
+                    (..0, end) => 0..end,
+                    (start, end) if end < 0 || end > len => start..len,
+                    (start, end) => start..end,
+                };
+                if range.start > range.end || range.start < 0 || range.end > len {
+                    return fails();
+                }
+                // Go could cut a character in two.
+                text(
+                    s.get(range.start as usize..range.end as usize)
+                        .ok_or(Stop::Unsure)?,
+                )
+            }
+            ("base", [path]) => {
+                let path = string(path)?;
+                let end = path.trim_end_matches('/');
+                text(match end.rsplit('/').next().unwrap_or(end) {
+                    "" if path.is_empty() => ".",
+                    "" => "/",
+                    last => last,
+                })
+            }
             ("indent" | "nindent", [n, s]) => {
                 let (n, s) = (integer(n)?, string(s)?);
                 if !(0..=256).contains(&n) || s.len() > 1 << 20 {
@@ -654,6 +688,10 @@ impl Machine<'_> {
             ("regexMatch" | "mustRegexMatch", [source, s]) => {
                 V::Bool(pattern(string(source)?)?.is_match(string(s)?))
             }
+            ("regexFind" | "mustRegexFind", [source, s]) => {
+                let (regex, s) = (pattern(string(source)?)?, string(s)?);
+                text(regex.find(s).map_or("", |m| m.as_str()))
+            }
             ("semverCompare", [constraint, version]) => {
                 V::Bool(compatible(string(constraint)?, string(version)?)?)
             }
@@ -676,6 +714,30 @@ impl Machine<'_> {
                 }
                 V::Int64(product)
             }
+            ("div" | "mod", [a, b]) => {
+                let (a, b) = (whole(a)?, whole(b)?);
+                if b == 0 {
+                    return fails();
+                }
+                let n = if name == "div" {
+                    a.checked_div(b)
+                } else {
+                    a.checked_rem(b)
+                };
+                V::Int64(n.ok_or(Stop::Unsure)?)
+            }
+            ("max" | "min", [first, rest @ ..]) => {
+                let mut best = whole(first)?;
+                for value in rest {
+                    let value = whole(value)?;
+                    best = if name == "max" {
+                        best.max(value)
+                    } else {
+                        best.min(value)
+                    };
+                }
+                V::Int64(best)
+            }
             ("until", [n]) => {
                 let n = integer(n)?;
                 if !(0..=10_000).contains(&n) {
@@ -690,6 +752,64 @@ impl Machine<'_> {
                 self.spend(list.len() * 16)?;
                 list.push(stored(value));
                 V::List(Rc::new(list))
+            }
+            ("prepend" | "mustPrepend", [list, value]) => {
+                let list = items(list)?;
+                self.spend(list.len() * 16)?;
+                let first = std::iter::once(stored(value));
+                V::List(Rc::new(first.chain(list.iter().cloned()).collect()))
+            }
+            ("rest" | "initial" | "mustRest" | "mustInitial", [list]) => {
+                let list = items(list)?;
+                self.spend(list.len() * 16)?;
+                // Go returns a nil list for an empty one.
+                let (_, rest) = list.split_first().ok_or(Stop::Unsure)?;
+                V::List(Rc::new(
+                    if name.ends_with("est") {
+                        rest
+                    } else {
+                        &list[..rest.len()]
+                    }
+                    .to_vec(),
+                ))
+            }
+            ("reverse" | "mustReverse", [list]) => {
+                let list = items(list)?;
+                self.spend(list.len() * 16)?;
+                V::List(Rc::new(list.iter().rev().cloned().collect()))
+            }
+            ("compact" | "mustCompact", [list]) => {
+                let list = items(list)?;
+                self.spend(list.len() * 16)?;
+                let mut out = Vec::new();
+                for item in list.iter() {
+                    if item.truth()? {
+                        out.push(item.clone());
+                    }
+                }
+                V::List(Rc::new(out))
+            }
+            ("sortAlpha", [V::List(list) | V::Unordered(list)]) => {
+                self.spend(list.len() * 16)?;
+                let mut out = Vec::new();
+                for item in list.iter().filter(|v| !v.is_nil()) {
+                    out.push(item.show()?);
+                }
+                out.sort_unstable();
+                V::List(Rc::new(out.into_iter().map(text).collect()))
+            }
+            ("keys", maps) => {
+                let mut out = Vec::new();
+                for m in maps {
+                    out.extend(table(m)?.borrow().keys().map(|k| text(k.as_str())));
+                    self.spend(out.len() * 16)?;
+                }
+                // Go walks a map in a random order.
+                if out.len() > 1 {
+                    V::Unordered(Rc::new(out))
+                } else {
+                    V::List(Rc::new(out))
+                }
             }
             ("concat", lists) => {
                 let mut out = Vec::new();
@@ -785,6 +905,21 @@ impl Machine<'_> {
                 table(m)?.borrow_mut().remove(&**string(key)?);
                 m.clone()
             }
+            (
+                "merge" | "mustMerge" | "mergeOverwrite" | "mustMergeOverwrite",
+                [first, rest @ ..],
+            ) => {
+                for source in rest {
+                    self.merge(
+                        table(first)?,
+                        table(source)?,
+                        name.ends_with("Overwrite"),
+                        0,
+                    )?;
+                }
+                table(first)?;
+                first.clone()
+            }
             ("pick" | "omit", [m, keys @ ..]) => {
                 let mut names = Vec::new();
                 for key in keys {
@@ -824,6 +959,9 @@ impl Machine<'_> {
 
             ("kindIs", [kind, value]) => V::Bool(&**string(kind)? == value.kind()?),
             ("kindOf", [value]) => text(value.kind()?),
+            ("typeOf", [V::List(_) | V::Map(_)]) => return unsure(),
+            ("typeOf", [value]) if value.is_nil() => text("<nil>"),
+            ("typeOf", [value]) => text(value.kind()?),
             ("typeIs", [name, value]) => {
                 let name = string(name)?;
                 match value {
@@ -846,6 +984,34 @@ impl Machine<'_> {
             },
             _ => return unsure(),
         })
+    }
+}
+
+impl Machine<'_> {
+    /// Mergo's `deepMerge` for maps: it changes `to` in place and shares the values it takes.
+    fn merge(&mut self, to: &value::Map, from: &value::Map, over: bool, depth: usize) -> Run<()> {
+        if depth > 32 {
+            return unsure();
+        }
+        let keys: Vec<String> = from.borrow().keys().cloned().collect();
+        self.spend(keys.len() * 16)?;
+        for key in keys {
+            let new = from.borrow().get(&key).cloned().ok_or(Stop::Unsure)?;
+            let old = to.borrow().get(&key).cloned();
+            let take = match (&old, &new) {
+                (_, V::None | V::Null) => over,
+                (Some(V::Map(a)), V::Map(b)) => {
+                    self.merge(a, b, over, depth + 1)?;
+                    a.borrow().is_empty()
+                }
+                (Some(old), _) => over || !old.truth()?,
+                (None, _) => true,
+            };
+            if take {
+                to.borrow_mut().insert(key, new);
+            }
+        }
+        Ok(())
     }
 }
 

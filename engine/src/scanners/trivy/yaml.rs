@@ -981,11 +981,7 @@ pub(super) fn parse(
         if !unread {
             // Validate a copy: Trivy evaluates the numbers as written.
             validate(&mut doc.clone())?;
-            let data = doc.get("data");
-            if nulls
-                || data.is_some_and(Value::is_null) && doc["kind"] != "ConfigMap"
-                || data.is_some_and(|data| data.get("namespace").is_some_and(Value::is_null))
-            {
+            if nulls || doc.get("data").is_some_and(Value::is_null) && doc["kind"] != "ConfigMap" {
                 return None;
             }
         }
@@ -1054,6 +1050,8 @@ fn kinds_no_check_names_need_no_schema() {
         crd.replace("kube-system", ""),
         crd.replace("  name: demo\n  namespace: kube-system", "  generateName: demo-"),
         crd.replace("Widget", "Secret").replace("kube-system", ""),
+        crd.replace("kube-system", "apps\n  annotations:"),
+        crd.replace("kube-system", "apps\n  annotations: {a: b}"),
         "apiVersion: v1\nkind: List\nmetadata: {}\nitems:\n- {apiVersion: v1, kind: Pod, metadata: {name: p}, spec: {hostNetwork: true}}\n".into(),
     ] {
         assert_eq!(hits(&clean).unwrap(), [], "{clean}");
@@ -1073,6 +1071,11 @@ fn kinds_no_check_names_need_no_schema() {
         ("spec:", "github: ''\nspec:"),
         ("  name: demo\n", ""),
         ("spec:", "spec: []\nx:"),
+        // Helm skips a chart that has one of these.
+        ("spec:", "  annotations: 1\nspec:"),
+        ("spec:", "  annotations: {a: {}}\nspec:"),
+        ("spec:", "  Annotations: 1\nspec:"),
+        ("spec:", "Kind: {}\nspec:"),
     ] {
         assert!(crd.contains(from));
         assert!(hits(&crd.replace(from, to)).is_none(), "{to}");

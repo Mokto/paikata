@@ -19,6 +19,8 @@ pub(super) enum V {
     Str(Rc<str>),
     List(Rc<Vec<V>>),
     Map(Map),
+    /// A list whose order differs between runs of Helm.
+    Unordered(Rc<Vec<V>>),
     Files,
     Capabilities,
     KubeVersion,

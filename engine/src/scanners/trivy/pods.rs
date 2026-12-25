@@ -86,6 +86,7 @@ pub(super) fn unread(doc: &Value) -> bool {
     };
     let (meta, spec) = (&doc["metadata"], &doc["spec"]);
     !ruled(doc["kind"].as_str().unwrap_or_default())
+        && head(map)
         && meta.is_object()
         && (meta["namespace"].is_null() || meta["namespace"].is_string())
         && ![
@@ -105,6 +106,35 @@ pub(super) fn unread(doc: &Value) -> bool {
                     .any(|other| key.eq_ignore_ascii_case(other))
                 && (key == "kind" || !value.as_str().is_some_and(ruled))
         })
+}
+
+/// Whether Helm can read the fields it decodes from every manifest. It skips a chart otherwise,
+/// and matches their names in any case.
+fn head(doc: &serde_json::Map<String, Value>) -> bool {
+    let exact = |map: &serde_json::Map<String, Value>, names: &[&str]| {
+        map.keys().all(|key| {
+            key.is_ascii()
+                && names
+                    .iter()
+                    .all(|name| key == name || !key.eq_ignore_ascii_case(name))
+        })
+    };
+    exact(doc, &["apiVersion", "kind", "metadata"])
+        && doc.get("kind").is_some_and(Value::is_string)
+        && doc
+            .get("metadata")
+            .and_then(Value::as_object)
+            .is_some_and(|meta| {
+                exact(meta, &["name", "annotations"])
+                    && meta
+                        .get("name")
+                        .is_none_or(|v| v.is_null() || v.is_string())
+                    && meta.get("annotations").is_none_or(|v| {
+                        v.is_null()
+                            || v.as_object()
+                                .is_some_and(|map| map.values().all(Value::is_string))
+                    })
+            })
 }
 
 fn single_line(doc: &Value) -> bool {
