@@ -1,4 +1,4 @@
-use crate::{Finding, Severity, scanners::providers::Match};
+use crate::{Finding, Severity};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
@@ -53,30 +53,22 @@ struct Scope<'a> {
 struct Check<'a> {
     src: &'a str,
     scopes: Vec<Scope<'a>>,
-    legacy: Option<Vec<Match>>,
     extra: Vec<Finding>,
     deadline: Instant,
     steps: usize,
-    tls_calls: usize,
     following: bool,
     checked_rules: HashSet<usize>,
     helper_returns: HashMap<(usize, [bool; 2]), Value>,
     sites: BTreeMap<(usize, &'static str), Option<Finding>>,
 }
 
-pub(super) fn analyse(
-    root: Node,
-    src: &str,
-    deadline: Instant,
-) -> Option<(Option<Vec<Match>>, Vec<Finding>)> {
+pub(super) fn analyse(root: Node, src: &str, deadline: Instant) -> Option<Vec<Finding>> {
     let mut check = Check {
         src,
         scopes: Vec::new(),
-        legacy: Some(Vec::new()),
         extra: Vec::new(),
         deadline,
         steps: 0,
-        tls_calls: 0,
         following: false,
         checked_rules: HashSet::new(),
         helper_returns: HashMap::new(),
@@ -86,15 +78,9 @@ pub(super) fn analyse(
     if Instant::now() >= deadline {
         return None;
     }
-    if check.tls_calls != src.matches("danger_accept_invalid_").count() {
-        check.legacy = None;
-    }
-    if let Some(matches) = &mut check.legacy {
-        matches.sort_unstable();
-    }
     // Append only new helper sites so revisiting a function cannot renumber existing findings.
     check.extra.extend(check.sites.into_values().flatten());
-    Some((check.legacy, check.extra))
+    Some(check.extra)
 }
 
 fn child<'t>(n: Node<'t>, name: &str) -> Option<Node<'t>> {
@@ -437,7 +423,6 @@ impl<'a> Check<'a> {
             || self.steps > 500_000
             || self.sites.len() > 4096
             || self.extra.len() > 4096
-            || self.legacy.as_ref().is_some_and(|v| v.len() > 4096)
             || (self.steps.is_multiple_of(256) && Instant::now() >= self.deadline)
         {
             return None;

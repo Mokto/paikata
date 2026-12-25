@@ -1,5 +1,4 @@
-//! Configuration and shell policies. Unlike the language providers, these run every policy straight
-//! from `rules.yaml` and never leave a file to Opengrep.
+//! Shared matching for policies compiled from `rules.yaml`.
 use super::{MAX_BYTES, MAX_DATA_BYTES, RULES, policies, python::project::Project};
 use crate::parsers::py::Trees;
 use crate::scanners::providers::{Match, Provider, Tool};
@@ -25,6 +24,7 @@ mod php;
 mod program;
 mod python;
 mod ruby;
+pub(super) mod rust;
 mod shell;
 mod taint;
 
@@ -295,6 +295,8 @@ pub(super) const TERRAFORM: &[&str] = &[
     "terraform-gcp-instance-deletion",
     "terraform-gcp-cloud-run-deletion",
 ];
+pub(super) const RUST: &[&str] = &["rust-reqwest-certificates", "rust-reqwest-hostnames"];
+
 pub(super) const YAML: &[&str] = &[
     "actions-shell-event",
     "actions-script-event",
@@ -315,7 +317,7 @@ pub(super) const YAML: &[&str] = &[
 ];
 
 static STATE: LazyLock<State<'static>> = LazyLock::new(State::default);
-pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 13]> = LazyLock::new(|| formats(&STATE));
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 14]> = LazyLock::new(|| formats(&STATE));
 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
@@ -329,33 +331,37 @@ pub(super) struct State<'a> {
     /// The parsed Python files of the job, and what links them.
     pub(super) trees: Option<&'a Trees>,
     pub(super) project: Mutex<Project>,
+    pub(super) rust: Option<&'a super::rust::Checks<'a>>,
     /// Files with a syntax error, and its line.
     pub(super) errors: Mutex<Vec<(PathBuf, usize)>>,
 }
 
 pub(crate) struct Format<'a> {
     language: Language,
-    state: &'a State<'a>,
+    pub(super) state: &'a State<'a>,
 }
 
-pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 13] {
+pub(super) fn formats<'a>(state: &'a State<'a>) -> [Format<'a>; 14] {
     use Language::*;
     [
-        Bash, C, Docker, Go, Java, JavaScript, Json, Kotlin, Php, Python, Ruby, Terraform, Yaml,
+        Bash, C, Docker, Go, Java, JavaScript, Json, Kotlin, Php, Python, Ruby, Rust, Terraform,
+        Yaml,
     ]
     .map(|language| Format { language, state })
 }
 
-pub(super) fn owns(policies: &[&str]) -> bool {
-    [
-        BASH, C, DOCKER, GO, JAVA, JAVASCRIPT, JSON, KOTLIN, PHP, PYTHON, RUBY, TERRAFORM, YAML,
-    ]
-    .contains(&policies)
+impl State<'_> {
+    pub(super) fn rust_provider(&self) -> Format<'_> {
+        Format {
+            language: Language::Rust,
+            state: self,
+        }
+    }
 }
 
 fn rules(language: Language) -> &'static [Rule] {
     use Language::*;
-    static ALL: [LazyLock<Vec<Rule>>; 13] = [
+    static ALL: [LazyLock<Vec<Rule>>; 14] = [
         LazyLock::new(|| load(BASH, Bash)),
         LazyLock::new(|| load(self::C, Language::C)),
         LazyLock::new(|| load(DOCKER, Docker)),
@@ -367,6 +373,7 @@ fn rules(language: Language) -> &'static [Rule] {
         LazyLock::new(|| load(PHP, Php)),
         LazyLock::new(|| load(PYTHON, Python)),
         LazyLock::new(|| load(RUBY, Ruby)),
+        LazyLock::new(|| load(RUST, Rust)),
         LazyLock::new(|| load(TERRAFORM, Terraform)),
         LazyLock::new(|| load(YAML, Yaml)),
     ];
@@ -444,6 +451,7 @@ impl Provider for Format<'_> {
             Language::Php => PHP,
             Language::Python => PYTHON,
             Language::Ruby => RUBY,
+            Language::Rust => RUST,
             Language::Terraform => TERRAFORM,
             Language::Yaml => YAML,
         }
@@ -479,6 +487,7 @@ impl Provider for Format<'_> {
             }
             Language::Python => matches!(ext, "py" | "pyi") || self.state.python.contains(path),
             Language::Ruby => ext == "rb" || self.state.ruby.contains(path),
+            Language::Rust => ext == "rs",
             Language::Terraform => matches!(ext, "tf" | "tfvars" | "hcl"),
             Language::Yaml => matches!(ext, "yml" | "yaml"),
         }
@@ -492,19 +501,16 @@ impl Provider for Format<'_> {
     }
 
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
-        if self.language == Language::Ruby && std::str::from_utf8(src).is_err() {
-            return None;
-        }
         let invalid = if self.language == Language::JavaScript {
             std::str::from_utf8(src).err().map(|e| e.valid_up_to())
         } else {
             None
         };
         // In PHP an identifier can contain any non-ASCII byte.
-        let src = if self.language == Language::Php {
-            decoded(src, '_')
-        } else {
-            text(src)
+        let src = match self.language {
+            Language::Php => decoded(src, '_'),
+            Language::Ruby | Language::Rust => Cow::Borrowed(std::str::from_utf8(src).ok()?),
+            _ => text(src),
         };
         let rel = path.to_str()?;
         let mut followed = Vec::new();
@@ -518,6 +524,7 @@ impl Provider for Format<'_> {
                 Err(at) => (Vec::new(), Some(at)),
             },
             Language::C => one(c::parse(&src, deadline)?),
+            Language::Rust => return self.rust(path, &src, deadline),
             // Most files don't name anything that a policy is about.
             Language::Python
                 if !matcher::relevant(
@@ -596,11 +603,29 @@ impl Provider for Format<'_> {
                 error = self::error(&python::syntax(&src, deadline)?);
             }
         }
+        Some(self.matches(path, &src, found, error))
+    }
+}
+
+impl Format<'_> {
+    pub(super) fn matches(
+        &self,
+        path: &Path,
+        src: &str,
+        found: BTreeSet<(usize, usize, &str)>,
+        error: Option<usize>,
+    ) -> Vec<Match> {
+        if found.is_empty() && error.is_none() {
+            return Vec::new();
+        }
         let lines: Vec<_> = memchr::memchr_iter(b'\n', src.as_bytes()).collect();
         let position = |at: usize| {
             let line = lines.partition_point(|end| *end < at);
             let start = line.checked_sub(1).map_or(0, |i| lines[i] + 1);
-            let column = if matches!(self.language, Language::Php | Language::JavaScript) {
+            let column = if matches!(
+                self.language,
+                Language::Php | Language::JavaScript | Language::Rust
+            ) {
                 at - start
             } else {
                 src[start..at].chars().count()
@@ -616,23 +641,21 @@ impl Provider for Format<'_> {
             let mut errors = self.state.errors.lock().unwrap();
             errors.push((path.to_owned(), line));
         }
-        Some(
-            found
-                .into_iter()
-                .map(|(start, end, id)| {
-                    let (line, column) = position(start);
-                    let end = end.min(src.len());
-                    let rule = self.policies().iter().find(|p| **p == id).unwrap();
-                    Match {
-                        start,
-                        end,
-                        rule,
-                        line,
-                        column,
-                    }
-                })
-                .collect(),
-        )
+        found
+            .into_iter()
+            .map(|(start, end, id)| {
+                let (line, column) = position(start);
+                let end = end.min(src.len());
+                let rule = self.policies().iter().find(|p| **p == id).unwrap();
+                Match {
+                    start,
+                    end,
+                    rule,
+                    line,
+                    column,
+                }
+            })
+            .collect()
     }
 }
 
@@ -754,7 +777,7 @@ fn tree(
 
 /// The offset of the first text the grammar couldn't read. Like Opengrep, input that only ends too
 /// early is not an error.
-fn error(tree: &tree_sitter::Tree) -> Option<usize> {
+pub(super) fn error(tree: &tree_sitter::Tree) -> Option<usize> {
     let mut n = tree.root_node();
     if !n.has_error() {
         return None;

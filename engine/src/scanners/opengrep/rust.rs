@@ -1,3 +1,4 @@
+use super::formats::{self, Format};
 use crate::{
     Context, Finding,
     parsers::{self, rust::Trees},
@@ -17,10 +18,6 @@ use std::{
 mod checks;
 mod screen;
 
-pub(super) const RULES: &[&str] = &["rust-reqwest-certificates", "rust-reqwest-hostnames"];
-
-pub(crate) struct Rust<'a>(pub(crate) Option<&'a Checks<'a>>);
-
 pub(crate) struct Checks<'a> {
     trees: Option<&'a Trees>,
     results: Mutex<Results>,
@@ -31,28 +28,18 @@ struct Results {
     files: BTreeMap<PathBuf, Vec<Finding>>,
     completed: HashMap<[u8; 32], (Vec<Match>, Vec<Finding>)>,
     cached_matches: usize,
+    limited: Vec<PathBuf>,
 }
 
-impl Provider for Rust<'_> {
-    fn tool(&self) -> Tool {
-        Tool::Opengrep
-    }
-    fn policies(&self) -> &'static [&'static str] {
-        RULES
-    }
-    fn selects(&self, path: &Path) -> bool {
-        path.file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.ends_with(".rs"))
-    }
-    fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
-        let src = std::str::from_utf8(src).ok()?;
+impl Format<'_> {
+    pub(super) fn rust(&self, path: &Path, src: &str, deadline: Instant) -> Option<Vec<Match>> {
         if Instant::now() >= deadline || src.contains('\0') || src.len() > super::MAX_BYTES as usize
         {
             return None;
         }
         let job = self
-            .0
+            .state
+            .rust
             .map(|run| (run, <[u8; 32]>::from(Sha256::digest(src))));
         if let Some((run, key)) = job {
             let mut results = run.results.lock().ok()?;
@@ -61,20 +48,38 @@ impl Provider for Rust<'_> {
                 return Some(matches);
             }
         }
-        let (legacy, extra, tree) = if screen::clear(src, deadline) {
-            (Some(Vec::new()), Vec::new(), None)
+        let (matches, extra, tree) = if screen::clear(src, deadline) {
+            (Vec::new(), Vec::new(), None)
         } else {
-            let tree = parsers::tree(src, "rs", deadline).ok()?;
-            let (legacy, extra) = checks::analyse(tree.root_node(), src, deadline)?;
-            (legacy, extra, Some(tree))
+            let tree = parsers::rust::tree(src, deadline).ok()?;
+            let error = formats::error(&tree);
+            let ranges = formats::rust::ranges(tree.root_node(), src, path.to_str()?, deadline);
+            if error.is_some() {
+                let ranges = ranges?;
+                // Only complete calls can be recovered. The other Rust checks need a valid tree.
+                return (!ranges.is_empty()).then(|| self.matches(path, src, ranges, error));
+            }
+            let extra = checks::analyse(tree.root_node(), src, deadline);
+            let Some(ranges) = ranges else {
+                let (run, _) = job?;
+                let mut results = run.results.lock().ok()?;
+                results.files.insert(path.to_owned(), extra?);
+                results.limited.push(path.to_owned());
+                return Some(Vec::new());
+            };
+            let matches = self.matches(path, src, ranges, None);
+            let Some(extra) = extra else {
+                // Missing native checks are reported by finish. Never cache partial trees.
+                return (!matches.is_empty()).then_some(matches);
+            };
+            (matches, extra, Some(tree))
         };
         if let Some((run, key)) = job {
             if let Some(trees) = run.trees {
                 trees.save(key, src.len(), tree);
             }
             let mut results = run.results.lock().ok()?;
-            if let Some(matches) = &legacy
-                && results.completed.len() < 4096
+            if results.completed.len() < 4096
                 && results.cached_matches + matches.len() + extra.len() <= 1024
                 && !results.completed.contains_key(&key)
             {
@@ -85,7 +90,7 @@ impl Provider for Rust<'_> {
             }
             results.files.insert(path.to_owned(), extra);
         }
-        legacy
+        Some(matches)
     }
 }
 
@@ -93,7 +98,11 @@ impl Provider for Rust<'_> {
 fn only_complete_checks_are_reused_within_the_job() {
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
     let checks = Checks::new(None);
-    let provider = Rust(Some(&checks));
+    let state = formats::State {
+        rust: Some(&checks),
+        ..Default::default()
+    };
+    let provider = state.rust_provider();
     let src = b"fn f(){ md5::compute(data); b.danger_accept_invalid_certs(true); }";
     let first = provider
         .analyse(Path::new("one.rs"), src, deadline)
@@ -106,16 +115,26 @@ fn only_complete_checks_are_reused_within_the_job() {
             .analyse(Path::new("expired.rs"), src, Instant::now())
             .is_none()
     );
-    for src in [
-        b"fn broken(".as_slice(),
-        b"fn f(){ b.danger_accept_invalid_certs(yes); }",
-    ] {
-        assert!(
-            provider
-                .analyse(Path::new("fallback.rs"), src, deadline)
-                .is_none()
-        );
-    }
+    assert!(
+        provider
+            .analyse(Path::new("broken.rs"), b"fn broken(", deadline)
+            .is_none()
+    );
+    assert_eq!(
+        provider
+            .analyse(
+                Path::new("partial.rs"),
+                b"fn f(){ b.danger_accept_invalid_certs(true); let x=; }",
+                deadline
+            )
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        state.errors.lock().unwrap().as_slice(),
+        [(PathBuf::from("partial.rs"), 1)]
+    );
     let results = checks.results.lock().unwrap();
     assert_eq!(results.completed.len(), 1);
     assert_eq!(results.cached_matches, 2);
@@ -124,9 +143,10 @@ fn only_complete_checks_are_reused_within_the_job() {
 }
 
 #[test]
-fn legacy_offsets_match_opengrep_and_uncertain_calls_defer() {
+fn tls_offsets_match_opengrep() {
     let path = Path::new("tls.rs");
-    let provider = Rust(None);
+    let state = formats::State::default();
+    let provider = state.rust_provider();
     let deadline = Instant::now() + std::time::Duration::from_secs(10);
     let src = include_bytes!("../../../tests/rust/tls.rs");
     let mut matches = provider.analyse(path, src, deadline).unwrap();
@@ -142,13 +162,11 @@ fn legacy_offsets_match_opengrep_and_uncertain_calls_defer() {
             .collect::<Vec<_>>()
     );
     assert!(provider.analyse(path, src, Instant::now()).is_none());
-    for src in [
-        "fn broken(",
-        "fn f(){ b.danger_accept_invalid_hostnames(!false); }",
-        "fn f(){ /*\0*/ }",
-    ] {
-        assert!(provider.analyse(path, src.as_bytes(), deadline).is_none());
-    }
+    assert!(
+        provider
+            .analyse(path, b"fn f(){ /*\0*/ }", deadline)
+            .is_none()
+    );
 }
 
 impl<'a> Checks<'a> {
@@ -169,7 +187,11 @@ impl<'a> Checks<'a> {
         status: &mut Value,
     ) -> Result<()> {
         let root = Path::new(&ctx.input);
-        let provider = Rust(Some(self));
+        let state = formats::State {
+            rust: Some(self),
+            ..Default::default()
+        };
+        let provider = state.rust_provider();
         let mut paths = Vec::new();
         for path in data["paths"]["scanned"]
             .as_array()
@@ -204,8 +226,16 @@ impl<'a> Checks<'a> {
                 &providers::Sources::default(),
             );
         }
-        let files = &mut self.results.lock().unwrap().files;
+        let mut results = self.results.lock().unwrap();
         let errors = status.as_array_mut().context("missing scan errors")?;
+        if native {
+            for path in results.limited.drain(..) {
+                errors.push(
+                    serde_json::json!({"path":root.join(path),"type":"Too many Rust matches"}),
+                );
+            }
+        }
+        let files = &mut results.files;
         for path in paths {
             let Some(mut rows) = files.remove(&path) else {
                 errors.push(

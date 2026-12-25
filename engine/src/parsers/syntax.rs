@@ -550,10 +550,11 @@ impl<'a> File<'a> {
 }
 
 pub(crate) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
-    let mut tree = raw(src, ext, deadline)?;
-    if ext == "rs" && tree.root_node().has_error() && src.contains("try!(") {
-        tree = rust::retry_legacy_try(src, tree.root_node(), deadline)?;
-    }
+    let tree = if ext == "rs" {
+        rust::tree(src, deadline)?
+    } else {
+        raw(src, ext, deadline)?
+    };
     ensure!(!tree.root_node().has_error() || (ext != "rs" && typed_tags(tree.root_node())));
     Ok(tree)
 }

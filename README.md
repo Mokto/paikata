@@ -3006,8 +3006,8 @@ top-level analysis modules.
 to Rust. A provider answers some of a tool's policies, one file at a time,
 with the tool's own results. Native providers share a target walk and
 read each selected file once. The scanner omits their policies from the
-main tool run and hands the tool those policies for files a provider
-couldn't analyse.
+main tool run. A selected file that can't be analysed leaves a coverage
+gap instead of triggering a per-file Opengrep run.
 
 The JavaScript and TypeScript provider first uses a bounded
 [Oxc](https://github.com/oxc-project/oxc) parse
@@ -3113,16 +3113,18 @@ and analysis limits leave SAST incomplete without retrying those files in
 Opengrep. Custom ignores and uncertain discovery still use Opengrep for
 selection. See [Ruby coverage](docs/sast-coverage.md#ruby-brakeman-test-applications).
 
-The [Rust provider](engine/src/scanners/opengrep/rust.rs) runs two original
-TLS policies and 33 native-only checks. A bounded syntax pass using
+The [Rust provider](engine/src/scanners/opengrep/rust.rs) uses the
+[shared matcher](engine/src/scanners/opengrep/formats/rust.rs) for both
+TLS policies from `rules.yaml` alongside 33 native-only checks. A bounded syntax pass using
 [ra_ap_parser](https://crates.io/crates/ra_ap_parser/0.0.372) (MIT or Apache-2.0)
 can finish files that parse cleanly and contain no candidate APIs or sources.
 Candidates and uncertain files use the cancellable Tree-sitter analysis.
 For a recognized Rust 2015 `try!(expr)` parse error it retries at the same
-byte offsets, without rewriting the scanned file. Literal TLS switches keep the
-Opengrep match ranges; uncertain calls go to Opengrep. Custom ignores and
-uncertain targeting keep its file selection. If the native checks cannot
-finish, the SAST scope is incomplete even if Opengrep finishes the TLS checks.
+byte offsets, without rewriting the scanned file. TLS calls with literals,
+local constants and simple boolean expressions run without a per-file
+retry. Custom ignores and uncertain targeting keep Opengrep's file selection.
+Incomplete syntax or analysis leaves the SAST scope incomplete even if
+the matcher found other calls.
 With Cargo.lock present, SAST shares syntax validation for up to 4,096 source
 digests with reachability (at most 1,024 trees, 2 MiB of source, 400,000 nodes).
 A possible crate reference still needs the usage parser.
