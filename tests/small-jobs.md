@@ -5744,6 +5744,40 @@ CPU 219 → 197 ms, maximum RSS 103 MiB both; job wall 80 → 75 ms, within the
 62–99 ms spread. Reports were identical. Not measured: a quiet host, worker
 jobs and image build time.
 
+## Helm template rendering
+
+Four complete scans that stopped starting Trivy because
+[Rust renders their charts](stateless.md#rendering-helm-templates-in-rust), by
+median paired saving:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| FusionAuth/charts `e74b34f7ffd2` | 675.6 | 802.4 | 141.3 | 106.6 |
+| goauthentik/helm `69e8dc899bdc` | 648.1 | 801.3 | 150.9 | 115.4 |
+| PrivateBin/helm-chart `28857011ca3b` | 511.1 | 612.1 | 145.5 | 103.9 |
+| SchwarzIT/node-red-chart `e1ac3ebd1391` | 489.5 | 595.1 | 145.0 | 110.4 |
+
+All 80 pairs were faster. Express, an unchanged control, took 0.4 ms more wall
+time and 0.8 ms less CPU by paired median, with 0.3 MiB more cgroup memory. It
+was faster in 8 of 20 pairs. Medians per build:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| FusionAuth/charts | 703.1 → 24.9 | 869.4 → 62.1 | 185.4 → 43.9 | 137.3 → 29.9 |
+| goauthentik/helm | 679.8 → 33.2 | 866.1 → 69.4 | 193.3 → 41.4 | 142.1 → 26.5 |
+| PrivateBin/helm-chart | 527.0 → 17.0 | 647.4 → 33.6 | 182.2 → 36.9 | 124.7 → 20.9 |
+| SchwarzIT/node-red-chart | 509.5 → 20.0 | 645.7 → 49.8 | 187.2 → 42.2 | 136.0 → 25.7 |
+| express (control) | 28.9 → 28.6 | 65.2 → 63.6 | 57.8 → 57.7 | 44.0 → 44.4 |
+
+Before is `2a0fbfe`. Each input ran in 20 alternating pairs of fresh offline
+processes, and JSON, SARIF and normalized CycloneDX graphs matched in every
+pair. The host was busy (load average 16 at the start, 27 at the end), so rely
+on the paired savings. These are not warm worker measurements.
+
+All four are development inputs chosen because Trivy is gone. They don't
+estimate a typical Helm repository: on 42 unseen ones, only one more scan
+stopped using Trivy, and scans that still do weren't timed.
+
 ## Helm value substitutions
 
 Four complete scans that stopped starting Trivy, by median paired saving:

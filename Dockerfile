@@ -159,6 +159,7 @@ COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=deps /build/evp.so /usr/local/lib/paikata/
 COPY engine/src/scanners/trivy/terraform/squealer.LICENSE /usr/share/doc/squealer/copyright
+COPY engine/src/scanners/trivy/helm/go-yaml.LICENSE /usr/share/doc/go-yaml/copyright
 COPY engine/src/parsers/py/ruff.LICENSE /usr/share/doc/ruff/copyright
 COPY engine/src/parsers/js/oxc.LICENSE /usr/share/doc/oxc/copyright
 COPY engine/src/parsers/ruby.LICENSE /usr/share/doc/prism/copyright

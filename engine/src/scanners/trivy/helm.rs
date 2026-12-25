@@ -1,13 +1,29 @@
+mod exec;
+mod parse;
+mod schema;
+mod value;
+
 use super::{Context, Decoded, Finding, Value, yaml};
 use granit_parser::{ErrorKind, Event, Parser, StructureStyle};
-use regex::Regex;
 use std::{
-    collections::BTreeSet,
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
-    sync::LazyLock,
-    time::{Duration, Instant},
+    rc::Rc,
 };
+use value::{V, map, text};
+
+/// Why a chart gives no manifests.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stop {
+    /// Helm rejects the chart, so Trivy skips it.
+    Fails,
+    /// It could mean something else to Helm, so Trivy has to check it.
+    Unsure,
+}
+
+type Run<T> = Result<T, Stop>;
 
 fn mapping(text: &str) -> Option<Value> {
     if text.contains(['\t', '\r', '\0', '\u{feff}']) || text.contains("<<") {
@@ -92,63 +108,6 @@ pub(super) fn drop_unloadable(root: &Path, charts: &mut BTreeSet<PathBuf>) {
     charts.retain(|chart| !unloadable.iter().any(|dir| chart.starts_with(dir)));
 }
 
-fn chart_name(text: &str) -> Option<String> {
-    static NAME: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("^[a-z](?:[a-z0-9-]{0,51}[a-z0-9])?$").unwrap());
-    if super::reviewable(text.as_bytes()) {
-        return None;
-    }
-    let chart = mapping(text)?;
-    let name = chart["name"].as_str()?;
-    if !NAME.is_match(name)
-        || chart["apiVersion"] != "v2"
-        || chart.get("type").is_some_and(|t| t != "application")
-    {
-        return None;
-    }
-    semver::Version::parse(chart["version"].as_str()?).ok()?;
-    for (key, value) in chart.as_object()? {
-        let valid = match key.as_str() {
-            "apiVersion" | "type" | "name" | "description" | "appVersion" | "version" | "home"
-            | "icon" => value.is_string(),
-            "keywords" | "sources" => {
-                value.is_null() || value.as_array()?.iter().all(Value::is_string)
-            }
-            "annotations" => value.is_null() || value.as_object()?.values().all(Value::is_string),
-            _ => false,
-        };
-        if !valid {
-            return None;
-        }
-    }
-    Some(name.to_owned())
-}
-
-fn values(text: &str) -> Option<Value> {
-    static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"^([a-zA-Z_][a-zA-Z0-9_]*):(?: +([a-zA-Z_][a-zA-Z0-9_./:@+-]*|0|[1-9][0-9]{0,8}|"[\w./:@+-]*"|'[\w./:@+-]*'))?$"#).unwrap()
-    });
-    if super::reviewable(text.as_bytes()) {
-        return None;
-    }
-    for line in text.lines().map(str::trim) {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let fields = ENTRY.captures(line)?;
-        // Helm reads YAML 1.1. A boolean key can even rename a field in the JSON conversion.
-        for field in fields.iter().skip(1).flatten() {
-            if matches!(
-                field.as_str().to_ascii_lowercase().as_str(),
-                "y" | "n" | "yes" | "no" | "on" | "off" | "true" | "false" | "null"
-            ) {
-                return None;
-            }
-        }
-    }
-    mapping(text)
-}
-
 /// Whether Go can't decode the first YAML document into a map because of a template action.
 /// Unquoted, `{{` is a flow map whose first key is another map and `{{- ` a syntax error. In
 /// `"{{ include "name" . }}"`, the second quote ends the string. With `syntax`, only count errors
@@ -193,121 +152,391 @@ pub(super) fn undecodable(text: &str, syntax: bool) -> bool {
     false
 }
 
-fn render(
-    text: &str,
-    values: &Value,
-    name: &str,
-    file: &str,
-    budget: &mut usize,
-) -> Option<String> {
-    static ACTION: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^ *\.Values((?:\.[a-zA-Z_][a-zA-Z_0-9]*)+) *$").unwrap());
-    let text = text.trim_start();
-    let text = text.strip_prefix("---\n").unwrap_or(text).trim_start();
-    if text.contains(['\r', '\0', '\u{feff}', '\\'])
-        || text.contains("<no value>")
-        || text
-            .lines()
-            .any(|l| l.starts_with("---") || l.starts_with("..."))
-        // Trivy also reads the original as Kubernetes, which wins at the same path.
-        || !undecodable(text, false)
-    {
-        return None;
-    }
-    let mut out = format!("# Source: {name}/templates/{file}\n");
-    *budget = budget.checked_sub(text.len() + out.len())?;
-    let mut rest = text;
-    while let Some((before, tail)) = rest.split_once("{{") {
-        let (expr, after) = tail.split_once("}}")?;
-        let fields = ACTION.captures(expr)?;
-        let mut v = values;
-        for field in fields[1][1..].split('.') {
-            v = v.get(field)?;
-        }
-        let value = match v {
-            Value::String(s) if !s.is_empty() && s.len() <= 4096 => s.clone(),
-            Value::Number(n) if n.is_u64() => n.to_string(),
-            _ => return None,
-        };
-        *budget = budget.checked_sub(value.len())?;
-        out.push_str(before);
-        out.push_str(&value);
-        rest = after;
-    }
-    out.push_str(rest);
-    if out.contains("helm.sh/hook")
-        || out.contains("trivy:")
-        || out.contains("tfsec:")
-        || out.lines().any(|l| l.starts_with("---"))
-    {
-        return None;
-    }
-    Some(out)
+/// The files Trivy passes to Helm. Templates can't read any others.
+fn visible(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".tpl", ".json", ".yml", ".yaml", ".tar", ".tgz", ".tar.gz"]
+        .iter()
+        .any(|e| lower.ends_with(e))
+        || lower.rsplit('/').next() == Some(".helmignore")
 }
 
-fn decode(ctx: &Context, dir: &Path) -> Option<(Vec<String>, Decoded)> {
-    let root = Path::new(&ctx.input).join(dir);
+fn metadata(source: &str) -> Run<BTreeMap<String, V>> {
+    const FIELDS: [(&str, &str); 12] = [
+        ("name", "Name"),
+        ("home", "Home"),
+        ("version", "Version"),
+        ("description", "Description"),
+        ("icon", "Icon"),
+        ("apiVersion", "APIVersion"),
+        ("condition", "Condition"),
+        ("tags", "Tags"),
+        ("appVersion", "AppVersion"),
+        ("kubeVersion", "KubeVersion"),
+        ("type", "Type"),
+        ("deprecated", "Deprecated"),
+    ];
+    const LISTS: [(&str, &str); 4] = [
+        ("sources", "Sources"),
+        ("keywords", "Keywords"),
+        ("maintainers", "Maintainers"),
+        ("dependencies", "Dependencies"),
+    ];
+    // Helm turns every space into a plain one and drops characters it can't print.
+    fn string(v: Option<&V>) -> Run<V> {
+        Ok(text(match v {
+            None | Some(V::Null) => String::new(),
+            Some(V::Str(s)) if s.chars().all(|c| c == '\n' || !c.is_control()) => {
+                s.replace(|c: char| c.is_whitespace(), " ")
+            }
+            Some(V::Bool(b)) => b.to_string(),
+            Some(v @ V::Float(f)) if f.abs() < 1e5 && v.show()?.len() <= 6 => v.show()?,
+            _ => return Err(Stop::Unsure),
+        }))
+    }
+    let V::Map(chart) = value::read(source)? else {
+        return Err(Stop::Unsure);
+    };
+    let chart = chart.borrow();
+    // Go matches JSON fields without regard to case, with some non-ASCII folding.
+    let known = || {
+        FIELDS
+            .iter()
+            .chain(&LISTS)
+            .map(|(k, _)| *k)
+            .chain(["annotations"])
+    };
+    if chart
+        .keys()
+        .any(|k| !k.is_ascii() || known().any(|f| f != k && f.eq_ignore_ascii_case(k)))
+    {
+        return Err(Stop::Unsure);
+    }
+    // Trivy reads the release name itself, in YAML 1.2: `Y` is `true` to Helm and `Y` to Trivy.
+    if !matches!(chart.get("name"), Some(V::Str(_))) {
+        return Err(Stop::Unsure);
+    }
+    let mut out = BTreeMap::new();
+    for (key, name) in FIELDS {
+        out.insert(name.into(), string(chart.get(key))?);
+    }
+    out.insert(
+        "Deprecated".into(),
+        match chart.get("deprecated") {
+            None | Some(V::Null) => V::Bool(false),
+            Some(V::Bool(b)) => V::Bool(*b),
+            _ => return Err(Stop::Unsure),
+        },
+    );
+    for (key, name) in LISTS {
+        let empty = Rc::default();
+        let items = match chart.get(key) {
+            None | Some(V::Null) => &empty,
+            Some(V::List(l)) => l,
+            _ => return Err(Stop::Unsure),
+        };
+        let items = items
+            .iter()
+            .map(|item| match (key, item) {
+                ("maintainers", V::Map(m)) => {
+                    let m = m.borrow();
+                    if m.keys()
+                        .any(|k| !matches!(k.as_str(), "name" | "email" | "url"))
+                    {
+                        return Err(Stop::Unsure);
+                    }
+                    Ok(map(BTreeMap::from([
+                        ("Name".into(), string(m.get("name"))?),
+                        ("Email".into(), string(m.get("email"))?),
+                        ("URL".into(), string(m.get("url"))?),
+                    ])))
+                }
+                ("sources" | "keywords", V::Str(_)) => string(Some(item)),
+                _ => Err(Stop::Unsure),
+            })
+            .collect::<Run<_>>()?;
+        out.insert(name.into(), V::List(Rc::new(items)));
+    }
+    let annotations = match chart.get("annotations") {
+        // A nil map of strings, which prints and marshals differently from an empty one.
+        None | Some(V::Null) => V::Opaque,
+        Some(V::Map(m)) if m.borrow().values().all(|v| matches!(v, V::Str(_))) => V::Map(m.clone()),
+        _ => return Err(Stop::Unsure),
+    };
+    out.insert("Annotations".into(), annotations);
+    out.insert("IsRoot".into(), V::Bool(true));
+
+    let field = |name: &str| out[name].show();
+    let name = field("Name")?;
+    let label = !name.is_empty()
+        && name.len() <= 53
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    let version = field("Version")?;
+    if !label
+        || !matches!(field("APIVersion")?.as_str(), "v1" | "v2")
+        || !matches!(field("Type")?.as_str(), "" | "application")
+        || semver::Version::parse(&version).is_err()
+    {
+        return Err(Stop::Unsure);
+    }
+    let kube = field("KubeVersion")?;
+    if !kube.is_empty() && !exec::compatible(&kube, exec::KUBE_VERSION)? {
+        return Err(Stop::Fails);
+    }
+    Ok(out)
+}
+
+/// Helm drops null defaults, but keeps the ones inside lists.
+fn without_nulls(value: V) -> V {
+    match value {
+        V::Map(m) => map(m
+            .borrow()
+            .iter()
+            .filter(|(_, v)| !v.is_nil())
+            .map(|(k, v)| (k.clone(), without_nulls(v.clone())))
+            .collect()),
+        v => v,
+    }
+}
+
+/// Renders a chart from its visible files, with its default values as Trivy does. Returns each
+/// manifest with the template it comes from.
+fn render(files: &BTreeMap<String, String>) -> Run<Vec<(String, String)>> {
+    let chart = metadata(files.get("Chart.yaml").ok_or(Stop::Unsure)?)?;
+    let name = chart["Name"].show()?;
+    let values = match files
+        .get("values.yaml")
+        .map(|s| value::read(s))
+        .transpose()?
+    {
+        None | Some(V::Null) => map(BTreeMap::new()),
+        Some(v @ V::Map(_)) => without_nulls(v),
+        Some(_) => return Err(Stop::Unsure),
+    };
+    // Helm checks the values before it renders, but a chart that fails either way is skipped.
+    let accepted = match files.get("values.schema.json") {
+        Some(source) => schema::valid(source, &values),
+        None => Ok(true),
+    };
+    let mut names: Vec<&String> = files
+        .keys()
+        .filter(|p| p.starts_with("templates/"))
+        .collect();
+    names.sort_by_key(|p| Reverse((p.matches('/').count(), *p)));
+    let mut templates = parse::Templates::new();
+    for path in &names {
+        let body = parse::parse(&files[*path], &mut templates)?;
+        if templates.insert(format!("{name}/{path}"), body).is_some() {
+            return Err(Stop::Unsure);
+        }
+    }
+    let root = BTreeMap::from([
+        ("Chart".into(), map(chart)),
+        ("Files".into(), V::Files),
+        ("Capabilities".into(), V::Capabilities),
+        ("Values".into(), values),
+        ("Subcharts".into(), map(BTreeMap::new())),
+        (
+            "Release".into(),
+            map(BTreeMap::from([
+                ("Name".into(), text(name.as_str())),
+                ("Namespace".into(), text("")),
+                ("IsUpgrade".into(), V::Bool(false)),
+                ("IsInstall".into(), V::Bool(true)),
+                ("Revision".into(), V::Int(1)),
+                ("Service".into(), text("Helm")),
+            ])),
+        ),
+    ]);
+    let V::Map(root) = map(root) else {
+        unreachable!()
+    };
+    let paths: Vec<String> = files.keys().cloned().collect();
+    let mut typed = vec![root.clone()];
+    if let Some(V::Map(values)) = root.borrow().get("Values") {
+        typed.push(values.clone());
+    }
+    let mut machine = exec::Machine {
+        templates: &templates,
+        files: &paths,
+        typed,
+        steps: 2_000_000,
+        bytes: 64 << 20,
+    };
+    let mut out = Vec::new();
+    // Templates share their values, and can change them.
+    for path in names {
+        if path.rsplit('/').next().is_some_and(|f| f.starts_with('_')) {
+            continue;
+        }
+        let full = format!("{name}/{path}");
+        root.borrow_mut().insert(
+            "Template".into(),
+            map(BTreeMap::from([
+                ("Name".into(), text(full.as_str())),
+                ("BasePath".into(), text(format!("{name}/templates"))),
+            ])),
+        );
+        let body = machine.run(&templates[&full], &V::Map(root.clone()), 0)?;
+        let body = body.replace("<no value>", "");
+        let mut docs = split(&body);
+        // Trivy keeps one of several equal results for a file.
+        let mut seen = BTreeSet::new();
+        docs.retain(|doc| seen.insert(doc.trim_end().to_owned()));
+        for doc in docs {
+            // Helm keeps hooks out of the manifests that Trivy reads.
+            if doc.contains("helm.sh/hook") && hook(&value::read(&doc)?)? {
+                continue;
+            }
+            out.push((path.clone(), format!("# Source: {full}\n{doc}\n")));
+        }
+    }
+    if accepted? { Ok(out) } else { Err(Stop::Fails) }
+}
+
+fn hook(doc: &V) -> Run<bool> {
+    let mut value = doc.clone();
+    for name in ["metadata", "annotations", "helm.sh/hook"] {
+        value = match &value {
+            V::Map(m) => match m.borrow().get(name) {
+                None | Some(V::Null) => return Ok(false),
+                Some(v) => v.clone(),
+            },
+            _ => return Err(Stop::Unsure),
+        };
+    }
+    Ok(true)
+}
+
+/// Splits rendered text the way Helm does, even at `---` with more text after it.
+fn split(text: &str) -> Vec<String> {
+    let mut docs = vec![String::new()];
+    for line in text.split_inclusive('\n') {
+        match line.strip_prefix("---") {
+            Some(rest) => docs.push(rest.trim_start_matches([' ', '\t']).to_owned()),
+            None => docs.last_mut().unwrap().push_str(line),
+        }
+    }
+    docs.retain(|d| !d.trim().is_empty());
+    docs.iter().map(|d| d.trim_start().to_owned()).collect()
+}
+
+fn load(root: &Path) -> Option<BTreeMap<String, String>> {
     if root.canonicalize().ok()? != root {
         return None;
     }
-    let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-    let mut remaining = 256usize;
-    for entry in fs::read_dir(&root).ok()? {
-        remaining = remaining.checked_sub(1)?;
-        let entry = entry.ok()?;
-        let ty = entry.file_type().ok()?;
-        match entry.file_name().to_str()? {
-            "Chart.yaml" | "values.yaml" | "README.md" | ".helmignore" if ty.is_file() => (),
-            "templates" | ".git" if ty.is_dir() => (),
-            _ => return None,
+    let mut files = BTreeMap::new();
+    let mut dirs = vec![root.to_owned()];
+    let (mut entries, mut bytes) = (20_000usize, 4u64 << 20);
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).ok()? {
+            entries = entries.checked_sub(1)?;
+            let entry = entry.ok()?;
+            let kind = entry.file_type().ok()?;
+            let path = entry.path();
+            let name = path.strip_prefix(root).ok()?.to_str()?.to_owned();
+            if kind.is_dir() {
+                if entry.file_name() != ".git" {
+                    dirs.push(path);
+                }
+                continue;
+            }
+            if !visible(&name) {
+                continue;
+            }
+            // Trivy takes the first file with this suffix for the chart's own.
+            if !kind.is_file()
+                || name.ends_with("Chart.yaml") && name != "Chart.yaml"
+                || name.starts_with("charts/")
+                || name == "requirements.yaml"
+            {
+                return None;
+            }
+            let read = matches!(
+                name.as_str(),
+                "Chart.yaml" | "values.yaml" | "values.schema.json"
+            ) || name.starts_with("templates/");
+            let data = if read {
+                let data = crate::regular_file(&path).ok()?;
+                let mut text = String::new();
+                let limit = bytes.min(512 << 10);
+                io::Read::read_to_string(&mut io::Read::take(data, limit + 1), &mut text).ok()?;
+                if text.len() as u64 > limit {
+                    return None;
+                }
+                bytes -= text.len() as u64;
+                text
+            } else {
+                String::new()
+            };
+            files.insert(name, data);
         }
     }
-    let mut bytes = 2 << 20;
-    let mut read = |file: &Path| {
-        if file.canonicalize().ok()? != file {
-            return None;
-        }
-        let data = crate::evidence(file, std::cmp::min(bytes, 256 << 10)).ok()?;
-        bytes -= data.len() as u64;
-        String::from_utf8(data).ok()
+    Some(files)
+}
+
+fn decode(ctx: &Context, dir: &Path, native: &[String]) -> Option<(Vec<String>, Decoded)> {
+    let files = load(&Path::new(&ctx.input).join(dir))?;
+    let manifests = match render(&files) {
+        Ok(manifests) => manifests,
+        Err(Stop::Fails) => Vec::new(),
+        Err(Stop::Unsure) => return None,
     };
-    let name = chart_name(&read(&root.join("Chart.yaml"))?)?;
-    let values = values(&read(&root.join("values.yaml"))?)?;
-    let mut data = Decoded::default();
-    let mut paths = Vec::new();
-    let mut events = 250_000;
-    let mut documents = 256;
-    let mut output = 4 << 20;
-    for entry in fs::read_dir(root.join("templates")).ok()? {
-        remaining = remaining.checked_sub(1)?;
-        let entry = entry.ok()?;
-        let file = entry.file_name().into_string().ok()?;
-        if Instant::now() >= deadline
-            || !entry.file_type().ok()?.is_file()
-            || !super::literal(&file)
-            || file.starts_with('_')
-            || !(file.ends_with(".yaml") || file.ends_with(".yml"))
-        {
+    let (mut events, mut documents) = (250_000, 1024);
+    let mut rendered: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for (path, text) in manifests {
+        let comment = |l: &str| l.trim().is_empty() || l.starts_with('#');
+        if text.lines().all(comment) {
+            continue;
+        }
+        if text.contains("trivy:") || text.contains("tfsec:") {
             return None;
         }
-        let text = render(&read(&entry.path())?, &values, &name, &file, &mut output)?;
         let (docs, _, _) = yaml::parse(&text, &mut events, &mut documents)?;
         if docs.len() != 1 {
             return None;
         }
-        paths.push(dir.join("templates").join(file).to_str()?.to_owned());
+        let path = dir.join(path).to_str()?.to_owned();
+        if !super::literal(&path) || !(path.ends_with(".yaml") || path.ends_with(".yml")) {
+            return None;
+        }
+        // Trivy also reads the original as Kubernetes when it can, and keeps that result.
+        if !native.contains(&path) {
+            rendered.entry(path).or_default().extend(docs);
+        }
+    }
+    let mut data = Decoded::default();
+    let mut paths = Vec::new();
+    for (path, docs) in rendered {
+        paths.push(path);
         data.files.push(Some(docs));
         data.inert.push(false);
     }
     Some((paths, data))
 }
 
-pub(super) fn check(ctx: &Context, dir: &Path) -> Option<Vec<Finding>> {
+/// Checks a chart's rendered manifests, given the files that Rust checked as they are.
+pub(super) fn check(ctx: &Context, dir: &Path, native: &[String]) -> Option<Vec<Finding>> {
     if std::env::var_os("PAIKATA_DECODE_BIN").is_some() {
         return None;
     }
-    let (paths, mut data) = decode(ctx, dir)?;
+    let (paths, mut data) = decode(ctx, dir, native)?;
     data.rules = super::policies()?;
+    // It also compares their messages, which Rust doesn't have.
+    for docs in data.files.iter().flatten().filter(|docs| docs.len() > 1) {
+        let mut seen = BTreeSet::new();
+        for doc in docs {
+            let hits = super::pods::checks(std::slice::from_ref(doc), &data.rules, true, None);
+            let hits: BTreeSet<_> = hits.ok()?.into_iter().collect();
+            if hits.into_iter().any(|hit| !seen.insert(hit)) {
+                return None;
+            }
+        }
+    }
     let count = paths.len();
     // Leave nonroot and private empty: Paikata's source exceptions use the original file.
     let result = super::evaluate(ctx, paths, data).ok()?;
@@ -331,23 +560,35 @@ fn a_chart_is_checked_as_a_unit_at_its_original_paths() {
     let source = "apiVersion: v1\nkind: Pod\nmetadata: {name: {{ .Values.app.name }}}\nspec:\n  containers:\n  - name: app\n    image: app:1\n";
     let path = templates.join("pod.yaml");
     fs::write(&path, source).unwrap();
-    let super::Plan::Native {
-        chart: Some(dir),
-        paths,
-        ..
-    } = super::plan(root.path()).unwrap()
-    else {
+    let super::Plan::Native { charts, paths, .. } = super::plan(root.path()).unwrap() else {
         panic!("chart not discovered")
     };
-    assert!(paths.is_empty());
-    let (paths, data) = decode(&ctx, &dir).unwrap();
+    // Chart files get the raw checks as well.
+    assert_eq!(
+        paths,
+        [
+            "release/Chart.yaml",
+            "release/templates/pod.yaml",
+            "release/values.yaml"
+        ]
+    );
+    let [dir] = charts.as_slice() else {
+        panic!("one chart")
+    };
+    let (paths, data) = decode(&ctx, dir, &[]).unwrap();
     assert_eq!(paths, ["release/templates/pod.yaml"]);
     let doc = &data.files[0].as_ref().unwrap()[0];
     assert_eq!(doc["metadata"]["name"], "demo");
     assert_eq!(doc["spec"]["containers"][0]["__defsec_metadata"], 7);
     assert_eq!(fs::read_to_string(path).unwrap(), source);
-    fs::write(templates.join("other.yaml"), "{{ include \"shared\" . }}").unwrap();
-    assert!(decode(&ctx, &dir).is_none());
+    // Trivy's own reading of the file wins.
+    let native = ["release/templates/pod.yaml".to_owned()];
+    assert!(decode(&ctx, dir, &native).unwrap().0.is_empty());
+    fs::write(templates.join("other.yaml"), "a: {{ randAlphaNum 8 }}").unwrap();
+    assert!(decode(&ctx, dir, &[]).is_none());
+    // Helm skips a chart with an error in any template.
+    fs::write(templates.join("zz.yaml"), "{{ include \"missing\" . }}").unwrap();
+    assert!(decode(&ctx, dir, &[]).unwrap().0.is_empty());
 }
 
 #[test]
@@ -439,32 +680,181 @@ fn only_charts_with_provably_missing_dependencies_are_dropped() {
     assert_eq!(left(&["c"]), 1);
 }
 
+#[cfg(test)]
+fn rendered(values: &str, template: &str) -> Run<String> {
+    let files = BTreeMap::from([
+        (
+            "Chart.yaml".to_owned(),
+            "apiVersion: v2\nname: demo\nversion: 1.0.0\nappVersion: 2.0\n".to_owned(),
+        ),
+        ("values.yaml".to_owned(), values.to_owned()),
+        (
+            "templates/_helpers.tpl".to_owned(),
+            "{{- define \"name\" -}}\n{{ .Release.Name | trunc 63 }}\n{{- end }}\n".to_owned(),
+        ),
+        ("templates/a.yaml".to_owned(), template.to_owned()),
+    ]);
+    let docs = render(&files)?;
+    Ok(docs
+        .iter()
+        .map(|(_, d)| d.split_once('\n').unwrap().1.trim_end())
+        .collect::<Vec<_>>()
+        .join("|"))
+}
+
+/// Expected text from Trivy 0.77.0's Helm.
 #[test]
-fn unquoted_values_keep_rendered_lines_and_ambiguous_charts_decline() {
-    let data = values("app:\n  name: demo\n  replicas: 2\n").unwrap();
-    let input = "---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: {{ .Values.app.name }}\n";
-    let run = |s: &str| render(s, &data, "demo", "pod.yaml", &mut 1024);
-    assert_eq!(
-        run(input).unwrap(),
-        "# Source: demo/templates/pod.yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: demo\n"
-    );
-    for expr in [
-        "\"{{ .Values.app.name }}\"",
-        "{{ .Values.missing }}",
-        "{{ .Values.app.name | quote }}",
-        "{{ include \"demo\" . }}",
-        "{{ .Values.app.name }}\n---\n{}",
+fn templates_render_as_in_helm() {
+    let values = "big: 1000000\nport: 8080\nhalf: 0.5\nenabled: on\nempty: {}\nnone: null\nlist: [a, 1]\nmap: {b: 'yes', a10: 1, a9: x, tag: \"1.10\"}\n";
+    for (template, expected) in [
+        (
+            "a: {{ .Values.big }} {{ .Values.port }} {{ int .Values.big }}",
+            "a: 1e+06 8080 1000000",
+        ),
+        (
+            "a: {{ .Values.half | quote }}\nb: {{ .Chart.AppVersion }}",
+            "a: \"0.5\"\nb: 2",
+        ),
+        (
+            "a: {{ .Values.none }}{{ .Values.missing | quote }}b",
+            "a: b",
+        ),
+        ("a: \"{{ .Values.missing }}\"", "a: \"\""),
+        ("a: {{ (.Values.missing).deep | default \"d\" }}", "a: d"),
+        (
+            "a:{{ toYaml .Values.map | nindent 2 }}",
+            "a:\n  a9: x\n  a10: 1\n  b: \"yes\"\n  tag: \"1.10\"",
+        ),
+        (
+            "a: {{ toJson .Values.list }}\nb: {{ len .Values.empty }}",
+            "a: [\"a\",1]\nb: 0",
+        ),
+        (
+            "a: {{ include \"name\" . }}-x\n\n{{- if .Values.enabled }}\nb: 1\n{{- else }}\nc: 1\n{{- end }}",
+            "a: demo-x\nb: 1",
+        ),
+        (
+            "{{- range $k, $v := .Values.map }}\n{{ $k }}: {{ $v }}\n{{- end }}",
+            "a10: 1\na9: x\nb: yes\ntag: 1.10",
+        ),
+        (
+            "{{- $x := 1 }}{{ range list 1 2 3 }}{{ $x = . }}{{ if eq . 2 }}{{ break }}{{ end }}{{ end }}a: {{ $x }}",
+            "a: 2",
+        ),
+        (
+            "a: {{ tpl \"{{ .Release.Name }}\" . }} {{ printf \"%s-%d\" \"x\" 3 }}",
+            "a: demo x-3",
+        ),
+        (
+            "a: {{ semverCompare \">=1.19-0\" .Capabilities.KubeVersion.Version }} {{ .Capabilities.APIVersions.Has \"policy/v1beta1\" }}",
+            "a: true true",
+        ),
+        (
+            "{{ $_ := set .Values \"new\" 1 }}a: {{ .Values.new }}{{/* c */ -}}\n",
+            "a: 1",
+        ),
+        (
+            "a: 1\n--- # two\nb: 1\n---\n# only a comment\n---\n\n",
+            "a: 1|# two\nb: 1|# only a comment",
+        ),
+        (
+            "a: 1\n---\nmetadata: {annotations: {\"helm.sh/hook\": test}}\n---\nb: 1",
+            "a: 1|b: 1",
+        ),
     ] {
-        assert!(run(&input.replace("{{ .Values.app.name }}", expr)).is_none());
+        assert_eq!(
+            rendered(values, template).as_deref(),
+            Ok(expected),
+            "{template}"
+        );
     }
-    for s in [
-        "app: yes",
+}
+
+#[test]
+fn only_certain_errors_skip_a_chart() {
+    let values = "a: 1\ns: x\nnone: null\nlist: [null]\n";
+    for template in [
+        "{{ required \"m\" .Values.missing }}",
+        "{{ fail \"m\" }}",
+        "{{ .Values.missing.deep }}",
+        "{{ .Values.a.b }}",
+        "{{ include \"missing\" . }}",
+        "{{ trunc 3 .Values.a }}",
+        "{{ if eq .Values.a \"1\" }}{{ end }}",
+        "{{ range .Values.list }}{{ .x }}{{ end }}",
+    ] {
+        assert_eq!(rendered(values, template), Err(Stop::Fails), "{template}");
+    }
+    for template in [
+        // Random, or not modelled.
+        "{{ randAlphaNum 8 }}",
+        "{{ now }}",
+        "{{ .Files.Get \"values.yaml\" }}",
+        "{{ .Capabilities.HelmVersion }}",
+        "{{ keys .Values }}",
+        "{{ dig \"a\" \"b\" .Values }}",
+        // Go rejects these when it parses.
+        "{{ if false }}{{ unknown }}{{ end }}",
+        "{{ if false }}{{ $undefined }}{{ end }}",
+        "{{ if true }}",
+        "{{ .Values.a",
+        "{{ define \"name\" }}{{ end }}",
+        // Unbounded work.
+        "{{ define \"loop\" }}{{ include \"loop\" . }}{{ end }}{{ include \"loop\" . }}",
+        "{{ range until 10000 }}{{ range until 10000 }}{{ end }}{{ end }}",
+        "{{ $s := \"xxxxxxxxxxxxxxxx\" }}{{ range until 60 }}{{ $s = print $s $s }}{{ end }}",
+        "{{ $_ := set .Values \"self\" .Values }}{{ toYaml .Values }}",
+    ] {
+        assert_eq!(rendered(values, template), Err(Stop::Unsure), "{template}");
+    }
+    let named = |name: &str| {
+        let chart = format!("apiVersion: v2\nname: {name}\nversion: 1.0.0\n");
+        render(&BTreeMap::from([("Chart.yaml".to_owned(), chart)]))
+    };
+    assert_eq!(named("demo"), Ok(Vec::new()));
+    assert_eq!(named("Y"), Err(Stop::Unsure));
+    for values in [
         "a: 010",
-        "app: &a test",
-        "app: [a]",
+        "a: &x 1",
         "a: 1\na: 2",
+        "a: 2024-01-02",
+        "a: 1e3",
+        "- a",
+        "a: !!str 1",
     ] {
-        assert!(values(s).is_none());
+        assert_eq!(rendered(values, "a: 1"), Err(Stop::Unsure), "{values}");
     }
-    assert!(render(input, &data, "demo", "pod.yaml", &mut 5).is_none());
+}
+
+#[test]
+fn schemas_must_be_understood_completely() {
+    let valid = |rules: &str, values: &str| {
+        let source = format!(
+            "{{\"$schema\": \"http://json-schema.org/draft-07/schema#\", \"definitions\": {{\"port\": {{\"type\": \"integer\", \"maximum\": 65535}}}}, {rules}}}"
+        );
+        schema::valid(&source, &value::read(values).unwrap())
+    };
+    let port = "\"type\": \"object\", \"required\": [\"port\"], \"properties\": {\"port\": {\"$ref\": \"#/definitions/port\"}}, \"additionalProperties\": false";
+    assert_eq!(valid(port, "port: 80"), Ok(true));
+    for values in [
+        "port: 80.5",
+        "port: 70000",
+        "port: '80'",
+        "{}",
+        "port: 80\nother: 1",
+    ] {
+        assert_eq!(valid(port, values), Ok(false), "{values}");
+    }
+    let either =
+        "\"properties\": {\"a\": {\"oneOf\": [{\"type\": \"string\"}, {\"enum\": [1, \"x\"]}]}}";
+    assert_eq!(valid(either, "a: z"), Ok(true));
+    assert_eq!(valid(either, "a: x"), Ok(false));
+    for rules in [
+        "\"properties\": {\"a\": {\"format\": \"uri\"}}",
+        "\"properties\": {\"a\": {\"$ref\": \"https://example.com/s.json\"}}",
+        "\"properties\": {\"unused\": {\"type\": \"text\"}}",
+        "\"patternProperties\": {}",
+    ] {
+        assert_eq!(valid(rules, "a: 1"), Err(Stop::Unsure), "{rules}");
+    }
 }

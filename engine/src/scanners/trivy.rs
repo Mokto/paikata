@@ -115,7 +115,7 @@ pub(crate) enum Plan {
     Skip,
     Native {
         paths: Vec<String>,
-        chart: Option<std::path::PathBuf>,
+        charts: Vec<std::path::PathBuf>,
         mixed: bool,
         manifests: usize,
         // A Dockerfile left for Trivy joins its batch, and one failing policy drops results for all.
@@ -328,6 +328,21 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         paths.append(&mut json);
     }
     mixed |= !json.is_empty();
+    let in_project = |p: &String| Path::new(p).ancestors().any(|dir| projects.contains(dir));
+    let nested = |dir: &std::path::PathBuf| {
+        projects
+            .iter()
+            .any(|other| other != dir && other.starts_with(dir))
+    };
+    // Rust can check charts along with their raw files if nothing else needs Trivy.
+    let mut charts = Vec::new();
+    if !mixed
+        && projects.len() <= 256
+        && !projects.iter().any(nested)
+        && !paths.iter().any(|p| terraform_input(p) && in_project(p))
+    {
+        charts.extend(projects.iter().cloned());
+    }
     // Never split a Terraform module or remove chart/Ansible inputs from Trivy.
     let count = paths.len();
     paths.retain(|p| {
@@ -335,7 +350,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             || !p.split('/').any(|s| {
                 s.starts_with('.') || s.ends_with("override.tf") || s.ends_with("override.tofu")
             }))
-            && !Path::new(p).ancestors().any(|dir| projects.contains(dir))
+            && (!charts.is_empty() || !in_project(p))
     });
     if paths.iter().filter(|p| terraform_input(p)).count() != terraform_inputs
         || (terraform_inputs != 0
@@ -346,24 +361,18 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         paths.retain(|p| !terraform_input(p));
         mixed = true;
     }
-    let chart = if !mixed && projects.len() == 1 {
-        projects
-            .first()
-            .filter(|dir| {
-                fs::symlink_metadata(root.join(dir).join("values.yaml")).is_ok_and(|m| m.is_file())
-            })
-            .cloned()
-    } else {
-        None
-    };
+    if mixed || paths.len() != count {
+        charts.clear();
+        paths.retain(|p| !in_project(p));
+    }
     mixed |= !projects.is_empty() || paths.len() != count;
-    let plan = if paths.is_empty() && chart.is_none() {
+    let plan = if paths.is_empty() && charts.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
         paths.sort_unstable();
         Plan::Native {
             paths,
-            chart,
+            charts,
             mixed,
             manifests,
             docker_mixed,
@@ -574,8 +583,14 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     );
     fs::write(dir.join("Chart.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, .. } if paths == ["*.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, charts, mixed: true, .. } if paths == ["*.yaml", "nested/Chart.yaml", "nested/package-lock.json", "nested/pod.yaml"] && charts == [std::path::PathBuf::from("nested")])
     );
+    // Any other input for Trivy takes the whole chart along.
+    fs::write(dir.join("main.tf"), "").unwrap();
+    assert!(
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, charts, mixed: true, .. } if paths == ["*.yaml"] && charts.is_empty())
+    );
+    fs::remove_file(dir.join("main.tf")).unwrap();
     fs::write(&lock, "{").unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
 }
@@ -875,16 +890,16 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
 }
 
 pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
-    let (paths, chart, mut mixed, manifests, docker_mixed, no_ansible) = match plan {
+    let (paths, charts, mut mixed, manifests, docker_mixed, no_ansible) = match plan {
         Plan::Skip => return Ok(()),
         Plan::Native {
             paths,
-            chart,
+            charts,
             mixed,
             manifests,
             docker_mixed,
             no_ansible,
-        } => (paths, chart, mixed, manifests, docker_mixed, no_ansible),
+        } => (paths, charts, mixed, manifests, docker_mixed, no_ansible),
         Plan::Trivy => {
             ctx.cli.fallback("config", "plan");
             return fallback(ctx, report, &[], true);
@@ -906,10 +921,13 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
     }
     let complete = native.handled.len() + native.inert == count;
     if complete
-        && let Some(dir) = chart
-        && let Some(findings) = helm::check(ctx, &dir)
+        && !charts.is_empty()
+        && let Some(findings) = charts
+            .iter()
+            .map(|dir| helm::check(ctx, dir, &native.handled))
+            .collect::<Option<Vec<_>>>()
     {
-        native.findings.extend(findings);
+        native.findings.extend(findings.into_iter().flatten());
         native.findings.sort_by(|a, b| a.file.cmp(&b.file));
         mixed = false;
     }
@@ -935,9 +953,13 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
     {
         native.handled.retain(|p| !dockerfile(p));
     }
-    // Trivy reads skip-files as patterns, so it rescans files with other names itself.
-    let (handled, mut rescanned): (Vec<_>, Vec<_>) =
-        native.handled.into_iter().partition(|p| literal(p));
+    // Trivy reads skip-files as patterns, so it rescans files with other names itself. It also needs
+    // every file of a chart.
+    let in_chart = |p: &String| charts.iter().any(|dir| Path::new(p).starts_with(dir));
+    let (handled, mut rescanned): (Vec<_>, Vec<_>) = native
+        .handled
+        .into_iter()
+        .partition(|p| literal(p) && !in_chart(p));
     rescanned.extend(all_dockers.into_iter().filter(|p| !handled.contains(p)));
     let mut findings = native.findings;
     findings.retain(|f| f.file.as_ref().is_none_or(|file| !rescanned.contains(file)));
