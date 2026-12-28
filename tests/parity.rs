@@ -336,6 +336,14 @@ fn recorded_findings_survive_job_boundaries() {
         "\nAKIAQ3EGRIP5TBCWH7KD\n",
     )
     .unwrap();
+    let packages = json!({
+        "node_modules/atez":{"version":"1.0.0"}, "node_modules/lodash":{"version":"4.17.10"}
+    });
+    let recorded = json!({"lockfileVersion":3, "packages":packages}).to_string();
+    let lock = root.join("checkout/package-lock.json");
+    for path in [&lock, &root.join("package-lock.json")] {
+        fs::write(path, &recorded).unwrap();
+    }
     let workflows = root.join("checkout/.github/workflows");
     fs::create_dir_all(&workflows).unwrap();
     fs::copy(&workflow, workflows.join("sample.yml")).unwrap();
@@ -369,7 +377,6 @@ fn recorded_findings_survive_job_boundaries() {
             .all(|f| f["upgrade"] == lodash["upgrade"])
     );
     let manifest = root.join("checkout/package.json");
-    let lock = root.join("checkout/package-lock.json");
     for (range, status, guidance) in [
         ("^4.17.10", "in_range", "declared range accepts"),
         (
@@ -380,14 +387,10 @@ fn recorded_findings_survive_job_boundaries() {
     ] {
         let declarations = json!({"dependencies":{"lodash":range}});
         fs::write(&manifest, declarations.to_string()).unwrap();
-        fs::write(
-            &lock,
-            json!({"lockfileVersion":3, "packages":{
-                "":declarations, "node_modules/lodash":{"version":"4.17.10"}
-            }})
-            .to_string(),
-        )
-        .unwrap();
+        let mut packages = packages.clone();
+        packages[""] = declarations;
+        let declared = json!({"lockfileVersion":3, "packages":packages});
+        fs::write(&lock, declared.to_string()).unwrap();
         let mut rows = replay(root, status, &["scan", "checkout"], &[]);
         for (row, original) in rows.iter_mut().zip(&scan) {
             if row["scope"] == "deps:fixture" {
@@ -409,7 +412,7 @@ fn recorded_findings_survive_job_boundaries() {
         assert_eq!(recheck, package_findings(&scan));
     }
     fs::remove_file(manifest).unwrap();
-    fs::remove_file(lock).unwrap();
+    fs::write(&lock, &recorded).unwrap();
     fs::write(root.join("fail-upgrade"), "").unwrap();
     let partial = replay(
         root,
@@ -456,6 +459,7 @@ fn recorded_findings_survive_job_boundaries() {
             fs::read(root.join("checkout/reports").join(file)).unwrap()
         );
     }
+    fs::remove_dir_all(root.join("checkout/reports")).unwrap();
     fs::write(root.join("fail-convert"), "").unwrap();
     assert_eq!(replay(root, "fallback", &["scan", "checkout"], &[]), scan);
     fs::remove_file(root.join("fail-convert")).unwrap();

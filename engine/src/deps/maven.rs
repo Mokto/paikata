@@ -60,13 +60,7 @@ struct Pom {
     properties: Properties,
     managed: Vec<Rc<Dependency>>,
     dependencies: Vec<Rc<Dependency>>,
-    /// Whether the file has only elements OSV-Scanner reads the same way.
-    simple: bool,
 }
-
-/// Coordinates only OSV-Scanner reports: the other scopes and optional dependencies. None when it
-/// may read the file differently.
-type OsvOnly = Option<Vec<(String, String)>>;
 
 /// A POM's own coordinates and dependencies, once its parents are merged.
 struct Project {
@@ -75,7 +69,6 @@ struct Project {
     licenses: Vec<String>,
     modules: Vec<String>,
     dependencies: Vec<Dependency>,
-    extra: OsvOnly,
 }
 
 pub(super) type Read<'a> = dyn FnMut(&Path) -> Option<String> + 'a;
@@ -113,16 +106,8 @@ fn fields<'a>(node: Node<'a, 'a>, names: &[&str]) -> Option<BTreeMap<&'a str, No
     Some(fields)
 }
 
-/// Whether every child is one of these and holds one piece of text.
-fn only(node: Node, names: &[&str]) -> bool {
-    children(node).all(|n| {
-        names.contains(&n.tag_name().name()) && n.children().count() == 1 && n.text().is_some()
-    })
-}
-
 fn parse(source: &str) -> Option<Pom> {
-    let equals = source.matches('=').count();
-    if equals > 4096 {
+    if source.matches('=').count() > 4096 {
         return None;
     }
     let doc = native::xml(source)?;
@@ -130,14 +115,6 @@ fn parse(source: &str) -> Option<Pom> {
     if !root.has_tag_name("project") {
         return None;
     }
-    let mut simple = equals <= 128
-        && !source.contains("<![CDATA[")
-        && root.attributes().all(|a| a.name() == "schemaLocation")
-        && !root.descendants().skip(1).any(|n| {
-            n.is_pi()
-                || n.attributes().len() != 0
-                || (n.is_element() && n.tag_name().namespace() != root.tag_name().namespace())
-        });
     let known = [
         "parent",
         "groupId",
@@ -150,16 +127,6 @@ fn parse(source: &str) -> Option<Pom> {
         "dependencies",
     ];
     let project = fields(root, &known)?;
-    simple &= children(root).all(|n| {
-        let name = n.tag_name().name();
-        !matches!(name, "parent" | "modules")
-            && (!matches!(name, "groupId" | "artifactId" | "version") || n.children().count() == 1)
-            && (known.contains(&name)
-                || matches!(
-                    name,
-                    "modelVersion" | "name" | "description" | "developers" | "url" | "packaging"
-                ))
-    });
     let get = |fields: &BTreeMap<&str, Node>, key: &str| {
         fields.get(key).map(|n| text(*n)).unwrap_or_default()
     };
@@ -212,14 +179,7 @@ fn parse(source: &str) -> Option<Pom> {
         .flat_map(|n| children(*n))
     {
         let (key, value) = (item.tag_name().name(), text(item));
-        simple &= item.children().count() == 1
-            && native::plain(key)
-            && !["env.", "project.", "pom."]
-                .iter()
-                .any(|p| key.starts_with(p))
-            && !matches!(key, "version" | "groupId" | "artifactId")
-            && native::plain(&value);
-        simple &= pom.properties.insert(key.into(), value.into()).is_none();
+        pom.properties.insert(key.into(), value.into());
     }
     let mut lines = source.match_indices('\n').map(|(i, _)| i).peekable();
     let mut line = 1;
@@ -230,10 +190,7 @@ fn parse(source: &str) -> Option<Pom> {
         line
     };
     let management = match project.get("dependencyManagement") {
-        Some(node) => {
-            simple &= children(*node).count() == 1;
-            fields(*node, &["dependencies"])?.remove("dependencies")
-        }
+        Some(node) => fields(*node, &["dependencies"])?.remove("dependencies"),
         None => None,
     };
     let mut lists = [
@@ -250,20 +207,6 @@ fn parse(source: &str) -> Option<Pom> {
                 item,
                 &["groupId", "artifactId", "version", "scope", "optional"],
             )?;
-            let names: &[&str] = if managed {
-                &["groupId", "artifactId", "version"]
-            } else {
-                &[
-                    "groupId",
-                    "artifactId",
-                    "version",
-                    "scope",
-                    "optional",
-                    "type",
-                ]
-            };
-            simple &= only(item, names)
-                && children(item).all(|n| n.tag_name().name() != "type" || text(n) == "jar");
             let optional = match get(&f, "optional").trim() {
                 "" | "0" | "f" | "F" | "false" | "FALSE" | "False" => false,
                 "1" | "t" | "T" | "true" | "TRUE" | "True" => true,
@@ -286,7 +229,6 @@ fn parse(source: &str) -> Option<Pom> {
             }
         }
     }
-    pom.simple = simple;
     Some(pom)
 }
 
@@ -562,7 +504,6 @@ impl Reader {
         if let Some(project) = self.projects.get(path) {
             return Some(project.clone());
         }
-        let raw = self.load(path, read)?;
         let pom = self.merge(path, 0, read)?;
         let props = self.properties(&pom)?;
         let expand = |s: &str| self.expand(s, &props, &[], 0);
@@ -584,7 +525,6 @@ impl Reader {
             }
         }
         let [group, artifact, version] = self.coordinates(&pom)?;
-        let mut extra = simple(&raw).then(Vec::new);
         let mut dependencies = Vec::new();
         for dep in &pom.dependencies {
             let mut dep = resolve(dep)?;
@@ -597,20 +537,7 @@ impl Reader {
                 }
                 dep.optional |= managed.optional;
             }
-            let known = !dep.version.is_empty()
-                && native::package("maven", &dep.name(), &dep.version, None, vec![]).is_some()
-                && matches!(
-                    dep.scope.as_str(),
-                    "" | "compile" | "runtime" | "test" | "provided" | "system"
-                );
-            if !known {
-                extra = None;
-            }
-            if dep.optional || !matches!(dep.scope.as_str(), "" | "compile" | "runtime") {
-                if let Some(extra) = &mut extra {
-                    extra.push((dep.name(), dep.version));
-                }
-            } else {
+            if !dep.optional && matches!(dep.scope.as_str(), "" | "compile" | "runtime") {
                 dependencies.push(dep);
             }
         }
@@ -621,7 +548,6 @@ impl Reader {
             licenses: pom.licenses.clone(),
             modules: pom.modules.clone(),
             dependencies,
-            extra,
         });
         self.projects.insert(path.into(), project.clone());
         Some(project)
@@ -633,13 +559,12 @@ impl Reader {
         path: &Path,
         limit: usize,
         read: &mut Read,
-    ) -> Option<(Vec<Package>, OsvOnly)> {
-        let extra = self.project(path, read)?.extra.clone();
+    ) -> Option<Vec<Package>> {
         let mut packages = Vec::new();
         let mut modules = BTreeMap::new();
         self.collect(path, path, limit, &mut modules, &mut packages, read)?;
         native::sort(&mut packages);
-        Some((packages, extra))
+        Some(packages)
     }
 
     fn collect(
@@ -783,34 +708,8 @@ fn package(
     Some(pkg)
 }
 
-/// Whether OSV-Scanner reads the same packages from a file without a parent.
-fn simple(pom: &Pom) -> bool {
-    let coordinates = [&pom.group, &pom.artifact, &pom.version];
-    let named = coordinates.iter().all(|v| native::plain(v));
-    let own = format!("{}:{}", pom.group, pom.artifact);
-    let version = |raw: &str| match raw.strip_prefix("${").and_then(|s| s.strip_suffix('}')) {
-        Some(key) => pom.properties.contains_key(key) || (named && key == "project.version"),
-        None => native::plain(raw),
-    };
-    let distinct = |list: &[Rc<Dependency>]| {
-        let mut names = BTreeSet::new();
-        list.iter().all(|d| {
-            native::plain(&d.group) && native::plain(&d.artifact) && names.insert(d.name())
-        })
-    };
-    pom.simple
-        && (named || coordinates.iter().all(|v| v.is_empty()))
-        && distinct(&pom.managed)
-        && distinct(&pom.dependencies)
-        && pom.managed.iter().all(|d| version(&d.version))
-        && pom
-            .dependencies
-            .iter()
-            .all(|d| d.name() != own && (d.version.is_empty() || version(&d.version)))
-}
-
 #[test]
-fn managed_versions_keep_the_declaration_lines_and_the_two_inventories() {
+fn managed_versions_keep_the_declaration_lines() {
     let xml = r#"<project>
 <groupId>app</groupId><artifactId>demo</artifactId><version>1.0</version>
 <properties><rev>2.14.1</rev></properties>
@@ -828,7 +727,7 @@ fn managed_versions_keep_the_declaration_lines_and_the_two_inventories() {
         let mut read = |_: &Path| Some(xml.to_owned());
         Reader::new(Path::new("/repo")).packages(Path::new(path), limit, &mut read)
     };
-    let (packages, extra) = parse(xml, 3).unwrap();
+    let packages = parse(xml, 3).unwrap();
     assert_eq!(packages.len(), 2);
     assert_eq!(packages[0].id.as_deref(), Some("app:demo:1.0::8a2448e7"));
     assert_eq!(packages[0].metadata["DependsOn"], json!([packages[1].id]));
@@ -837,7 +736,6 @@ fn managed_versions_keep_the_declaration_lines_and_the_two_inventories() {
         packages[1].metadata["Locations"],
         json!([{"StartLine":8,"EndLine":10}])
     );
-    assert_eq!(extra.unwrap(), [("test:runner".into(), "1.2".into())]);
     assert!(parse(xml, 1).is_none());
     for bad in [
         xml.replace("${rev}", "${env.VERSION}"),
@@ -858,8 +756,7 @@ fn parents_modules_and_versions_follow_trivy() {
     };
     let packages = |name: &str| {
         let mut read = |p: &Path| std::fs::read_to_string(p).ok();
-        let (packages, extra) = Reader::new(&root).packages(&root.join(name), 100, &mut read)?;
-        assert!(extra.is_none());
+        let packages = Reader::new(&root).packages(&root.join(name), 100, &mut read)?;
         let mut rows: Vec<_> = packages
             .iter()
             .map(|p| {

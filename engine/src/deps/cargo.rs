@@ -27,21 +27,11 @@ struct Crate {
     dependencies: Vec<String>,
 }
 
-pub(super) struct Inventory {
-    pub packages: Vec<Package>,
-    /// Every locked crate, and whether it came from crates.io.
-    pub locked: Vec<(String, String, bool)>,
-    /// Whether every crate is local or from crates.io, so OSV needs no source revision.
-    pub shared: bool,
-    /// The `Cargo.toml` files that describe this lock.
-    pub manifests: Vec<PathBuf>,
-}
-
 pub(super) fn parse(
     file: &Path,
     files: &[PathBuf],
     mut read: impl FnMut(&Path) -> Option<String>,
-) -> Option<Inventory> {
+) -> Option<Vec<Package>> {
     let text = read(file)?;
     if text.lines().any(|line| line.len() >= 65535) {
         return None;
@@ -53,17 +43,7 @@ pub(super) fn parse(
     }
     let mut ids = BTreeMap::new();
     let mut names = BTreeMap::new();
-    let mut locked = Vec::with_capacity(crates.len());
-    let mut shared = true;
     for (i, pkg) in crates.iter().enumerate() {
-        let registry = match pkg.source.as_deref() {
-            Some("registry+https://github.com/rust-lang/crates.io-index") => true,
-            None => false,
-            Some(_) => {
-                shared = false;
-                false
-            }
-        };
         if pkg.name.is_empty()
             || pkg.name.len() > 128
             || !pkg
@@ -85,7 +65,6 @@ pub(super) fn parse(
             .entry(pkg.name.as_str())
             .and_modify(|v| *v = None)
             .or_insert(Some(i));
-        locked.push((pkg.name.clone(), pkg.version.clone(), registry));
     }
     let mut edges = Vec::new();
     let mut remaining = 100_000usize;
@@ -106,7 +85,6 @@ pub(super) fn parse(
         edges.push(deps);
     }
 
-    let mut manifests = Vec::new();
     let mut roles = vec![None; crates.len()];
     let mut virtual_root = None;
     let manifest = file.with_file_name("Cargo.toml");
@@ -117,7 +95,6 @@ pub(super) fn parse(
             crates: &crates,
             edges: &mut edges,
             ids: &ids,
-            manifests: &mut manifests,
         }
         .roles(manifest, &mut read, &mut roles)?;
     }
@@ -159,12 +136,7 @@ pub(super) fn parse(
         let members: Vec<_> = members.into_iter().map(id).collect();
         packages.insert(0, nameless(hash, members));
     }
-    Some(Inventory {
-        packages,
-        locked,
-        shared,
-        manifests,
-    })
+    Some(packages)
 }
 
 /// The root Trivy adds for a workspace whose `Cargo.toml` has no package.
@@ -470,7 +442,6 @@ struct Workspace<'a> {
     crates: &'a [Crate],
     edges: &'a mut Vec<BTreeSet<usize>>,
     ids: &'a BTreeMap<(&'a str, &'a str), usize>,
-    manifests: &'a mut Vec<PathBuf>,
 }
 
 impl Workspace<'_> {
@@ -493,18 +464,14 @@ impl Workspace<'_> {
         };
         let mut declared = root.requirements;
         let mut members = Vec::new();
-        self.manifests.push(path.clone());
         for member in &root.members {
             for file in member_files(&path, member, self.files)? {
                 let manifest = Manifest::parse(&read(&file)?, &root.workspace_version)?;
                 let id = index(&manifest.package)?;
-                if members.contains(&id) || self.manifests.len() > 512 {
+                if members.contains(&id) {
                     return None;
                 }
                 members.push(id);
-                if file != path {
-                    self.manifests.push(file);
-                }
                 for (key, requirement) in manifest.requirements {
                     declared.entry(key).or_insert(requirement);
                 }
@@ -607,7 +574,7 @@ version = "1.0.0"
 dependencies = ["lib 2.0.0"]
 "#;
 
-    fn load(files: &[(&str, &str)]) -> Option<Inventory> {
+    fn load(files: &[(&str, &str)]) -> Option<Vec<Package>> {
         let mut paths: Vec<PathBuf> = files.iter().map(|(name, _)| name.into()).collect();
         paths.sort();
         let lock = paths.iter().find(|p| p.ends_with("Cargo.lock"))?.clone();
@@ -617,9 +584,8 @@ dependencies = ["lib 2.0.0"]
         })
     }
 
-    fn shape(found: &Inventory) -> Vec<(&str, Option<&str>, serde_json::Value)> {
+    fn shape(found: &[Package]) -> Vec<(&str, Option<&str>, serde_json::Value)> {
         found
-            .packages
             .iter()
             .map(|p| {
                 (
@@ -634,10 +600,10 @@ dependencies = ["lib 2.0.0"]
     #[test]
     fn a_lock_alone_keeps_every_crate_without_roles() {
         let found = load(&[("Cargo.lock", LOCK)]).unwrap();
-        assert!(found.shared && found.packages.iter().all(|p| p.relationship.is_none()));
-        assert_eq!(found.packages.len(), 5);
+        assert!(found.iter().all(|p| p.relationship.is_none()));
+        assert_eq!(found.len(), 5);
         assert_eq!(
-            found.packages[0].metadata["Locations"],
+            found[0].metadata["Locations"],
             json!([{"StartLine":3,"EndLine":6}])
         );
         let git = LOCK.replacen(
@@ -645,7 +611,7 @@ dependencies = ["lib 2.0.0"]
             "git+https://example.com/x?rev=1#1",
             1,
         );
-        assert!(!load(&[("Cargo.lock", &git)]).unwrap().shared);
+        assert!(load(&[("Cargo.lock", &git)]).is_some());
         for invalid in [
             LOCK.replace("lib 1.0.0", "lib"),
             LOCK.replace("lib 1.0.0", "lib 3.0.0"),
@@ -669,8 +635,6 @@ dependencies = ["lib 2.0.0"]
             ("x/other/Cargo.toml", "not read"),
         ];
         let found = load(&files).unwrap();
-        assert_eq!(found.manifests.len(), 3);
-        assert_eq!(found.locked.len(), 5);
         let rows = shape(&found);
         assert_eq!(rows[0].1, Some("root"));
         assert_eq!(rows[0].2, json!(["app@1.0.0", "tool@1.0.0"]));

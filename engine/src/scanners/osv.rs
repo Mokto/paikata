@@ -1,4 +1,5 @@
 mod cpan;
+mod extract;
 mod index;
 mod jvm;
 mod lockfiles;
@@ -171,6 +172,9 @@ struct Extracted {
 #[derive(Deserialize)]
 struct Entry {
     package: Extracted,
+    /// Whether its advisories still have to be looked up.
+    #[serde(skip)]
+    pending: bool,
     #[serde(default)]
     dependency_groups: Vec<String>,
     #[serde(default)]
@@ -217,42 +221,15 @@ pub struct Scan {
     malware: BTreeSet<Reason>,
     malware_gaps: BTreeSet<Reason>,
     sbom_failed: bool,
-    needs_source: bool,
 }
 impl Scan {
-    pub(crate) fn locked(
-        &mut self,
-        kind: &str,
-        name: &str,
-        version: &str,
-        file: &str,
-        supplemental: bool,
-    ) -> Option<()> {
+    fn locked(&mut self, kind: &str, name: &str, version: &str, file: &str) -> Option<()> {
         let pkg = Package::new(kind, name, version)?;
         if !pkg.valid() {
             return None;
         }
-        if supplemental {
-            self.supplemental.insert(pkg.clone());
-        }
+        self.supplemental.insert(pkg.clone());
         self.files.entry(pkg).or_default().insert(file.into());
-        Some(())
-    }
-
-    /// A requirement without a version in `file`, handled as extraction handles one.
-    pub(crate) fn versionless(&mut self, name: &str, file: &str) -> Option<()> {
-        let name = Package::new("pypi", name, "")?.name;
-        if !name
-            .split('-')
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
-        {
-            return None;
-        }
-        if !frozen(file, &name, &self.files) && !fixture(file) {
-            self.unresolved_pypi.insert(name);
-            self.gap_files
-                .insert((file.into(), Reason::UnresolvedPythonVersion));
-        }
         Some(())
     }
 
@@ -492,12 +469,32 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     if view.is_err() {
         scan.problems.insert(Reason::MissingAdvisoryData);
     }
+    let source = !matches!(input, Input::Packages(_));
     // OSV-Scanner exits 127 when an extractor fails; with no other error the named files are the gap.
     if let Some(reason) = reason {
         scan.problems.insert(reason);
     } else if status == 127 && unreadable.is_empty() {
         scan.problems.insert(Reason::InternalError);
     }
+    interpret(ctx, output, unreadable, source, &mut scan);
+    if let Input::Packages(keys) = input
+        && scan.problems.is_empty()
+        && keys.iter().any(|k| !scan.alerts.contains_key(k))
+    {
+        scan.problems.insert(Reason::ExtractionFailed);
+    }
+    Ok(scan)
+}
+
+/// Adds extracted packages, their advisories and the files that need more than extraction.
+/// A `source` extraction names the file behind each package.
+fn interpret(
+    ctx: &Context,
+    output: Output,
+    unreadable: BTreeSet<String>,
+    source: bool,
+    scan: &mut Scan,
+) {
     for file in unreadable {
         scan.gap(&file, Reason::ExtractionFailed);
     }
@@ -507,8 +504,9 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     let mut nuget_locks = BTreeMap::new();
     let mut swift_locks = BTreeMap::new();
     let mut poms = pom::Poms::new(&ctx.input);
+    let mut pending = BTreeSet::new();
     for row in output.results {
-        let file = if !matches!(input, Input::Packages(_)) {
+        let file = if source {
             let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
                 scan.problems.insert(Reason::ExtractionFailed);
                 continue;
@@ -523,13 +521,6 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
             // Bun lists workspace members, which are project code, as `workspace:<path>` versions.
             if key.ecosystem == "npm" && key.version.starts_with("workspace:") && file.is_some() {
                 continue;
-            }
-            if matches!(input, Input::Inventory)
-                && (key.ecosystem != "npm"
-                    || entry.package.commit.is_some()
-                    || !purl.is_some_and(|p| p.ends_with("?source=PUBLIC_REGISTRY")))
-            {
-                scan.needs_source = true;
             }
             if file.is_some()
                 && key.version.is_empty()
@@ -613,9 +604,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 && let Some(file) = file.as_deref()
                 && file.rsplit('/').next() == Some("pom.xml")
                 && let Some(version) = poms.version(file, &key.name)
-                && scan
-                    .locked("maven", &key.name, &version, file, true)
-                    .is_some()
+                && scan.locked("maven", &key.name, &version, file).is_some()
             {
                 continue;
             }
@@ -663,7 +652,10 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
             if key.debian().is_some() && key.ecosystem != entry.package.key.ecosystem {
                 continue;
             }
-            if let std::collections::btree_map::Entry::Vacant(slot) = scan.alerts.entry(key) {
+            if entry.pending {
+                pending.insert(key);
+            } else if let std::collections::btree_map::Entry::Vacant(slot) = scan.alerts.entry(key)
+            {
                 match alerts(
                     entry,
                     matches!(
@@ -681,6 +673,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
             }
         }
     }
+    scan.alerts.retain(|key, _| !pending.contains(key));
     for (file, name) in versionless {
         if !frozen(&file, &name, &scan.files) && !fixture(&file) {
             scan.unresolved_pypi.insert(name);
@@ -688,13 +681,6 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 .insert((file, Reason::UnresolvedPythonVersion));
         }
     }
-    if let Input::Packages(keys) = input
-        && scan.problems.is_empty()
-        && keys.iter().any(|k| !scan.alerts.contains_key(k))
-    {
-        scan.problems.insert(Reason::ExtractionFailed);
-    }
-    Ok(scan)
 }
 
 /// Files named by OSV-Scanner's "Error running <plugin> extractor: <path>: <error>" log lines. It
@@ -779,57 +765,46 @@ fn packages(ctx: &Context, keys: &BTreeSet<Package>, purpose: Purpose) -> Result
     Ok(scan)
 }
 
-fn extract(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
-    if let Some(scan) = native
-        && std::env::var_os("OSV_SCANNER_BIN").is_none()
-    {
-        return Ok(scan);
+/// The packages in the tree, without advisories except for those none can match. `None` when only
+/// OSV-Scanner can read the tree.
+fn extract(ctx: &Context) -> Option<Scan> {
+    if std::env::var_os("OSV_SCANNER_BIN").is_some() {
+        return None;
     }
-    run(ctx, Input::Inventory, Ok(None))
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
+    let (output, unreadable) = extract::source(std::path::Path::new(&ctx.input), deadline)?;
+    let mut scan = Scan::default();
+    interpret(ctx, output, unreadable, true, &mut scan);
+    Some(scan)
 }
 
-fn scan_source(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
-    // A native inventory records unpinned requirements as extraction does, so their gaps carry over.
-    let reused = native.is_some() && std::env::var_os("OSV_SCANNER_BIN").is_none();
-    if ctx.cli.cached_databases()
-        && let Some(root) = index::root()
-        && let Ok(inventory) = extract(ctx, native)
-        && inventory.problems.is_empty()
-        && (inventory.gap_files.is_empty()
-            || reused
-                && !inventory.needs_source
-                && inventory
-                    .gap_files
-                    .iter()
-                    .all(|(_, reason)| *reason == Reason::UnresolvedPythonVersion))
-    {
-        if inventory.files.is_empty() {
-            return Ok(inventory);
+fn scan_source(ctx: &Context) -> Result<Scan> {
+    let Some(mut scan) = extract(ctx) else {
+        return run(ctx, Input::Source, Ok(None));
+    };
+    let files = scan.files.keys();
+    let keys: BTreeSet<_> = files
+        .filter(|key| !scan.alerts.contains_key(*key))
+        .cloned()
+        .collect();
+    if !keys.is_empty() {
+        match packages(ctx, &keys, Purpose::Source) {
+            Ok(matched) => {
+                scan.explicit = matched.explicit;
+                scan.problems.extend(matched.problems);
+                scan.alerts.extend(matched.alerts);
+            }
+            Err(error) => {
+                scan.problems.insert(Reason::classify(&error));
+            }
         }
-        if !inventory.needs_source {
-            let keys = inventory.files.keys().cloned().collect();
-            let mut matched = packages(ctx, &keys, Purpose::Source)?;
-            matched.files = inventory.files;
-            matched.supplemental = inventory.supplemental;
-            matched.gap_files = inventory.gap_files;
-            matched.unresolved_pypi = inventory.unresolved_pypi;
-            return Ok(matched);
-        }
-        let view = index::select(&root, inventory.files.keys());
-        let mut matched = run(ctx, Input::Source, view)?;
-        if matched.files != inventory.files
-            && matched.problems.is_empty()
-            && matched.gap_files.is_empty()
-        {
-            matched.problems.insert(Reason::ExtractionFailed);
-        }
-        return Ok(matched);
     }
-    run(ctx, Input::Source, Ok(None))
+    Ok(scan)
 }
 
-pub fn source(ctx: &Context, native: Option<Scan>) -> Scan {
-    let mut scan = scan_source(ctx, native).unwrap_or_else(|error| Scan {
+pub fn source(ctx: &Context) -> Scan {
+    let mut scan = scan_source(ctx).unwrap_or_else(|error| Scan {
         problems: BTreeSet::from([Reason::classify(&error)]),
         ..Default::default()
     });
@@ -1346,10 +1321,10 @@ fn supplement(
 pub fn inventory(
     ctx: &Context,
     bom: &mut Value,
-    native: Option<Scan>,
     issues: &mut Vec<crate::scanners::trivy::ConfigurationIssue>,
 ) -> Result<()> {
-    let mut scan = extract(ctx, native).unwrap_or_else(|error| Scan {
+    let extracted = extract(ctx).map_or_else(|| run(ctx, Input::Inventory, Ok(None)), Ok);
+    let mut scan = extracted.unwrap_or_else(|error| Scan {
         problems: BTreeSet::from([Reason::classify(&error)]),
         ..Default::default()
     });
@@ -1416,18 +1391,20 @@ pub fn lookup(
         } else {
             Purpose::Inventory
         };
-        match packages(ctx, &missing, purpose) {
+        let failed = match packages(ctx, &missing, purpose) {
             Ok(extra) => {
-                scan.problems.extend(extra.problems);
                 if !native {
                     scan.explicit = extra.explicit;
                 }
                 scan.alerts.extend(extra.alerts);
+                extra.problems
             }
-            Err(error) => {
-                scan.problems.insert(Reason::classify(&error));
-            }
+            Err(error) => BTreeSet::from([Reason::classify(&error)]),
+        };
+        if native {
+            scan.malware.extend(&failed);
         }
+        scan.problems.extend(failed);
     }
     if native && pending_source {
         scan.malware = scan.problems.clone();

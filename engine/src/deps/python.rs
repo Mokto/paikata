@@ -155,7 +155,7 @@ pub(super) fn parse(
     uv: bool,
     manifest: Option<&str>,
     limit: usize,
-) -> Option<(Vec<Package>, bool, bool)> {
+) -> Option<Vec<Package>> {
     let lock: Lock = toml::from_str(text).ok()?;
     let entries = lock.package;
     if entries.is_empty() || entries.len() > limit {
@@ -187,14 +187,9 @@ pub(super) fn parse(
     {
         return None;
     }
-    let mut shared = lock.revision.is_none_or(|r| r <= 3)
-        && lock.resolution_markers.is_none()
-        && lock.options.is_none()
-        && lock.manifest.is_none();
     let mut ids = BTreeMap::new();
     let mut versions = BTreeSet::new();
     let mut root = None;
-    let mut editable = false;
     for (i, p) in entries.iter().enumerate() {
         if p.version.len() > 64
             || !native::plain(&p.name)
@@ -206,11 +201,8 @@ pub(super) fn parse(
             return None;
         }
         // uv can lock several versions of a package. Trivy resolves every edge to the last one.
-        if ids.insert(p.name.as_str(), i).is_some() {
-            if !uv {
-                return None;
-            }
-            shared = false;
+        if ids.insert(p.name.as_str(), i).is_some() && !uv {
+            return None;
         }
         if uv {
             if p.optional.is_some()
@@ -233,16 +225,13 @@ pub(super) fn parse(
                 return None;
             }
             match src.iter().next()? {
-                (key, Value::String(url)) if key == "registry" && url.starts_with("https://") => {
-                    shared &= url == "https://pypi.org/simple";
-                }
+                (key, Value::String(url)) if key == "registry" && url.starts_with("https://") => {}
                 (key, Value::String(dir))
                     if matches!(key.as_str(), "editable" | "virtual")
                         && dir == "."
                         && root.is_none() =>
                 {
                     root = Some(i);
-                    editable = key == "editable";
                 }
                 _ => return None,
             }
@@ -329,7 +318,7 @@ pub(super) fn parse(
         packages.push(pkg);
     }
     native::sort(&mut packages);
-    Some((packages, editable, shared))
+    Some(packages)
 }
 
 pub(super) fn package(
@@ -366,14 +355,13 @@ foo-bar = "^2"
     assert!(
         project("[project]\ndependencies = ['client']\n[tool.poetry]\ndependencies = 1").is_none()
     );
-    let (rows, ..) = parse_lock(lock).unwrap();
+    let rows = parse_lock(lock).unwrap();
     assert_eq!(rows[0].relationship.as_deref(), Some("direct"));
     assert_eq!(rows[0].metadata["DependsOn"], json!(["foo-bar@2.2.1"]));
     assert_eq!(rows[1].relationship.as_deref(), Some("indirect"));
     assert!(
         parse(lock, false, None, 2)
             .unwrap()
-            .0
             .iter()
             .all(|p| p.relationship.is_none())
     );
@@ -402,9 +390,8 @@ name = "dep"
 version = "2.0"
 source = { registry = "https://pypi.org/simple" }
 "#;
-    for (kind, include) in [("virtual", false), ("editable", true)] {
-        let (rows, editable, _) = parse(&lock.replace("virtual", kind), true, None, 2).unwrap();
-        assert_eq!(editable, include);
+    for kind in ["virtual", "editable"] {
+        let rows = parse(&lock.replace("virtual", kind), true, None, 2).unwrap();
         assert_eq!(rows[0].metadata["DependsOn"], json!(["dep@2.0"]));
         assert_eq!(rows[1].relationship.as_deref(), Some("direct"));
         assert_eq!(rows[1].metadata["Dev"], true);
@@ -414,8 +401,7 @@ source = { registry = "https://pypi.org/simple" }
         "version = 1\n",
         "version = 1\nrevision = 5\nresolution-markers = ['a']\n",
     ) + "[[package]]\nname = \"dep\"\nversion = \"3.0\"\nresolution-markers = ['a']\nsource = { registry = \"https://example.org\" }\n";
-    let (rows, _, shared) = parse(&copies, true, None, 3).unwrap();
-    assert!(!shared);
+    let rows = parse(&copies, true, None, 3).unwrap();
     assert_eq!(rows[0].metadata["DependsOn"], json!(["dep@3.0"]));
     assert!(
         rows[1..]

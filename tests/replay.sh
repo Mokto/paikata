@@ -16,6 +16,7 @@ case "${0##*/}:$1" in
             *" checkout "*)
                 /bin/mkdir -p .github/workflows
                 /bin/cp '@WORKFLOW@' .github/workflows/
+                /bin/cp "${0%/*}/package-lock.json" .
                 echo 'FROM scratch' > Dockerfile; printf '\n%s\n' AKIAQ3EGRIP5TBCWH7KD > example.env ;;
             *" rev-parse "*) echo @REVISION@ ;;
             *" log "*)

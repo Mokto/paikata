@@ -1,5 +1,4 @@
 use super::{Package, native};
-use crate::scanners::osv;
 use serde::Deserialize;
 use serde_json::{json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,12 +117,7 @@ pub(super) fn lock(text: &str, mut limit: usize) -> Option<Vec<Package>> {
     Some(packages)
 }
 
-pub(super) fn xml(
-    text: &str,
-    file: &str,
-    limit: usize,
-    scan: &mut Option<osv::Scan>,
-) -> Option<(Vec<Package>, usize)> {
+pub(super) fn xml(text: &str, file: &str, limit: usize) -> Option<Vec<Package>> {
     if text.split('<').any(|tag| tag.matches('=').count() > 128) {
         return None;
     }
@@ -132,7 +126,6 @@ pub(super) fn xml(
     }
     let doc = native::xml(text)?;
     let config = file.ends_with("packages.config");
-    let project = osv::project(file);
     let root = doc.root_element();
     if !root.has_tag_name(if config { "packages" } else { "Project" }) {
         return None;
@@ -175,25 +168,20 @@ pub(super) fn xml(
         if !native::plain(name) || !seen.insert(name.to_ascii_lowercase()) {
             return None;
         }
-        // Trivy skips development packages; Scalibr reads PackageReference, not PackageVersion.
-        if !project && !dev {
+        // Trivy skips development packages.
+        if !dev {
             let mut pkg = native::package("nuget", name, version, None, vec![])?;
             if config {
                 pkg.id = None;
             }
             packages.push(pkg);
         }
-        if let Some(scan) = scan
-            && tag != "PackageVersion"
-        {
-            scan.locked("nuget", name, version, file, project)?;
-        }
     }
-    if !project && packages.is_empty() {
+    if packages.is_empty() {
         return None;
     }
     native::sort(&mut packages);
-    Some((packages, seen.len()))
+    Some(packages)
 }
 
 #[test]

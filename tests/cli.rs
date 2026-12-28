@@ -45,27 +45,20 @@ fn scala_syntax_keeps_rejections_separate_from_unchecked_inputs() {
 }
 
 #[test]
-fn no_lockfiles_is_not_a_scanner_failure() {
+fn only_unreadable_lockfiles_are_a_malware_gap() {
     let dir = tempfile::tempdir().unwrap();
-    let stub = dir.path().join("osv-scanner");
-    fs::write(
-        &stub,
-        r#"#!/bin/sh
-case " $* " in
-    *" --allow-no-lockfiles "*) echo '{"results":[]}' ;;
-    *) exit 128 ;;
-esac
-exit "$STATUS"
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
-    for (status, incomplete) in [("0", false), ("127", true)] {
+    let web = dir.path().join("web");
+    fs::create_dir(&web).unwrap();
+    for (lock, incomplete) in [(None, false), (Some("{"), true)] {
+        if let Some(lock) = lock {
+            fs::write(web.join("package-lock.json"), lock).unwrap();
+        }
         let output = Command::new(env!("CARGO_BIN_EXE_paikata"))
             .env_clear()
             .env("PATH", dir.path())
-            .env("STATUS", status)
-            .args(["scan", "fixtures/web", "--offline", "--out"])
+            .arg("scan")
+            .arg(&web)
+            .args(["--offline", "--out"])
             .arg(dir.path())
             .output()
             .unwrap();
@@ -88,10 +81,14 @@ fn diagnostics_are_classified_without_disclosing_subprocess_output() {
     let stub = dir.path().join("osv-scanner");
     fs::write(&stub,r#"#!/bin/sh
 echo "PRIVATE_SENTINEL: $CAUSE" >&2
-echo '{"results":[{"source":{"path":"lock"},"packages":[{"package":{"ecosystem":"npm","name":"example","version":"1.0.0"},"vulnerabilities":[{"id":"MAL-2022-1153"}]}]}]}'
+echo '{"results":[{"source":{},"packages":[{"package":{"ecosystem":"npm","name":"example","version":"1.0.0"},"vulnerabilities":[{"id":"MAL-2022-1153"}]}]}]}'
 exit 1
 "#).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+    let repo = dir.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    let lock = r#"{"packages":{"node_modules/example":{"version":"1.0.0"}}}"#;
+    fs::write(repo.join("package-lock.json"), lock).unwrap();
     for (cause, expected) in [
         (
             "could not load db for npm ecosystem",
@@ -107,14 +104,9 @@ exit 1
             .env_clear()
             .env("PATH", dir.path())
             .env("CAUSE", cause)
-            .args([
-                "scan",
-                "fixtures/web",
-                "--offline",
-                "--target",
-                "owner/repo",
-                "--out",
-            ])
+            .arg("scan")
+            .arg(&repo)
+            .args(["--offline", "--target", "owner/repo", "--out"])
             .arg(dir.path())
             .output()
             .unwrap();

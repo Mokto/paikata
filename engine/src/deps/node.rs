@@ -20,16 +20,6 @@ fn peer_name(name: &str) -> bool {
                 .is_some_and(|(scope, name)| plain(scope) && plain(name)))
 }
 
-fn spec(value: &str) -> bool {
-    let range = value.strip_prefix(['^', '~']).unwrap_or(value);
-    value.len() <= 64
-        && range.split('.').count() <= 3
-        && range.split('.').all(|part| {
-            matches!(part, "x" | "*")
-                || (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-        })
-}
-
 pub(super) fn integrity(s: &str) -> bool {
     s.split_once('-').is_some_and(|(alg, hash)| {
         matches!(alg, "sha1" | "sha256" | "sha384" | "sha512")
@@ -207,7 +197,7 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
     Some(())
 }
 
-pub(super) fn pnpm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
+pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
     if !text.is_ascii() || text.lines().count() > 150_000 {
         return None;
     }
@@ -217,9 +207,8 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         .split_once("\n---\n")
     {
         // pnpm 11 can prepend a separate package-manager environment, not project dependencies.
-        let (tools, _) = pnpm_document(env, limit, true)?;
-        let (packages, _) = pnpm_document(project, limit.checked_sub(tools.len())?, false)?;
-        return Some((packages, false));
+        let tools = pnpm_document(env, limit, true)?;
+        return pnpm_document(project, limit.checked_sub(tools.len())?, false);
     }
     pnpm_document(text, limit, false)
 }
@@ -242,7 +231,7 @@ fn without_notices(text: &str) -> String {
         .collect()
 }
 
-fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, bool)> {
+fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<Vec<Package>> {
     let text = &without_notices(text);
     for line in text.lines() {
         if line.len() > 8192 || line.bytes().any(|b| b.is_ascii_control()) {
@@ -317,15 +306,11 @@ fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, b
     if env && workspace {
         return None;
     }
-    // OSV reads packages, not snapshots, and can also see the environment document.
-    let mut shared = !workspace && packages.len() == snapshots.len();
     if let Some(overrides) = data.get("overrides") {
         overrides.as_object()?;
-        shared = false;
     }
     if let Some(catalogs) = data.get("catalogs") {
         catalogs.as_object()?;
-        shared = false;
     }
     let mut prod_bases = BTreeSet::new();
     let mut dev_bases = BTreeSet::new();
@@ -354,11 +339,8 @@ fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, b
                 if workspace && req.starts_with("workspace:") && workspace_link(version) {
                     continue;
                 }
-                // Trivy reads only the resolved version.
-                shared &= spec(req);
                 // An alias has the version of another package, which Trivy doesn't match.
                 let id = format!("{name}@{version}");
-                shared &= snapshots.contains_key(&id);
                 roots.insert(id.split('(').next()?.to_owned());
             }
         }
@@ -434,7 +416,7 @@ fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, b
     if seen.len() != packages.len() {
         return None;
     }
-    Some((resolve(graph, prod, dev, Some("pnpm"))?, shared))
+    resolve(graph, prod, dev, Some("pnpm"))
 }
 
 fn workspace_link(version: &str) -> bool {
@@ -473,8 +455,7 @@ fn yarn_fields<'a>(
     berry: bool,
     name: &str,
     version: &str,
-) -> Option<(Vec<String>, bool)> {
-    let mut shared = true;
+) -> Option<Vec<String>> {
     let mut deps = Vec::new();
     let mut fields = BTreeSet::new();
     let mut dependencies = false;
@@ -491,7 +472,6 @@ fn yarn_fields<'a>(
             let (dep, req) = pair.split_once(if berry { ": " } else { " " })?;
             let dep = unquote(dep)?;
             let req = unquote(req)?;
-            shared &= berry || spec(req);
             // Trivy keeps an empty pattern for a dependency on another protocol, such as Git.
             let key = pattern(dep, req, berry)?.unwrap_or_default();
             if dependencies {
@@ -518,17 +498,7 @@ fn yarn_fields<'a>(
             _ if ignored => {}
             (true, "conditions:") if !value.is_empty() && !value.contains('"') => {}
             (false, "resolved") => {
-                let url = unquote(value)?;
-                let (path, hash) = url.split_once('#').unwrap_or((url, ""));
-                let tarball = format!("{name}/-/{}-{version}.tgz", name.rsplit('/').next()?);
-                shared &= matches!(hash.len(), 0 | 40)
-                    && hash.bytes().all(|c| c.is_ascii_hexdigit())
-                    && [
-                        "https://registry.yarnpkg.com/",
-                        "https://registry.npmjs.org/",
-                    ]
-                    .iter()
-                    .any(|host| path.strip_prefix(host) == Some(&tarball));
+                unquote(value)?;
             }
             (false, "integrity") if integrity(value) => {}
             (true, "resolution:") if unquote(value)? == format!("{name}@npm:{version}") => {}
@@ -544,7 +514,7 @@ fn yarn_fields<'a>(
 
     fields
         .contains(if berry { "resolution:" } else { "resolved" })
-        .then_some((deps, shared))
+        .then_some(deps)
 }
 
 /// The key Trivy gives a range, or the inner None when it skips the range's protocol.
@@ -576,13 +546,12 @@ fn pattern(name: &str, req: &str, berry: bool) -> Option<Option<String>> {
     (valid_name(name) && ok).then(|| Some(format!("{name}@{}", npm.unwrap_or(req))))
 }
 
-/// The packages, and whether OSV-Scanner reads the same names from the lock.
 pub(super) fn yarn(
     text: &str,
     manifest: Option<&str>,
     file: &str,
     limit: usize,
-) -> Option<(Vec<Package>, bool)> {
+) -> Option<Vec<Package>> {
     let root = manifest
         .map(serde_json::from_str::<Root>)
         .transpose()
@@ -597,7 +566,6 @@ pub(super) fn yarn(
     let mut repeated = BTreeSet::new();
     let mut berry = false;
     let mut workspace = false;
-    let mut shared = true;
     let mut remaining = 100_000usize;
     let mut line_number = 1;
     for raw in text.split("\n\n") {
@@ -630,9 +598,6 @@ pub(super) fn yarn(
             continue;
         }
         let header = header.strip_suffix(':')?;
-        if !berry && block.contains("\n  optionalDependencies:") {
-            shared = false;
-        }
         if berry && header.ends_with("@workspace:.\"") {
             if workspace
                 || header != format!("\"{}@workspace:.\"", root.as_ref()?.name)
@@ -665,11 +630,6 @@ pub(super) fn yarn(
             return None;
         }
         let header = if berry { unquote(header)? } else { header };
-        // OSV-Scanner names a block after a first range such as `npm:latest`, which it reads as an alias.
-        if let Some((_, range)) = header.split(", ").next()?.rsplit_once("@npm:") {
-            shared &= !range.starts_with(|c: char| c.is_ascii_alphanumeric())
-                || semver::Version::parse(range).is_ok();
-        }
         let mut name = None;
         let mut skipped = false;
         for key in header.split(", ") {
@@ -677,14 +637,12 @@ pub(super) fn yarn(
             let key = unquote(key)?;
             let at = key.get(1..)?.find('@')? + 1;
             let (n, req) = (&key[..at], &key[at + 1..]);
-            shared &= berry || spec(req);
             let first = *name.get_or_insert(n);
             if first != n {
                 // Trivy files every pattern of a block under the first one's name.
                 if berry || !valid_name(n) {
                     return None;
                 }
-                shared = false;
             }
             let Some(key) = pattern(first, req, berry)? else {
                 skipped = true;
@@ -700,15 +658,13 @@ pub(super) fn yarn(
             if header.contains(", ") {
                 return None;
             }
-            shared = false;
             continue;
         }
         if !names.insert(name) {
             repeated.insert(name);
         }
         let id = format!("{name}@{version}");
-        let (deps, registry) = yarn_fields(lines, berry, name, version)?;
-        shared &= registry;
+        let deps = yarn_fields(lines, berry, name, version)?;
         remaining = remaining.checked_sub(deps.len())?;
         if graph.insert(id.clone(), deps).is_some() {
             return None;
@@ -808,7 +764,7 @@ pub(super) fn yarn(
         }
     }
     super::native::sort(&mut rows);
-    Some((rows, shared))
+    Some(rows)
 }
 
 #[test]
@@ -829,8 +785,7 @@ snapshots:
       b: 2.0.0
   b@2.0.0: {}
 ";
-    let (pkgs, shared) = pnpm(lock, 2).unwrap();
-    assert!(shared);
+    let pkgs = pnpm(lock, 2).unwrap();
     assert_eq!(pkgs[0].id.as_deref(), Some("a@1.0.0(b@2.0.0)"));
     assert_eq!(pkgs[1].relationship.as_deref(), Some("indirect"));
     for bad in [
@@ -858,8 +813,7 @@ snapshots:
 ",
     );
     for input in [&peers, &workspace] {
-        let (pkgs, shared) = pnpm(input, 4).unwrap();
-        assert!(!shared);
+        let pkgs = pnpm(input, 4).unwrap();
         assert_eq!(pkgs.len(), 4);
         assert!(pkgs.iter().all(|pkg| !pkg.metadata.contains_key("Dev")));
         for (pkg, version) in pkgs.iter().zip(["2.0.0", "3.0.0"]) {
@@ -874,7 +828,6 @@ snapshots:
         json!(
             pnpm(text, 4)
                 .unwrap()
-                .0
                 .iter()
                 .map(|p| (&p.id, &p.relationship, &p.metadata))
                 .collect::<Vec<_>>()
@@ -883,8 +836,7 @@ snapshots:
     assert_eq!(ids(&base), ids(&workspace));
     let alias = lock.replace("version: 1.0.0(b@2.0.0)", "version: x@1.0.0(b@2.0.0)")
         + "overrides:\n  'a@<2>b': '>=1.0.0-rc.1'\n";
-    let (rows, shared) = pnpm(&alias, 2).unwrap();
-    assert!(!shared);
+    let rows = pnpm(&alias, 2).unwrap();
     assert!(
         rows.iter()
             .all(|p| p.relationship.as_deref() == Some("indirect"))
@@ -896,11 +848,11 @@ snapshots:
         )
         .replace("packages:\n", "packages:\n  x@9.0.0: {}\n")
         + "  x@9.0.0: {}\n";
-    let (rows, _) = pnpm(&both, 3).unwrap();
+    let rows = pnpm(&both, 3).unwrap();
     assert_eq!(rows[0].metadata["DependsOn"], json!(["b@2.0.0"]));
     let notice = lock.replace("  a@1.0.0: {}", "  a@1.0.0:\n    deprecated: |-\n      Use [b]: \"x\"\n\n        # now\n    bundledDependencies:\n      - c");
-    assert_eq!(pnpm(&notice, 2).unwrap().0.len(), 2);
-    let (rows, _) = pnpm(
+    assert_eq!(pnpm(&notice, 2).unwrap().len(), 2);
+    let rows = pnpm(
         &lock
             .replace("b: 2", "B: 2")
             .replace("b@2.0.0: ", "B@2.0.0: "),
@@ -914,8 +866,7 @@ snapshots:
         "packageManagerDependencies:\n      a:",
     );
     let combined = format!("---\n{env}---\n{workspace}");
-    let (project, shared) = pnpm(&combined, 6).unwrap();
-    assert!(!shared);
+    let project = pnpm(&combined, 6).unwrap();
     assert_eq!(project.len(), 4);
     assert!(pnpm(&combined, 5).is_none());
     for bad in [
@@ -969,8 +920,7 @@ snapshots:
   c@3.0.0: {}
   d@4.0.0: {}
 ";
-    let (pkgs, shared) = pnpm(lock, 8).unwrap();
-    assert!(shared);
+    let pkgs = pnpm(lock, 8).unwrap();
     assert_eq!(
         pkgs[0].metadata["DependsOn"],
         json!([
@@ -999,8 +949,7 @@ snapshots:
 #[test]
 fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
     let lock = "# yarn lockfile v1\n\n\na@^1, a@1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.yarnpkg.com/a/-/a-1.0.0.tgz\"\n";
-    let (rows, shared) = yarn(lock, None, "yarn.lock", 1).unwrap();
-    assert!(shared);
+    let rows = yarn(lock, None, "yarn.lock", 1).unwrap();
     assert_eq!(
         rows[0].metadata["Locations"],
         json!([{"StartLine":4,"EndLine":6}])
@@ -1008,18 +957,17 @@ fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
     assert!(rows[0].relationship.is_none());
     let root = r#"{"name":"app","version":"1.0.0","dependencies":{"a":"^1"}}"#;
     assert_eq!(
-        yarn(lock, Some(root), "yarn.lock", 2).unwrap().0[1]
+        yarn(lock, Some(root), "yarn.lock", 2).unwrap()[1]
             .relationship
             .as_deref(),
         Some("direct")
     );
     let ranges = lock.replace("a@^1, a@1.0.0", "\"a@^1 || ^2\"")
         + "  dependencies:\n    b \">= 1 < 3\"\n  optionalDependencies:\n    c \"^2\"\n\n\"b@>= 1 < 3\":\n  version \"2.0.0\"\n  resolved \"https://registry.yarnpkg.com/b/-/b-2.0.0.tgz\"\n";
-    let (rows, shared) = yarn(&ranges, None, "yarn.lock", 2).unwrap();
-    assert!(!shared);
+    let rows = yarn(&ranges, None, "yarn.lock", 2).unwrap();
     assert_eq!(rows[0].metadata["DependsOn"], json!(["b@2.0.0"]));
     let mirror = lock.replace("registry.yarnpkg.com", "example.invalid");
-    assert!(!yarn(&mirror, Some(root), "yarn.lock", 4).unwrap().1);
+    assert!(yarn(&mirror, Some(root), "yarn.lock", 4).is_some());
     for bad in [
         lock.replace("a@^1", "a@git:b, a@^1"),
         lock.replace("a@1.0.0", "a@^1"),
@@ -1040,8 +988,7 @@ fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
         )
         + &block("\"y@https://example.org/y.tgz\"", "");
     let nameless = r#"{"name":"App","eslintConfig":{},"dependencies":{"app":"1","y":"https://example.org/y.tgz"}}"#;
-    let (rows, shared) = yarn(&alias, Some(nameless), "web/yarn.lock", 4).unwrap();
-    assert!(!shared);
+    let rows = yarn(&alias, Some(nameless), "web/yarn.lock", 4).unwrap();
     let get = |id: &str| rows.iter().find(|p| p.id.as_deref() == Some(id)).unwrap();
     assert_eq!(rows.len(), 3);
     assert_eq!(
@@ -1080,18 +1027,16 @@ fn berry_matches_trivy_on_patches_resolutions_and_root_ranges() {
         .replacen("\"d@npm:1.5.0\":", "\"d@npm:>= 1.0.0 < 2\":", 1)
         .replacen("\"b@npm:2.0.0\":", "\"b@npm:^2.0.0\":", 1);
     let root = r#"{"name":"app","version":"1.0.0","resolutions":{"c@npm:1.0.0":"1.1.0"},"dependencies":{"a":"^1.2.0"}}"#;
-    let (rows, shared) = yarn(&lock, Some(root), "yarn.lock", 8).unwrap();
-    assert!(shared);
+    let rows = yarn(&lock, Some(root), "yarn.lock", 8).unwrap();
     let latest = lock.replace("\"b@npm:^2.0.0\":", "\"b@npm:latest\":");
     assert!(
-        !yarn(
+        yarn(
             &latest.replace("b: \"npm:^2.0.0\"", "b: \"npm:latest\""),
             Some(root),
             "yarn.lock",
             8
         )
-        .unwrap()
-        .1
+        .is_some()
     );
     let get = |id: &str| rows.iter().find(|p| p.id.as_deref() == Some(id)).unwrap();
     assert_eq!(rows.len(), 6);

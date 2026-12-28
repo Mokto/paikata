@@ -7822,3 +7822,40 @@ changed, cut and extended signatures and keys.
   a key that OpenSSL rejected only when the unused RSA algorithm parameter
   was damaged, which leaves the key itself unchanged, or when a PKCS#1 key
   was labelled `PUBLIC KEY`.
+
+## Reading dependency files without OSV-Scanner
+
+Rust now lists the packages in a source tree for OSV matching. Before, a
+single file it couldn't read sent the whole tree to OSV-Scanner, often twice:
+once to list packages and once to match them.
+
+Both versions scanned shallow clones of 100 public repositories in nine language
+groups, offline, with the same advisory snapshots:
+
+| | Before | After |
+| --- | ---: | ---: |
+| OSV-Scanner runs that read a tree | 174 | 0 |
+| Repositories that start OSV-Scanner at all | 92 | 56 |
+| Median `osv_source` stage, seconds | 1.90 | 0.75 |
+| Total `osv_source` stage, 98 repositories, seconds | 505.8 | 147.8 |
+
+The remaining runs only match packages whose ecosystem, version or advisory
+range Rust doesn't compare yet. Times are single runs on a shared host with two
+scans at once, so read them as a direction. The stage overlaps with others and
+isn't a job's latency.
+
+Of the 100 full reports, 93 were identical, including the inventory. The rest:
+
+- `bitwarden/server` lost 49 findings that were wrong. Its project files pin
+  `[3.1.12]`, which OSV-Scanner compared with the brackets.
+- `JuliaLang/Pkg.jl` has a manifest that OSV-Scanner rejects and Rust reads.
+- `symfony/symfony` and `tauri-apps/tauri` now name the files that couldn't be
+  read. OSV-Scanner's error names them only when there is one.
+- `astral-sh/ruff` and `dotnet/aspnetcore` differ between two runs of the old
+  version too, in Trivy's npm output.
+- `hashicorp/terraform` crashed in both, in the source policies.
+
+The package lists were also compared directly with OSV-Scanner's, file by file:
+on these repositories, and on 404 files from OSV-Scalibr's own tests, including
+malformed ones. Yarn blocks for a tag such as `node-gyp@npm:latest`, which it
+names `latest`, are the only packages that differ in more than one repository.
