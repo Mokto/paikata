@@ -541,8 +541,8 @@ Use a fresh output directory per run. Prefer a separate mount outside the
 checkout to avoid scanning old reports. Only mount the checkout and required
 inputs. Do not mount the Docker socket. For a local image, use an archive.
 
-For a native install on macOS or Linux, install a C compiler, Rust 1.100 or newer,
-`pkg-config` and OpenSSL development files (`libssl-dev` on Debian), then
+For a native install on macOS or Linux, install a C compiler and Rust 1.100
+or newer, then
 `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below for the checks you use. Secret and history checks
 need none: they run in Rust, and `GITLEAKS_BIN` no longer has any effect.
@@ -645,21 +645,18 @@ This offline gate accepts an [in-toto Statement v1](https://github.com/in-toto/a
 with a [SLSA provenance v1](https://slsa.dev/provenance/v1) predicate.
 Supply the trusted public key and expected builder ID independently of
 the repository and artifact. Paikata verifies a detached binary
-`openssl dgst -sha256` signature over the **exact JSON bytes**. For standard
-2048–8192-bit RSA public keys in a single PEM `PUBLIC KEY` block, Rust
-uses `aws-lc-rs` in process to check PKCS#1 v1.5 signatures. Other public keys,
-including RSA-PSS and EC, use OpenSSL's EVP verifier in process through
-[rust-openssl](https://github.com/rust-openssl/rust-openssl)
-([Apache-2.0](engine/src/openssl.LICENSE)). Supply a single key.
+`openssl dgst -sha256` signature over the **exact JSON bytes**, in process
+with [AWS-LC](https://github.com/aws/aws-lc) ([licences](engine/src/aws-lc.LICENSE)),
+which is linked into the binary. Supply a single PEM or DER public key:
 
-The image loads the Rust EVP verifier from `/usr/local/lib/paikata/evp.so`
-only when needed, using [libloading](https://github.com/nagisa/rust_libloading)
-([ISC](engine/src/libloading.LICENSE)). Keep this library with the packaged
-binary. A missing or incompatible library makes checks requiring EVP
-incomplete. Standalone Cargo builds link the same verifier directly.
-The image retains the OpenSSL libraries but not the `openssl` executable.
-Setting `OPENSSL_BIN` explicitly selects a caller-supplied executable
-instead. A signature mismatch never triggers a retry.
+- RSA (PKCS#1 v1.5), RSA-PSS and DSA.
+- EC on P-224, P-256, P-384, P-521, secp256k1 and the Brainpool `r1` curves
+  of 224 bits and more.
+
+A key on any other curve, such as `secp160r1`, `sect233k1` or
+`brainpoolP256t1`, makes the check incomplete. The image contains no OpenSSL.
+To check such a key, set `OPENSSL_BIN` to an OpenSSL executable you supply; it
+then checks every signature. A signature mismatch never triggers a retry.
 Paikata then checks the builder ID, requires a build type and streams the artifact
 through SHA-256. At least one signed subject must match its bytes.
 Use immutable input files; don't substitute a different artifact after verification.
@@ -2946,7 +2943,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | deps, license | [Native package checks](#native-package-checks), [roxmltree 0.20](https://crates.io/crates/roxmltree/0.20.0) · MIT or Apache-2.0, and [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) policy and detection, ported to Rust · MIT | Working tree and Git history, default rules plus an original YAML credential check. |
 | sast | Paikata · MIT, with [Tree-sitter grammars and other parsers](#static-policy-coverage) · MIT or Apache-2.0 | [Original MIT rules](#static-policy-coverage) for application code, GitHub Actions, Kubernetes, Terraform, shell, Dockerfiles and npm. |
-| provenance | Paikata, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), and OpenSSL 3 · Apache-2.0 | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
+| provenance | Paikata and [AWS-LC](https://github.com/aws/aws-lc) · [ISC, Apache-2.0 and others](engine/src/aws-lc.LICENSE) | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
@@ -3497,7 +3494,7 @@ each recorded finding. Review changes to this file individually: a fingerprint
 change can break continuity with earlier reports. Do not regenerate the baseline
 just to make a failing test pass.
 
-The runtime image contains no Python interpreter, Git CLI or OpenSSL CLI.
+The runtime image contains no Python interpreter, Git CLI or OpenSSL.
 The test mount supplies all three outside the scanner's `PATH` for fixture
 generation and reference comparisons. For in-image test commands
 shown as `python3 /tests/...`, use [the test wrapper](tests/docker-test.sh)

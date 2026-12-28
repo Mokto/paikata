@@ -24,6 +24,9 @@ done
 for dir in /usr/lib/jvm /zap; do
     if [ -e "$dir" ]; then echo "unexpected $dir in runtime image" >&2; exit 1; fi
 done
+if find / -xdev \( -name 'libssl.*' -o -name 'libcrypto.*' \) -print 2>/dev/null | grep -v '^/test-python/'; then
+    echo "unexpected OpenSSL library in runtime image" >&2; exit 1
+fi
 python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
 if want parity; then
@@ -206,9 +209,6 @@ for path, count, failed in [('/report.json', 3, []), ('/missing.json', 0, ['web:
     assert report['failed_scopes'] == run['properties']['failed_scopes'] == failed
     assert len(report['findings']) == len(run['results']) == count
 PY
-    ./tests/docker-test.sh --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
-        --tmpfs /tmp:rw,noexec,nosuid,nodev --tmpfs /usr/local/lib/paikata \
-        -v "$PWD/tests:/tests:ro" "$image" /tests/evidence.py --missing-evp
     ./tests/docker-test.sh --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
         -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" "$image" /tests/feeds.py
     ./tests/docker-test.sh --network none --add-host git.example.org:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \

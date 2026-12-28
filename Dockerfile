@@ -35,15 +35,11 @@ COPY engine/src/scanners/gitleaks/default.json scripts/secret-policy.py /
 RUN python3 /secret-policy.py
 
 FROM rust AS deps
-RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-config && \
-    rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY engine/Cargo.toml ./engine/
-COPY engine/evp ./engine/evp
 RUN mkdir -p src/bin engine/src && echo 'fn main() {}' > src/bin/paikata.rs && touch engine/src/lib.rs && \
-    cargo build --locked --release --workspace && \
-    strip -o evp.so target/release/libpaikata_evp.so
+    cargo build --locked --release
 
 FROM deps AS build
 COPY --from=literals /keywords.hs /libhs_runtime.a ./
@@ -127,22 +123,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-yaml op
     cp /usr/bin/git /test-python/lib/git-core/ && \
     ln -s git /test-python/lib/git-core/git-upload-pack && \
     printf '%s\n' '#!/bin/sh' 'exec /test-python/lib/git-core/git --exec-path=/test-python/lib/git-core "$@"' > /test-python/bin/git && \
-    mkdir /test-python/lib/native && cp /usr/lib/*-linux-gnu/libexpat.so.1 /usr/lib/*-linux-gnu/libsqlite3.so.0 /test-python/lib/native/ && \
+    mkdir /test-python/lib/native && cp /usr/lib/*-linux-gnu/libexpat.so.1 /usr/lib/*-linux-gnu/libsqlite3.so.0 \
+        /usr/lib/*-linux-gnu/libssl.so.3 /usr/lib/*-linux-gnu/libcrypto.so.3 /usr/bin/openssl /test-python/lib/native/ && \
+    mkdir /test-python/lib/ssl && cp /etc/ssl/openssl.cnf /test-python/lib/ssl/ && \
+    ln -s /etc/ssl/certs/ca-certificates.crt /test-python/lib/ssl/cert.pem && \
+    printf '%s\n' '#!/bin/sh' 'LD_LIBRARY_PATH=/test-python/lib/native exec /test-python/lib/native/openssl "$@"' > /test-python/bin/openssl && \
     printf '%s\n' '#!/bin/sh' 'LD_LIBRARY_PATH=/test-python/lib/native exec /test-python/bin/python3.11 "$@"' > /test-python/bin/python3 && \
-    chmod +x /test-python/bin/git /test-python/bin/python3
+    chmod +x /test-python/bin/git /test-python/bin/python3 /test-python/bin/openssl
 
 FROM scratch AS test-python
 COPY --from=python /test-python/ /
 COPY --from=python /usr/bin/python3.11 /bin/python3.11
-COPY --from=python /usr/bin/openssl /bin/openssl
 COPY --from=python /usr/lib/python3.11 /lib/python3.11
 COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
 
+# The ca-certificates package depends on OpenSSL, so only its files go into the image.
+FROM debian-base AS certificates
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
+
 FROM debian-base AS fast
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && \
-    rm /usr/bin/openssl && \
-    rm -rf /var/lib/apt/lists/* && \
-    groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
+COPY --from=certificates /etc/ssl/certs/ /etc/ssl/certs/
+COPY --from=certificates /usr/share/ca-certificates/ /usr/share/ca-certificates/
+COPY --from=certificates /usr/share/doc/ca-certificates/copyright /usr/share/doc/ca-certificates/copyright
+RUN groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
 ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8
 USER zap
 LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
@@ -157,7 +160,6 @@ COPY --from=warm /tmp/trivy/LICENSE /tmp/trivy/NOTICE /usr/share/doc/trivy/
 COPY --from=warm /rules.json /usr/share/paikata/trivy-rules.json
 COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/
-COPY --from=deps /build/evp.so /usr/local/lib/paikata/
 COPY engine/src/scanners/trivy/terraform/squealer.LICENSE /usr/share/doc/squealer/copyright
 COPY engine/src/scanners/trivy/helm/go-yaml.LICENSE /usr/share/doc/go-yaml/copyright
 COPY engine/src/parsers/py/ruff.LICENSE /usr/share/doc/ruff/copyright
@@ -181,8 +183,7 @@ COPY engine/src/scanners/opengrep/formats/tree-sitter.LICENSE /usr/share/doc/tre
 COPY engine/src/scanners/opengrep/formats/icu.LICENSE /usr/share/doc/tree-sitter-icu/copyright
 COPY engine/src/scanners/opengrep/formats/fancy-regex.LICENSE /usr/share/doc/fancy-regex/copyright
 COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
+COPY engine/src/aws-lc.LICENSE /usr/share/doc/aws-lc/copyright
 COPY engine/src/runner/gitoxide.LICENSE /usr/share/doc/paikata-gitoxide/copyright
-COPY engine/src/openssl.LICENSE /usr/share/doc/paikata-rust-openssl/copyright
-COPY engine/src/libloading.LICENSE /usr/share/doc/paikata-libloading/copyright
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/paikata"]

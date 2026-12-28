@@ -243,7 +243,7 @@ def hetzner():
     print("Hetzner Cloud: eight paired controls, numeric identities, partial settings and pagination")
 
 
-def provenance(*, missing_evp=False):
+def provenance():
     reference = shutil.which("openssl") or "/test-python/bin/openssl"
 
     def openssl(*args):
@@ -274,17 +274,14 @@ def provenance(*, missing_evp=False):
     Path("paikata").symlink_to(Path(shutil.which("paikata")).resolve())
     native = {"PATH": str(Path.cwd())}
     verify(**native)
-    if missing_evp:
-        assert not Path("/usr/local/lib/paikata/evp.so").exists()
-        openssl("rsa", "-in", "private.pem", "-pubout", "-outform", "DER", "-out", "public.pem")
-        verify(incomplete=True, **native)
-        verify(OPENSSL_BIN=reference)
-        return
     public = Path("public.pem").read_bytes()
     Path("public.pem").write_bytes(public.replace(b"\n", b"\r\n"))
     verify(**native)
-    Path("public.pem").write_bytes(public + public)
-    verify(incomplete=True, **native)
+    Path("public.pem").write_bytes(b"\xef\xbb\xbf" + public)
+    verify(**native)
+    for unusable in (public + public, b"text " + public, public[:100], b"", Path("private.pem").read_bytes()):
+        Path("public.pem").write_bytes(unusable)
+        verify(incomplete=True, **native)
     for form, encoding in [("-pubout", "DER"), ("-RSAPublicKey_out", "DER"), ("-RSAPublicKey_out", "PEM")]:
         openssl("rsa", "-in", "private.pem", form, "-outform", encoding, "-out", "public.pem")
         verify(**native)
@@ -306,8 +303,14 @@ def provenance(*, missing_evp=False):
         sign(body)
         verify(incomplete=True)
     artifact.write_bytes(b"SENTINEL")
-    for algorithm, option in [("RSA-PSS", "rsa_keygen_bits:2048"), ("EC", "ec_paramgen_curve:P-256")]:
-        openssl("genpkey", "-algorithm", algorithm, "-pkeyopt", option, "-out", "private.pem")
+    curves = ["P-224", "P-256", "P-384", "P-521", "secp256k1", "brainpoolP256r1", "brainpoolP384r1", "brainpoolP512r1"]
+    pss = "rsa_keygen_bits:2048 rsa_pss_keygen_md:sha256 rsa_pss_keygen_mgf1_md:sha256 rsa_pss_keygen_saltlen:20"
+    openssl("genpkey", "-genparam", "-algorithm", "DSA", "-pkeyopt", "dsa_paramgen_bits:1024", "-out", "dsa")
+    for algorithm, options in [("RSA", "rsa_keygen_bits:1024"), ("RSA-PSS", "rsa_keygen_bits:2048"), ("RSA-PSS", pss),
+                               ("DSA", ""), *(("EC", "ec_paramgen_curve:" + curve) for curve in curves)]:
+        source = ["-paramfile", "dsa"] if algorithm == "DSA" else ["-algorithm", algorithm]
+        openssl("genpkey", *source, *(arg for option in options.split() for arg in ("-pkeyopt", option)),
+                "-out", "private.pem")
         openssl("pkey", "-in", "private.pem", "-pubout", "-out", "public.pem")
         sign(original)
         verify(**native)
@@ -316,6 +319,16 @@ def provenance(*, missing_evp=False):
         verify("signature", **native)
         verify("signature", OPENSSL_BIN=reference)
         statement.write_bytes(original)
+        if not algorithm.startswith("RSA"):
+            Path("sig").write_bytes(b"garbage")
+            verify(incomplete=True, **native)
+            verify(incomplete=True, OPENSSL_BIN=reference)
+    # AWS-LC has no such curve, so the check is incomplete rather than failed.
+    openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:secp160r1", "-out", "private.pem")
+    openssl("pkey", "-in", "private.pem", "-pubout", "-out", "public.pem")
+    sign(original)
+    verify(incomplete=True, **native)
+    verify(OPENSSL_BIN=reference)
     artifact.unlink()
     artifact.symlink_to("statement")
     verify(incomplete=True)
@@ -324,9 +337,6 @@ def provenance(*, missing_evp=False):
 
 with tempfile.TemporaryDirectory() as work:
     os.chdir(work)
-    if sys.argv[1:] == ["--missing-evp"]:
-        provenance(missing_evp=True)
-    else:
-        exports()
-        hetzner()
-        provenance()
+    exports()
+    hetzner()
+    provenance()
