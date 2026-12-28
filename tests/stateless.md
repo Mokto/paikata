@@ -2378,6 +2378,26 @@ Scanning rendered files in place of the originals shifted two secret findings
 in Docker Compose by one line, so only the Kubernetes checks see the rendered
 text. See the [timings](small-jobs.md#helm-template-rendering).
 
+## Independent charts and npm installation paths
+
+On `k8s-stuff/helm-framework`, the earlier [Kubernetes and Helm comparison](#kubernetes-kinds-and-more-helm-functions-on-unseen-repositories)
+exposed a path that spliced different installations of `fdir` together.
+The copy under `@semantic-release/github` resolves `picomatch@4.0.5`, not
+`4.0.3`. The path to `4.0.3` starts at `semantic-release@24.2.9` and goes
+through `@semantic-release/npm`, `npm`, `node-gyp` and `tinyglobby@0.2.15`.
+The new build used that path in an ordinary scan and five forced scans, and
+in each saved-inventory recheck. The source scan kept 593 findings and the
+recheck kept 568. Against `977d228` only two `picomatch` findings changed:
+the path and the advice, including the same text in the SARIF message.
+
+Seven chart layouts matched forced Trivy byte for byte in JSON and SARIF.
+One ran without `trivy config`. In a mixed tree the skip list named all 40
+files of eight supported charts and none of nine unsupported charts. A
+nonliteral helper name, a Dockerfile that had to stay with the other
+Dockerfiles, or an unsupported raw manifest each put one chart back. Nested
+charts and Terraform inside a chart kept every chart with Trivy. These are
+synthetic checks, not measurements of how often real charts qualify.
+
 ## Kubernetes kinds and more Helm functions on unseen repositories
 
 **On 42 new unseen Helm repositories, scans that never run Trivy rose from 3 to
@@ -2410,13 +2430,14 @@ from `sbom --offline` matched the renderer build on all 168 Helm repositories.
 Of the 34 unseen repositories that still use Trivy, 33 need its configuration
 check. See [timings for the five that stopped using Trivy](small-jobs.md#kubernetes-kinds-and-helm-function-timings).
 
-**One native scan differs from its forced scan** on every build, for
+**Before the [npm path fix](#independent-charts-and-npm-installation-paths)**,
+one native scan differed from its forced scan on every build, for
 `k8s-stuff/helm-framework`. Its npm lock installs the same `picomatch` and `fdir`
 versions more than once, and Trivy keeps the edges of one copy at random: over ten
 forced scans it gave two different dependency paths, four and six times. Rust
-always gives the same one. The findings are the same, but that path is wrong. It
-goes through a copy of `fdir` that uses a fixed `picomatch`, so the upgrade advice
-names the wrong parent.
+always gave the same one. The findings were the same, but that path went
+through a copy of `fdir` that used a fixed `picomatch`, so the upgrade advice
+named the wrong parent.
 
 **Checks against Trivy and Helm:**
 

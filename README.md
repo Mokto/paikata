@@ -1381,8 +1381,8 @@ checks each part between `---` lines. CloudFormation ignores unknown fields, so
 a template that mentions `Resources` must also have a syntax error, which an
 unquoted `{{ … }}` alone isn't.
 
-Rust renders unpacked application charts itself with their default values when
-the rest of the configuration is native. The [interpreter](engine/src/scanners/trivy/helm/exec.rs)
+Rust renders independent, unpacked application charts with their default
+values. The [interpreter](engine/src/scanners/trivy/helm/exec.rs)
 covers Go's template language and the Sprig and Helm functions charts use most,
 such as `include`, `tpl`, `toYaml`, `nindent`, `default`, `dict`, `merge` and
 `semverCompare`. Rust can sort the result of `keys` with `sortAlpha`, but leaves
@@ -1394,10 +1394,16 @@ three outcomes:
   hooks.
 - **Rejected by Helm:** for example a `required` value has no default. Trivy
   skips the chart, so only the raw files count.
-- **Unsure:** Trivy checks the whole tree. That covers random values,
-  certificates and dates, functions and YAML that Rust doesn't model exactly,
-  subcharts, archives, files read with `.Files`, and manifests that the native
-  checks don't support.
+- **Unsure:** Trivy gets the entire chart, including its raw files. Rust can
+  still exclude other charts it checked in full. Nested charts, shared inputs
+  or unsafe exclusions can keep the whole project with Trivy.
+
+Rust never generates credentials. It can stand in for `randAlphaNum`,
+`randAlpha`, `randNumeric`, `genCA`, `genSignedCert` and `genSelfSignedCert`
+when their output is a whole quoted or base64-encoded value in Secret `data`
+or `stringData`, or a webhook `clientConfig.caBundle`. The pinned checks
+ignore those fields. Uncertain arguments, generated names or conditions,
+multiple documents with generated output and unsupported uses go to Trivy.
 
 Trivy passes Helm only YAML, JSON, `.tpl`, `.helmignore` and archive files, so a
 template that reads any other file gets an empty string. A `values.schema.json`
@@ -1554,8 +1560,20 @@ of one package keep separate paths. Copies of the same version merge into
 one package whose edges are the union of every copy's, so it can depend on
 two versions of one child. Trivy keeps only the edges of whichever copy Go's
 map iteration reaches first, so its graph for such a lock changes between
-runs; the union contains each of them and is the same every run. A licence
-missing from one copy is taken from another, as Trivy does, but two
+runs; the union contains each of them and is the same every run.
+
+A path through that union can switch copies halfway through. For v2/v3
+`package-lock.json` files with conflicting copies, Paikata follows the
+physical installations instead. It saves affected paths as application
+properties (`paikata:dependency:npm-path`) and checks the direct root and
+all edges against the inventory on recheck. A target alone records that no
+path was proved. If the lock cannot be resolved within the limits, an
+`paikata:dependency:npm-ambiguous` property marks each repeated package.
+Paikata withholds parent advice through those copies, not the finding.
+Older inventories
+without this evidence still have only the collapsed graph.
+
+A licence missing from one copy is taken from another, as Trivy does, but two
 different licences use the reference tools. `package.json` next to the lock
 is not a second set of installed versions. OSV and remediation still inspect
 declarations independently.
