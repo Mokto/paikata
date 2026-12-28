@@ -1183,9 +1183,9 @@ The native path also handles `rbac.authorization.k8s.io/v1` roles and
 bindings, `v1` ResourceQuotas, LimitRanges and ConfigMaps, standard
 `networking.k8s.io/v1` NetworkPolicies with a Pod selector, ServiceMonitors,
 PrometheusRules, APIServices, PodSecurityPolicies and InitializerConfigurations.
-Ambiguous rule locations, malformed ConfigMap data and unknown top-level
-spec fields on extensions fall back to Trivy. The native path treats template
-markers in YAML strings as literal data outside the [supported Helm subset](#helm-charts).
+Ambiguous rule locations and malformed ConfigMap data fall back to Trivy.
+Outside the [supported Helm subset](#helm-charts), the native path treats
+template markers in YAML strings as literal data.
 
 [ConfigMap checks](engine/src/scanners/trivy/configmap.rs) inspect `data` keys
 and string values for secret assignments and sensitive content. A reference
@@ -1384,8 +1384,10 @@ unquoted `{{ … }}` alone isn't.
 Rust renders unpacked application charts itself with their default values when
 the rest of the configuration is native. The [interpreter](engine/src/scanners/trivy/helm/exec.rs)
 covers Go's template language and the Sprig and Helm functions charts use most,
-such as `include`, `tpl`, `toYaml`, `nindent`, `default`, `dict` and
-`semverCompare`. Each chart has one of three outcomes:
+such as `include`, `tpl`, `toYaml`, `nindent`, `default`, `dict`, `merge` and
+`semverCompare`. Rust can sort the result of `keys` with `sortAlpha`, but leaves
+charts that depend on Go's random map order to Trivy. Each chart has one of
+three outcomes:
 
 - **Rendered:** Rust checks every manifest at its template's path, counting
   lines from the `# Source:` header that Helm adds. Like Trivy, it leaves out

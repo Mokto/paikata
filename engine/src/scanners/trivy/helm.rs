@@ -754,6 +754,14 @@ fn templates_render_as_in_helm() {
             "a: 1",
         ),
         (
+            r#"{{ $m := merge (dict "a" 1 "b" 0) (dict "a" 2 "b" 3) }}a: {{ $m.a }} {{ $m.b }} {{ keys $m | sortAlpha | join "," }}"#,
+            "a: 1 3 a,b",
+        ),
+        (
+            r#"{{ $m := mustMergeOverwrite (dict "a" 1) (dict "a" 2) }}a: {{ $m.a }} {{ substr 1 -1 "chart" }}"#,
+            "a: 2 hart",
+        ),
+        (
             "a: 1\n--- # two\nb: 1\n---\n# only a comment\n---\n\n",
             "a: 1|# two\nb: 1|# only a comment",
         ),

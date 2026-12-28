@@ -5969,9 +5969,9 @@ include unknown fields, `v2beta1` metrics on `v1`, Lists with a namespace,
 ## Kubernetes kinds without a schema
 
 Rust used to need a strict schema for every Kubernetes manifest, so one custom
-resource or CustomResourceDefinition sent the repository's configuration check
-to Trivy. It now needs one only for the 21 kinds that a pinned check names, in
-any letter case.
+resource or CustomResourceDefinition could start Trivy. It now checks whether
+one of the pinned rules names the kind before requiring a schema. The rules
+name 21 kinds and match them case-insensitively.
 
 **What can still be reported.** For any other kind, Trivy can report only
 KSV-0037, use of `kube-system`, unless the manifest has `spec.containers`,
@@ -5985,8 +5985,9 @@ Trivy, as do:
 - `annotations` that aren't a map of strings, and other header fields Helm
   can't decode, because Helm then skips the whole chart.
 
-Rust keeps only the header, namespace, labels and priority class of these
-manifests, so secrets and large schemas aren't held in memory.
+After parsing, Rust discards secret data and large schemas from these
+manifests. It keeps the header, namespace, labels, priority class and source
+locations for the remaining check.
 
 **Empty namespaces.** `namespace:` with no value in YAML isn't the default
 namespace to Trivy. In JSON, Trivy drops a null and the default applies, so

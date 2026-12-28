@@ -2400,11 +2400,15 @@ such as custom resources, and it renders 19 more Helm functions, including
 The middle columns count scans that never run Trivy. Only the last row estimates
 new repositories. They come from the `helm-chart` and `helm` GitHub topics, have
 more than 10 stars, appear in no earlier panel and were first scanned with the
-finished code. Matching jobs compares this change with `2a0fbfe`, including
-scans forced through Trivy.
+finished code. The last column compares JSON and SARIF with `2a0fbfe`, including
+scans forced through Trivy. All 252 jobs on the unseen set also matched the
+renderer build (`08f77ac`, merged as `977d228`). On the 35 standard snapshots,
+all 210 jobs matched `2a0fbfe`, including the forced runs. As before, `marked`'s
+native and forced reports differed from each other. Normalized CycloneDX graphs
+from `sbom --offline` matched the renderer build on all 168 Helm repositories.
 
-Of the 34 that still use Trivy, 33 need its configuration check, because of at
-least one chart or file Rust can't settle.
+Of the 34 unseen repositories that still use Trivy, 33 need its configuration
+check. See [timings for the five that stopped using Trivy](small-jobs.md#kubernetes-kinds-and-helm-function-timings).
 
 **One native scan differs from its forced scan** on every build, for
 `k8s-stuff/helm-framework`. Its npm lock installs the same `picomatch` and `fdir`
