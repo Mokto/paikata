@@ -6,7 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::Path,
     time::{Duration, Instant},
 };
@@ -202,7 +202,7 @@ fn override_names<'de, D: Deserializer<'de>>(
 #[serde(rename_all = "camelCase")]
 struct Lock {
     lockfile_version: u8,
-    #[serde(deserialize_with = "unique")]
+    #[serde(default, deserialize_with = "unique")]
     packages: BTreeMap<String, Package>,
 }
 
@@ -482,6 +482,149 @@ impl Lock {
         }
         Some(())
     }
+}
+
+/// Resolve each installation before collapsing equal package IDs. The union of two
+/// copies' edges can otherwise join a direct dependency to the other copy's child.
+pub(crate) fn npm_routes(bytes: &[u8], direct: &BTreeSet<&str>) -> Option<Vec<String>> {
+    let lock: Lock = serde_json::from_slice(bytes).ok()?;
+    if lock.lockfile_version == 1 {
+        return Some(Vec::new());
+    }
+    if !matches!(lock.lockfile_version, 2 | 3) {
+        return None;
+    }
+    let root = lock.packages.get("")?;
+    let mut ids = BTreeMap::new();
+    let mut roots = Vec::new();
+    for (path, entry) in &lock.packages {
+        if path.is_empty() {
+            continue;
+        }
+        let relative = path.strip_prefix("node_modules/")?;
+        let name = relative.rsplit("/node_modules/").next()?;
+        if !npm_name(name) || path.len() > 1024 || entry.link == Some(true) {
+            return None;
+        }
+        let version = entry.version.as_deref()?;
+        let actual = entry.name.as_deref().unwrap_or(name);
+        if !npm_name(actual)
+            || version.is_empty()
+            || version.len() > 128
+            || !version
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._+-~".contains(&c))
+        {
+            return None;
+        }
+        let id = format!("{actual}@{version}");
+        if name == relative
+            && direct.contains(id.as_str())
+            && [
+                &root.dependencies,
+                &root.dev_dependencies,
+                &root.optional_dependencies,
+                &root.peer_dependencies,
+            ]
+            .iter()
+            .any(|deps| deps.contains_key(name))
+        {
+            roots.push(path.as_str());
+        }
+        ids.insert(path.as_str(), id);
+    }
+    let mut graph = BTreeMap::new();
+    let mut affected = BTreeSet::new();
+    let mut budget = 200_000usize;
+    let mut outgoing = BTreeMap::<_, BTreeSet<_>>::new();
+    for (&path, id) in &ids {
+        let entry = &lock.packages[path];
+        let mut children = BTreeSet::new();
+        for name in entry
+            .dependencies
+            .keys()
+            .chain(entry.optional_dependencies.keys())
+            .chain(entry.peer_dependencies.keys())
+        {
+            budget = budget.checked_sub(1 + path.matches("node_modules/").count())?;
+            if !npm_name(name) {
+                return None;
+            }
+            if let Some(child) = lock.resolve(path, name, false) {
+                children.insert(child);
+            }
+        }
+        let edges = children.iter().map(|p| &ids[p]).collect::<BTreeSet<_>>();
+        if let Some(previous) = outgoing.get(id)
+            && previous != &edges
+        {
+            budget = budget.checked_sub(previous.len())?;
+            affected.extend(previous.iter().copied());
+            affected.extend(edges.iter().copied());
+        }
+        outgoing.entry(id).or_default().extend(edges);
+        let mut children: Vec<_> = children.into_iter().collect();
+        children.sort_by_key(|p| &ids[p]);
+        graph.insert(path, children);
+    }
+    if affected.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut queue = VecDeque::new();
+    let mut parents = BTreeMap::new();
+    let mut best = BTreeMap::new();
+    for path in roots {
+        parents.insert(path, None);
+        queue.push_back(path);
+    }
+    while let Some(path) = queue.pop_front() {
+        best.entry(&ids[path]).or_insert(path);
+        for &child in &graph[path] {
+            if let std::collections::btree_map::Entry::Vacant(slot) = parents.entry(child) {
+                slot.insert(Some(path));
+                queue.push_back(child);
+            }
+        }
+    }
+    let mut pending = affected.iter().copied().collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        for &child in &outgoing[id] {
+            if affected.insert(child) {
+                pending.push(child);
+            }
+        }
+    }
+    let mut remaining = 4usize << 20;
+    let mut rows = Vec::new();
+    for id in affected {
+        if direct.contains(id.as_str()) {
+            continue;
+        }
+        // A singleton records that no bounded installation path is known.
+        let mut route = vec![id];
+        let mut cursor = best.get(id).and_then(|path| parents[path]);
+        while let Some(path) = cursor {
+            if route.len() == 64 {
+                route.truncate(1);
+                break;
+            }
+            route.push(&ids[path]);
+            cursor = parents[path];
+        }
+        route.reverse();
+        let value = serde_json::to_string(&route).ok()?;
+        remaining = remaining.checked_sub(value.len())?;
+        rows.push(value);
+    }
+    Some(rows)
+}
+
+#[test]
+fn legacy_npm_locks_do_not_mark_repeated_packages_ambiguous() {
+    let direct = BTreeSet::new();
+    let v1 = br#"{"lockfileVersion":1,"dependencies":{"a":{"version":"1"}}}"#;
+    assert_eq!(npm_routes(v1, &direct), Some(vec![]));
+    assert_eq!(npm_routes(br#"{"lockfileVersion":3}"#, &direct), None);
 }
 
 fn check_directory(

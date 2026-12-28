@@ -11,6 +11,7 @@ mod gem;
 mod npm;
 pub(crate) mod pypi;
 pub use npm::Compatibility;
+pub(crate) use npm::npm_routes;
 
 pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
     npm::check_manifests(ctx, rows);
