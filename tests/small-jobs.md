@@ -5778,6 +5778,33 @@ All four are development inputs chosen because Trivy is gone. They don't
 estimate a typical Helm repository: on 42 unseen ones, only one more scan
 stopped using Trivy, and scans that still do weren't timed.
 
+## Independent chart timings
+
+On the [new 42-repository set](stateless.md#independent-charts-and-npm-installation-paths),
+the two complete scans that stopped starting Trivy saved 383 and 451 ms wall
+time. Of the four complete scans that still ran Trivy but excluded charts,
+three saved 23–164 ms and one cost 4 ms more. These are **paired median
+savings** from `977d228` to `7019936`; negatives are regressions.
+
+| Complete scan | Charts excluded | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| irahardianto/multitenant-microservices-demo `d4e0e389a6b0` | No Trivy | 451.4 | 567.2 | 190.9 | 143.3 | 20/20 |
+| evryfs/helm-charts `eb9a2ad29bdc` | No Trivy | 383.3 | 500.1 | 156.0 | 127.6 | 20/20 |
+| mintel/dex-k8s-authenticator `2cbcf28dc25e` | 1 | 23.4 | 27.0 | −0.2 | −1.3 | 18/20 |
+| rimusz/charts `2e068e975167` | 4 | 99.0 | 118.1 | 24.2 | 24.8 | 20/20 |
+| t3n/helm-charts `53c584dfd364` | 11 | 163.6 | 196.4 | 11.2 | 10.5 | 20/20 |
+| pascaliske/helm-charts `a204863eebc2` | 2 | −4.0 | −16.4 | −5.2 | −4.9 | 9/20 |
+| Express control `4d9352bb2213` | — | 0.5 | −2.4 | 0.2 | 0.0 | 11/20 |
+
+Each pair alternated build order. Each scan used a fresh offline process in a
+fresh 4 GiB Linux arm64 container, with the same read-only databases. Timing
+started after setting up the one-commit checkout. Wall and CPU cover the
+scanner and its children, not Docker startup. Peak RSS is the largest child
+process, not a sum; the cgroup peak includes setup and file cache. JSON,
+SARIF and normalized inventories matched in all 140 pairs. Host load average
+went from 6 to 8. These are selected complete scans, not warm worker timings
+or a speed estimate for the other 36 repositories.
+
 ## Kubernetes kinds and Helm function timings
 
 Five unseen repositories stopped starting Trivy

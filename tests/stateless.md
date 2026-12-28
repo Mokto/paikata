@@ -2380,6 +2380,55 @@ text. See the [timings](small-jobs.md#helm-template-rendering).
 
 ## Independent charts and npm installation paths
 
+On 42 **new repositories**, scans avoiding Trivy rose from 5 to 8. Of the 33
+complete scans on both builds, 4 → 6 avoided it. All 252 jobs matched
+`977d228` and the intermediate kinds/functions build. These public GitHub
+repositories had the `helm-charts` topic, more than 10 stars, at least one
+`Chart.yaml` and no overlap with the earlier panels. The scans ran offline
+on pinned archives with one local commit, without symlinks or prior history.
+
+| Unseen set, ordinary scans | `977d228` | Kinds and functions | Combined |
+| --- | ---: | ---: | ---: |
+| Trivy invocations | 62 | 56 | 56 |
+| Of which `config` | 36 | 32 | 32 |
+| Charts excluded from remaining `config` runs | 0 | 0 | 21 |
+
+The earlier changes account for all three newly Trivy-free scans. Supporting
+some generated values and splitting charts didn't eliminate another process.
+Six mixed repositories sent fewer charts to Trivy, four of them complete.
+Exclusions count `Chart.yaml` paths in actual `--skip-files` arguments,
+not how many charts Trivy would have successfully rendered. See the
+[paired timings](small-jobs.md#independent-chart-timings), including one
+mixed scan that got slower.
+
+On the four earlier Helm sets (168 repositories), scans avoiding Trivy
+rose from 23 to 40 against `977d228`. Complete scans stayed at 119; 18 → 34
+were both complete and Trivy-free. The intermediate kinds/functions build
+already avoided Trivy on the same number of scans. The additional chart work
+excluded 119 `Chart.yaml` files across 37 scans that still ran `trivy config`.
+Across the whole change, configuration runs fell from 138 to 118, manifest
+reviews rose from 92 to 93, and total Trivy invocations fell from 265 to 246.
+The 35 standard snapshots still avoided Trivy in all 35 ordinary scans.
+
+Of 1,218 jobs on those 203 snapshots, 1,213 matched `977d228` on exit,
+failed scopes, finding and library counts, and byte-identical JSON and SARIF.
+Only the ordinary source scan of `k8s-stuff/helm-framework` and the four
+source and recheck jobs on `marked` differed. The panel rechecks use the
+inventory from the forced source scan. An earlier comparison also saw a
+variable `KSV-01010` ConfigMap finding on `zopdev/helm-charts` (6,093 or
+6,094 findings on both builds); the final comparison matched.
+
+Normalized offline CycloneDX graphs matched on 244 of 245 repositories,
+including every library, application, edge and edge multiplicity, after
+accounting for the new npm properties. An independent walk from declared
+roots through the nearest installed copies verified all 373 paths in ten
+locks. The one difference was `BigBitBusInc/kubernetes-automation-toolkit`.
+Both images used Trivy for its v1 lock. Two copies of `chalk@4.1.0` resolve
+`ansi-styles` to `4.2.1` and `4.3.0`. When Trivy chose `4.2.1`, `4.3.0`
+attached to the application instead of `chalk`. In 16 further runs per
+build, `977d228` produced the `4.3.0` and `4.2.1` graphs 7 and 9 times;
+`7019936` produced them 10 and 6 times. There was no third graph.
+
 On `k8s-stuff/helm-framework`, the earlier [Kubernetes and Helm comparison](#kubernetes-kinds-and-more-helm-functions-on-unseen-repositories)
 exposed a path that spliced different installations of `fdir` together.
 The copy under `@semantic-release/github` resolves `picomatch@4.0.5`, not
@@ -2389,6 +2438,15 @@ The new build used that path in an ordinary scan and five forced scans, and
 in each saved-inventory recheck. The source scan kept 593 findings and the
 recheck kept 568. Against `977d228` only two `picomatch` findings changed:
 the path and the advice, including the same text in the SARIF message.
+
+On `marked`, ten ordinary-scan findings now trace back to
+`@semantic-release/npm@13.1.5`: eight for `brace-expansion@5.0.4` and two
+for `picomatch@4.0.3`. Rechecking that inventory gives the same correction.
+Forced inventories can still omit the edge needed to prove the path. In
+that case the advice names no parent. The first implementation also
+withheld valid `mocha` advice for `ansi-regex` on `express-jwt`'s v1 lock.
+The final build leaves v1 alone and matched the original source and saved
+reports, both ordinary and forced.
 
 Seven chart layouts matched forced Trivy byte for byte in JSON and SARIF.
 One ran without `trivy config`. In a mixed tree the skip list named all 40
