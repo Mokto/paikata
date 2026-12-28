@@ -4,6 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     io::Read,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -363,10 +364,12 @@ pub(super) fn analyse_targets(
                         continue;
                     };
                     for (provider, out) in providers.iter().zip(&results) {
-                        if provider.selects(rel)
-                            && src.len() as u64 <= provider.max_bytes()
-                            && let Some(matches) = provider.analyse(rel, &src, deadline)
-                        {
+                        if !provider.selects(rel) || src.len() as u64 > provider.max_bytes() {
+                            continue;
+                        }
+                        // A crash on one file is that file's gap, not the end of the scan.
+                        let analyse = AssertUnwindSafe(|| provider.analyse(rel, &src, deadline));
+                        if let Ok(Some(matches)) = catch_unwind(analyse) {
                             out.lock().unwrap().insert(rel.clone(), matches);
                         }
                     }
@@ -471,6 +474,43 @@ mod tests {
             std::fs::remove_file(&path).unwrap();
             assert!(Sources::default().read(&path, 100).is_none());
         }
+    }
+
+    #[test]
+    fn a_crash_leaves_only_its_own_file_unanswered() {
+        struct Fragile;
+        impl Provider for Fragile {
+            fn tool(&self) -> Tool {
+                Tool::Opengrep
+            }
+            fn policies(&self) -> &'static [&'static str] {
+                &[]
+            }
+            fn selects(&self, _: &Path) -> bool {
+                true
+            }
+            fn analyse(&self, _: &Path, src: &[u8], _: Instant) -> Option<Vec<Match>> {
+                assert_ne!(src, b"bad");
+                Some(Vec::new())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for (name, src) in [("a.py", "ok"), ("b.py", "bad"), ("c.py", "ok")] {
+            std::fs::write(dir.path().join(name), src).unwrap();
+        }
+        let paths = ["a.py", "b.py", "c.py"].map(PathBuf::from);
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        let results = analyse_targets(
+            dir.path(),
+            Tool::Opengrep,
+            &[&Fragile],
+            &paths,
+            1,
+            deadline,
+            &Sources::default(),
+        );
+        let files: Vec<_> = results[0].keys().filter_map(|p| p.to_str()).collect();
+        assert_eq!(files, ["a.py", "c.py"]);
     }
 
     #[test]
