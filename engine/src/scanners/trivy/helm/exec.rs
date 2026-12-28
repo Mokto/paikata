@@ -2,7 +2,7 @@
 use super::{
     Run, Stop,
     parse::{self, Expr, Node, Pipe, Templates},
-    value::{self, V, map, text},
+    value::{self, Generated, V, map, text},
 };
 use base64::Engine as _;
 use sha2::Digest;
@@ -43,7 +43,10 @@ pub(super) struct Machine<'a> {
     pub typed: Vec<value::Map>,
     pub steps: usize,
     pub bytes: usize,
+    pub slots: usize,
 }
+
+pub(super) const SLOT: &str = "paikataGeneratedValue";
 
 struct Frame {
     vars: Vec<(String, V)>,
@@ -247,7 +250,18 @@ impl Machine<'_> {
                 Node::Action(pipe) => {
                     let value = self.pipe(pipe, dot, frame)?;
                     if pipe.names.is_empty() {
-                        let s = if value.is_nil() {
+                        let s = if let V::Generated(g) = value {
+                            // Nested output could be fed back into a template or a predicate.
+                            if frame.depth != 0 {
+                                return unsure();
+                            }
+                            self.slots += 1;
+                            match g {
+                                Generated::Quoted => format!("\"{SLOT}\""),
+                                Generated::Encoded => SLOT.to_owned(),
+                                _ => return unsure(),
+                            }
+                        } else if value.is_nil() {
                             "<no value>".to_owned()
                         } else {
                             value.show()?
@@ -449,7 +463,45 @@ impl Machine<'_> {
     }
 
     fn call(&mut self, name: &str, args: &[V], depth: usize) -> Run<V> {
+        use Generated::*;
+        if args.iter().any(|v| matches!(v, V::Generated(_)))
+            || matches!(name, "genCA" | "genSelfSignedCert")
+        {
+            let host = |name: &V| matches!(name, V::Str(s) if s.len() <= 253 && s.is_ascii());
+            let valid = |cn: &V, ips: &V, dns: &V| {
+                host(cn)
+                    && (ips.is_nil()
+                        || matches!(ips, V::List(l) if l.len() <= 64 && l.iter().all(|ip| matches!(ip, V::Str(s) if s.parse::<std::net::IpAddr>().is_ok()))))
+                    && (dns.is_nil()
+                        || matches!(dns, V::List(l) if l.len() <= 64 && l.iter().all(host)))
+            };
+            return Ok(match (name, args) {
+                ("genCA", [cn, V::Int(1..=36500)]) if host(cn) => V::Generated(Ca),
+                ("genSignedCert", [cn, ips, dns, V::Int(1..=36500), V::Generated(Ca)])
+                | ("genSelfSignedCert", [cn, ips, dns, V::Int(1..=36500)])
+                    if valid(cn, ips, dns) =>
+                {
+                    V::Generated(Certificate)
+                }
+                ("lower" | "upper", [V::Generated(Password)]) => V::Generated(Password),
+                ("b64enc", [V::Generated(Password | Pem)]) => V::Generated(Encoded),
+                ("quote" | "squote", [V::Generated(Password | Encoded)]) => V::Generated(Quoted),
+                ("default", [V::Generated(Password), value])
+                    if value.is_nil() || matches!(value, V::Str(_)) =>
+                {
+                    if value.truth()? {
+                        value.clone()
+                    } else {
+                        V::Generated(Password)
+                    }
+                }
+                _ => return unsure(),
+            });
+        }
         Ok(match (name, args) {
+            ("randAlphaNum" | "randAlpha" | "randNumeric", [V::Int(1..=4096)]) => {
+                V::Generated(Password)
+            }
             ("include", [name, data]) => {
                 let templates = self.templates;
                 let Some(body) = templates.get(&**string(name)?) else {
@@ -1041,6 +1093,11 @@ fn fields(mut value: V, names: &[String]) -> Run<V> {
             V::Map(m) => m.borrow().get(name).cloned().unwrap_or(V::Null),
             V::Bool(_) | V::Int(_) | V::Int64(_) | V::Float(_) | V::Str(_) | V::List(_) => {
                 return fails();
+            }
+            V::Generated(Generated::Ca | Generated::Certificate)
+                if matches!(name.as_str(), "Key" | "Cert") =>
+            {
+                V::Generated(Generated::Pem)
             }
             V::Capabilities => match name.as_str() {
                 "KubeVersion" => V::KubeVersion,
