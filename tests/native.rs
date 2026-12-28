@@ -810,6 +810,10 @@ fn ignore_files_scripts_and_links_keep_every_language_native() {
             ("cli.cjs", &format!("#!/usr/bin/env node\n{ROUTE}")),
             ("deno", &format!("#!/usr/bin/env deno\n{ROUTE}")),
             ("report", "#!/usr/bin/env perl\n"),
+            ("dash", "#!/bin/dash\ncurl -k https://x.test\n"),
+            ("env", "#!/usr/bin/env -i bash\ncurl -k https://x.test\n"),
+            ("ksh", "#!/bin/ksh\ncurl -k https://x.test\n"),
+            ("zsh", "#!/bin/zsh\ncurl -k https://x.test\n"),
             ("Good.cs", "class Good {}"),
         ],
         |root| {
@@ -818,11 +822,15 @@ fn ignore_files_scripts_and_links_keep_every_language_native() {
         },
     );
     let xss = |file: &str, line| ("node-reflected-xss".into(), file.into(), line);
+    let tls = |file: &str| ("shell-tls-verification-disabled".into(), file.into(), 2);
     assert_eq!(
         sast(&run.report),
         [
             xss("app.js", 2),
             xss("cli.cjs", 3),
+            tls("dash"),
+            tls("env"),
+            tls("ksh"),
             ("ruby-code-injection".into(), "lib/keep.rb".into(), 1),
             xss("serve", 3),
             xss("serve-ts", 4),
