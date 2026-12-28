@@ -1,8 +1,6 @@
 use super::{Context, Decoded, Value};
 use granit_parser::{Event, Parser, Span, StructureStyle};
-use k8s_openapi::api::{
-    admissionregistration, apps, autoscaling, batch, core, networking, policy, rbac, storage,
-};
+use k8s_openapi::api::{apps, batch, core, networking, rbac};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -718,6 +716,7 @@ fn node<'a>(
     tokens: &mut impl Iterator<Item = Token<'a>>,
     (event, span): Token<'a>,
     lines: &mut Vec<usize>,
+    nulls: &mut bool,
     key: Option<usize>,
     depth: usize,
     json: bool,
@@ -737,10 +736,8 @@ fn node<'a>(
                 if matches!(next.0, Event::SequenceEnd { .. }) {
                     return Some(Value::Array(array));
                 }
-                let item = node(tokens, next, lines, None, depth + 1, json)?;
-                if item.is_null() {
-                    return None;
-                }
+                let item = node(tokens, next, lines, nulls, None, depth + 1, json)?;
+                *nulls |= item.is_null();
                 array.push(item);
             }
         }
@@ -764,16 +761,15 @@ fn node<'a>(
                 }
                 let next = tokens.next()?;
                 let key = (!json).then_some(span.start.line());
-                let child = node(tokens, next, lines, key, depth + 1, json)?;
-                if child.is_null()
+                let child = node(tokens, next, lines, nulls, key, depth + 1, json)?;
+                // Trivy drops a null from JSON but passes one from YAML to its checks.
+                *nulls |= child.is_null()
                     && !matches!(
                         name.as_str(),
                         "sources" | "secretRef" | "creationTimestamp" | "deletionTimestamp"
                     )
                     && !(depth == 0 && name == "data")
-                {
-                    return None;
-                }
+                    && !(name == "namespace" && !json);
                 map.insert(name, child);
             }
         }
@@ -812,28 +808,19 @@ fn validate(doc: &mut Value) -> Option<()> {
         return None;
     }
     // Trivy accepts any object for these plugin options, which changed across releases.
-    let plugins: &[&str] = match doc["kind"].as_str()? {
-        "Pod" => &["fc", "rbd", "scaleIO", "storageos"],
-        "PersistentVolume" => &["storageos"],
-        _ => &[],
-    };
-    let mut options = Vec::new();
     if doc["kind"] == "Pod" {
         match doc.get_mut("spec").and_then(|spec| spec.get_mut("volumes")) {
-            Some(Value::Array(volumes)) => options.extend(volumes.iter_mut()),
+            Some(Value::Array(volumes)) => {
+                for map in volumes.iter_mut().filter_map(Value::as_object_mut) {
+                    for key in ["fc", "rbd", "scaleIO", "storageos"] {
+                        if map.remove(key).is_some_and(|v| !v.is_object()) {
+                            return None;
+                        }
+                    }
+                }
+            }
             Some(_) => return None,
             None => {}
-        }
-    } else if !plugins.is_empty()
-        && let Some(spec) = doc.get_mut("spec")
-    {
-        options.push(spec);
-    }
-    for map in options.into_iter().filter_map(Value::as_object_mut) {
-        for key in plugins {
-            if map.remove(*key).is_some_and(|v| !v.is_object()) {
-                return None;
-            }
         }
     }
     // Only validate the shared schema. Keep the original API for policy and suppression decisions.
@@ -842,14 +829,6 @@ fn validate(doc: &mut Value) -> Option<()> {
         | ("apps/v1beta2", "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet")
         | ("extensions/v1beta1", "Deployment" | "DaemonSet" | "ReplicaSet") => "apps/v1",
         ("batch/v1beta1", "CronJob") => "batch/v1",
-        ("autoscaling/v2beta2", "HorizontalPodAutoscaler") => "autoscaling/v2",
-        ("networking.k8s.io/v1beta1", "IngressClass") => "networking.k8s.io/v1",
-        (
-            "admissionregistration.k8s.io/v1beta1",
-            "ValidatingWebhookConfiguration" | "MutatingWebhookConfiguration",
-        ) => "admissionregistration.k8s.io/v1",
-        ("policy/v1beta1", "PodDisruptionBudget") => "policy/v1",
-        ("storage.k8s.io/v1beta1", "StorageClass") => "storage.k8s.io/v1",
         ("v1", "Ingress") => "networking.k8s.io/v1",
         ("extensions/v1beta1" | "networking.k8s.io/v1beta1", "Ingress")
             if doc["spec"].get("defaultBackend").is_none()
@@ -876,28 +855,7 @@ fn schema(doc: &Value) -> Option<()> {
         "Job" => strict::<batch::v1::Job>(doc),
         "CronJob" => strict::<batch::v1::CronJob>(doc),
         "Service" => strict::<core::v1::Service>(doc),
-        "Endpoints" => strict::<core::v1::Endpoints>(doc),
-        "PersistentVolume" => strict::<core::v1::PersistentVolume>(doc),
-        "PersistentVolumeClaim" => strict::<core::v1::PersistentVolumeClaim>(doc),
-        "StorageClass" => strict::<storage::v1::StorageClass>(doc),
-        "CSIDriver" => strict::<storage::v1::CSIDriver>(doc),
-        "HorizontalPodAutoscaler" if doc["apiVersion"] == "autoscaling/v1" => {
-            strict::<autoscaling::v1::HorizontalPodAutoscaler>(doc)
-        }
-        "HorizontalPodAutoscaler" => strict::<autoscaling::v2::HorizontalPodAutoscaler>(doc),
-        "IngressClass" => strict::<networking::v1::IngressClass>(doc),
-        "ValidatingWebhookConfiguration" => {
-            strict::<admissionregistration::v1::ValidatingWebhookConfiguration>(doc)
-        }
-        "MutatingWebhookConfiguration" => {
-            strict::<admissionregistration::v1::MutatingWebhookConfiguration>(doc)
-        }
-        "List" if doc["apiVersion"] == "v1" => strict::<List>(doc),
-        "PodDisruptionBudget" => strict::<policy::v1::PodDisruptionBudget>(doc),
         "ConfigMap" => strict::<core::v1::ConfigMap>(doc),
-        "Secret" => strict::<core::v1::Secret>(doc),
-        "ServiceAccount" => strict::<core::v1::ServiceAccount>(doc),
-        "Namespace" => strict::<core::v1::Namespace>(doc),
         "LimitRange" => strict::<core::v1::LimitRange>(doc),
         "ResourceQuota" => strict::<core::v1::ResourceQuota>(doc),
         "NetworkPolicy" => strict::<networking::v1::NetworkPolicy>(doc),
@@ -906,107 +864,8 @@ fn schema(doc: &Value) -> Option<()> {
         "RoleBinding" => strict::<rbac::v1::RoleBinding>(doc),
         "ClusterRole" => strict::<rbac::v1::ClusterRole>(doc),
         "ClusterRoleBinding" => strict::<rbac::v1::ClusterRoleBinding>(doc),
-        "ServiceMonitor" => extension(
-            doc,
-            "spec",
-            &[
-                ("selector", Map),
-                ("namespaceSelector", Map),
-                ("endpoints", Maps),
-            ],
-        ),
-        "PrometheusRule" => extension(doc, "spec", &[("groups", Maps)]),
-        "APIService" => extension(
-            doc,
-            "spec",
-            &[
-                ("service", Map),
-                ("group", Str),
-                ("version", Str),
-                ("insecureSkipTLSVerify", Bool),
-                ("groupPriorityMinimum", Int),
-                ("versionPriority", Int),
-            ],
-        ),
-        "PodSecurityPolicy" => extension(
-            doc,
-            "spec",
-            &[
-                ("fsGroup", Map),
-                ("runAsUser", Map),
-                ("seLinux", Map),
-                ("supplementalGroups", Map),
-                ("privileged", Bool),
-                ("hostPID", Bool),
-                ("hostIPC", Bool),
-                ("hostNetwork", Bool),
-                ("volumes", Strs),
-                ("allowedCapabilities", Strs),
-                ("hostPorts", Maps),
-            ],
-        ),
-        "InitializerConfiguration" => extension(doc, "initializers", &[]),
         _ => None,
     }
-}
-
-// Core v1 List, as client-go decodes it: items are raw objects that no check reads.
-#[derive(serde::Deserialize)]
-#[allow(dead_code)]
-struct List {
-    #[serde(rename = "apiVersion")]
-    api_version: String,
-    kind: String,
-    #[serde(default)]
-    metadata: k8s_openapi::apimachinery::pkg::apis::meta::v1::ListMeta,
-    #[serde(default)]
-    items: Vec<Value>,
-}
-
-#[derive(Clone, Copy)]
-enum Field {
-    Map,
-    Maps,
-    Str,
-    Strs,
-    Bool,
-    Int,
-}
-use Field::*;
-
-// Mirrors the small strict structs that pods.go decodes these extension kinds into.
-fn extension(doc: &Value, body: &str, fields: &[(&str, Field)]) -> Option<()> {
-    let map = doc.as_object()?;
-    if !map
-        .keys()
-        .all(|k| matches!(k.as_str(), "apiVersion" | "kind" | "metadata") || k == body)
-    {
-        return None;
-    }
-    strict::<k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta>(&doc["metadata"])?;
-    let value = &doc[body];
-    if body == "initializers" {
-        return (value.is_null() || value.as_array()?.iter().all(Value::is_object)).then_some(());
-    }
-    let spec = match value {
-        Value::Null => return Some(()),
-        value => value.as_object()?,
-    };
-    let valid = |kind: Field, v: &Value| match kind {
-        Map => v.is_object(),
-        Maps => v.as_array().is_some_and(|a| a.iter().all(Value::is_object)),
-        Str => v.is_string(),
-        Strs => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
-        Bool => v.is_boolean(),
-        Int => v.as_i64().is_some_and(|n| i32::try_from(n).is_ok()),
-    };
-    spec.iter()
-        .all(|(k, v)| {
-            fields
-                .iter()
-                .any(|(name, kind)| k == name && valid(*kind, v))
-        })
-        .then_some(())
 }
 
 fn tab_indented(line: &str) -> bool {
@@ -1109,30 +968,40 @@ pub(super) fn parse(
         }
         *documents = documents.checked_sub(1)?;
         let first = tokens.next()?;
-        let mut doc = node(&mut tokens, first, &mut lines, None, 0, json)?;
+        let mut nulls = false;
+        let mut doc = node(&mut tokens, first, &mut lines, &mut nulls, None, 0, json)?;
         if !matches!(tokens.next()?.0, Event::DocumentEnd { .. })
-            || !(doc["metadata"]["name"].is_string() || doc["kind"] == "List")
+            || !(doc["metadata"]["name"].is_string()
+                || doc["metadata"]["namespace"] != "kube-system" && super::pods::unread(&doc))
             || !doc["apiVersion"].is_string()
         {
             return None;
         }
-        // Validate a copy: Trivy evaluates the numbers as written.
-        validate(&mut doc.clone())?;
-        if doc.get("data").is_some_and(Value::is_null) && doc["kind"] != "ConfigMap" {
-            return None;
+        let unread = super::pods::unread(&doc);
+        if !unread {
+            // Validate a copy: Trivy evaluates the numbers as written.
+            validate(&mut doc.clone())?;
+            if nulls || doc.get("data").is_some_and(Value::is_null) && doc["kind"] != "ConfigMap" {
+                return None;
+            }
         }
-        if doc["kind"] == "Secret" {
-            doc.as_object_mut()?
-                .retain(|k, _| matches!(k.as_str(), "apiVersion" | "kind" | "metadata"));
-            doc["metadata"]
-                .as_object_mut()?
-                .retain(|k, _| matches!(k.as_str(), "name" | "namespace"));
-            lines.clear();
-        } else {
-            locate(&mut doc, &mut lines.drain(..))?;
-            if json {
-                let start = doc["__defsec_metadata"].as_u64()?;
-                doc["__defsec_metadata"] = serde_json::json!({"startline":start, "endline":text.trim_end().lines().count()});
+        locate(&mut doc, &mut lines.drain(..))?;
+        if json {
+            let start = doc["__defsec_metadata"].as_u64()?;
+            doc["__defsec_metadata"] =
+                serde_json::json!({"startline":start, "endline":text.trim_end().lines().count()});
+        }
+        if unread {
+            // Drop secrets and large schemas. Only the check for `kube-system` reads the rest.
+            let keep = |value: &mut Value, keys: &[&str]| {
+                if let Some(map) = value.as_object_mut() {
+                    map.retain(|k, _| k == "__defsec_metadata" || keys.contains(&k.as_str()));
+                }
+            };
+            keep(&mut doc, &["apiVersion", "kind", "metadata", "spec"]);
+            keep(&mut doc["metadata"], &["name", "namespace", "labels"]);
+            if let Some(spec) = doc.get_mut("spec") {
+                keep(spec, &["priorityClassName"]);
             }
         }
         safe &= super::pods::source_context(&doc, &mut private)?;
@@ -1166,74 +1035,70 @@ fn timestamps_and_declined_kinds() {
     }
     // Trivy keys maps by the raw text.
     assert!(decode(&pod.replace("{built: STAMP}", "{2024-01-02: x}")).is_none());
+}
 
-    let kinds = [
-        (
-            "networking.k8s.io/v1",
-            "IngressClass",
-            "spec: {controller: example.com/c}",
-        ),
-        (
-            "networking.k8s.io/v1beta1",
-            "IngressClass",
-            "spec: {controller: example.com/c}",
-        ),
-        (
-            "autoscaling/v1",
-            "HorizontalPodAutoscaler",
-            "spec: {scaleTargetRef: {kind: Deployment, name: web}, maxReplicas: 3, targetCPUUtilizationPercentage: 80}",
-        ),
-        (
-            "autoscaling/v2beta2",
-            "HorizontalPodAutoscaler",
-            "spec: {scaleTargetRef: {kind: Deployment, name: web}, maxReplicas: 3}",
-        ),
-        (
-            "admissionregistration.k8s.io/v1",
-            "ValidatingWebhookConfiguration",
-            "webhooks: [{name: a.example.com, sideEffects: None, admissionReviewVersions: [v1], clientConfig: {url: 'https://a.example.com'}}]",
-        ),
-        (
-            "admissionregistration.k8s.io/v1beta1",
-            "MutatingWebhookConfiguration",
-            "webhooks: [{name: a.example.com, reinvocationPolicy: Never, clientConfig: {url: 'https://a.example.com'}}]",
-        ),
-    ];
-    for (api, kind, body) in kinds {
-        let text = format!("apiVersion: {api}\nkind: {kind}\nmetadata: {{name: demo}}\n{body}\n");
-        assert!(decode(&text).is_some(), "{api} {kind}");
-        assert!(decode(&text.replace("name: demo}", "name: demo, bogus: 1}")).is_none());
-        let unknown = text.replace("{name: a.example.com", "{bogus: 1, name: a.example.com");
-        let unknown = unknown.replace("{controller", "{bogus: 1, controller");
-        assert!(decode(&unknown.replace("{scaleTargetRef", "{bogus: 1, scaleTargetRef")).is_none());
-    }
-    // autoscaling/v2beta1 has its own metric fields; autoscaling/v1 has no metrics list.
-    for api in ["autoscaling/v2beta1", "autoscaling/v1"] {
-        let text = format!(
-            "apiVersion: {api}\nkind: HorizontalPodAutoscaler\nmetadata: {{name: demo}}\nspec: {{scaleTargetRef: {{kind: Deployment, name: web}}, maxReplicas: 3, metrics: [{{type: Resource, resource: {{name: cpu, targetAverageUtilization: 80}}}}]}}\n"
-        );
-        assert!(decode(&text).is_none(), "{api}");
-    }
-
-    let list = "apiVersion: v1\nkind: List\nmetadata: {resourceVersion: ''}\nitems:\n- {apiVersion: v1, kind: Pod, metadata: {name: p}, spec: {hostNetwork: true}}\n";
-    let docs = decode(list).unwrap();
-    let rules = serde_json::json!({});
-    assert!(
-        super::pods::checks(&docs, &rules, true, None)
-            .unwrap()
-            .is_empty()
-    );
-    // A namespace or spec could reach Trivy's namespace check, and only core v1 has a List.
-    for changed in [
-        list.replace("{resourceVersion: ''}", "{namespace: kube-system}"),
-        list.replace("items:", "spec: {}\nitems:"),
-        list.replace(
-            "apiVersion: v1\nkind: List",
-            "apiVersion: apps/v1\nkind: List",
-        ),
+#[test]
+fn kinds_no_check_names_need_no_schema() {
+    let hits = |text: &str| {
+        let (docs, ..) = parse(text, &mut 1000, &mut 2)?;
+        super::pods::checks(&docs, &serde_json::json!({}), true, None).ok()
+    };
+    let crd = "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: demo\n  namespace: kube-system\nspec:\n  versions: [{schema: {enum: [null]}}]\n  size:\n";
+    assert_eq!(hits(crd).unwrap(), [("KSV", 37, Some(6))]);
+    for clean in [
+        crd.replace("kube-system", "apps"),
+        crd.replace("kube-system", ""),
+        crd.replace("  name: demo\n  namespace: kube-system", "  generateName: demo-"),
+        crd.replace("Widget", "Secret").replace("kube-system", ""),
+        crd.replace("kube-system", "apps\n  annotations:"),
+        crd.replace("kube-system", "apps\n  annotations: {a: b}"),
+        "apiVersion: v1\nkind: List\nmetadata: {}\nitems:\n- {apiVersion: v1, kind: Pod, metadata: {name: p}, spec: {hostNetwork: true}}\n".into(),
     ] {
-        assert!(decode(&changed).is_none(), "{changed}");
+        assert_eq!(hits(&clean).unwrap(), [], "{clean}");
     }
+    // Checks read these fields whatever the kind, or match the kind in any case.
+    for (from, to) in [
+        ("  size:", "  containers:"),
+        ("  size:", "  initContainers: []"),
+        ("  size:", "  automountServiceAccountToken: true"),
+        ("Widget", "K8sAllowedRepos"),
+        ("Widget", "NODEINFO"),
+        ("Widget", "deploymentConfig"),
+        ("Widget", "\u{17f}ervice"),
+        ("spec:", "review: {}\nspec:"),
+        ("spec:", "Resources: {}\nspec:"),
+        ("spec:", "aws: limitrange\nspec:"),
+        ("spec:", "github: ''\nspec:"),
+        ("  name: demo\n", ""),
+        ("spec:", "spec: []\nx:"),
+        // Helm skips a chart that has one of these.
+        ("spec:", "  annotations: 1\nspec:"),
+        ("spec:", "  annotations: {a: {}}\nspec:"),
+        ("spec:", "  Annotations: 1\nspec:"),
+        ("spec:", "Kind: {}\nspec:"),
+    ] {
+        assert!(crd.contains(from));
+        assert!(hits(&crd.replace(from, to)).is_none(), "{to}");
+    }
+}
+
+#[test]
+fn an_empty_namespace_is_not_the_default_one() {
+    let hits = |namespace: &str| {
+        let text = format!(
+            "apiVersion: v1\nkind: Pod\nmetadata:\n  name: demo\n{namespace}spec:\n  containers: [{{name: app, image: 'app:1'}}]\n"
+        );
+        let (docs, ..) = parse(&text, &mut 1000, &mut 1).unwrap();
+        let hits = super::pods::checks(&docs, &serde_json::json!({}), true, None).unwrap();
+        hits.iter().any(|(_, id, _)| *id == 110)
+    };
+    assert!(hits(""));
+    assert!(hits("  namespace: default\n"));
+    assert!(!hits("  namespace:\n"));
+    assert!(!hits("  namespace: ''\n"));
+    // Trivy drops a null from JSON, which leaves the default.
+    let json = r#"{"apiVersion":"v1","kind":"Pod","metadata":{"name":"a","namespace":null},"spec":{"containers":[]}}"#;
+    assert!(parse(json, &mut 1000, &mut 1).is_none());
 }
 
 #[test]
@@ -1317,7 +1182,7 @@ fn yaml_positions_and_fallback() {
 }
 
 #[test]
-fn numbers_extensions_and_plugin_options() {
+fn numbers_and_plugin_options() {
     let pod = "apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\nspec:\n  securityContext: {runAsUser: 2.0e4}\n  containers:\n  - name: app\n    resources: {limits: {cpu: 0.5}}\n  volumes:\n  - {name: disk, fc: {lun: 0}}\n";
     let decode = |text: &str| parse(text, &mut 1000, &mut 2);
     let (docs, ..) = decode(pod).unwrap();
@@ -1341,10 +1206,6 @@ fn numbers_extensions_and_plugin_options() {
     }
     let template = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: demo}\nspec:\n  selector: {}\n  template:\n    spec:\n      containers: [{name: app}]\n      volumes: [{name: disk, scaleIO: {legacyOption: test}}]\n";
     assert!(decode(template).is_none());
-    let monitor = "apiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata: {name: demo}\nspec: {endpoints: [{port: web}]}\n";
-    assert!(decode(monitor).is_some());
-    assert!(decode(&monitor.replace("endpoints", "jobLabel")).is_none());
-    assert!(decode(&monitor.replace("[{port: web}]", "web")).is_none());
     assert!(decode(r#"{"apiVersion":"v1","kind":"Pod","metadata":{"name":"a"},"spec":{"containers":[{"name":"a","resources":{"limits":{"cpu":0.5}}}]}}"#).is_none());
 }
 

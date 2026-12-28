@@ -366,6 +366,7 @@ fn render(files: &BTreeMap<String, String>) -> Run<Vec<(String, String)>> {
         typed,
         steps: 2_000_000,
         bytes: 64 << 20,
+        slots: 0,
     };
     let mut out = Vec::new();
     // Templates share their values, and can change them.
@@ -381,9 +382,16 @@ fn render(files: &BTreeMap<String, String>) -> Run<Vec<(String, String)>> {
                 ("BasePath".into(), text(format!("{name}/templates"))),
             ])),
         );
+        machine.slots = 0;
         let body = machine.run(&templates[&full], &V::Map(root.clone()), 0)?;
         let body = body.replace("<no value>", "");
         let mut docs = split(&body);
+        if machine.slots != 0 {
+            let [doc] = docs.as_slice() else {
+                return Err(Stop::Unsure);
+            };
+            generated_fields(doc, machine.slots)?;
+        }
         // Trivy keeps one of several equal results for a file.
         let mut seen = BTreeSet::new();
         docs.retain(|doc| seen.insert(doc.trim_end().to_owned()));
@@ -396,6 +404,51 @@ fn render(files: &BTreeMap<String, String>) -> Run<Vec<(String, String)>> {
         }
     }
     if accepted? { Ok(out) } else { Err(Stop::Fails) }
+}
+
+/// Only whole, single-line scalars outside the pinned checks may vary. Reject
+/// escapes and marker collisions so a literal can't account for a generated slot.
+fn generated_fields(doc: &str, slots: usize) -> Run<()> {
+    if doc.contains('\\') || doc.matches(exec::SLOT).count() != slots {
+        return Err(Stop::Unsure);
+    }
+    let V::Map(root) = value::read(doc)? else {
+        return Err(Stop::Unsure);
+    };
+    let root = root.borrow();
+    let slot = |v: &V| matches!(v, V::Str(s) if &**s == exec::SLOT);
+    let mut found = 0;
+    match root.get("kind") {
+        Some(V::Str(k)) if &**k == "Secret" => {
+            for key in ["data", "stringData"] {
+                if let Some(V::Map(data)) = root.get(key) {
+                    found += data.borrow().values().filter(|v| slot(v)).count();
+                }
+            }
+        }
+        Some(V::Str(k))
+            if matches!(
+                &**k,
+                "MutatingWebhookConfiguration" | "ValidatingWebhookConfiguration"
+            ) =>
+        {
+            if let Some(V::List(hooks)) = root.get("webhooks") {
+                for hook in hooks.iter() {
+                    if let V::Map(hook) = hook
+                        && let Some(V::Map(client)) = hook.borrow().get("clientConfig")
+                        && client.borrow().get("caBundle").is_some_and(slot)
+                    {
+                        found += 1;
+                    }
+                }
+            }
+        }
+        _ => return Err(Stop::Unsure),
+    }
+    if found != slots {
+        return Err(Stop::Unsure);
+    }
+    Ok(())
 }
 
 fn hook(doc: &V) -> Run<bool> {
@@ -754,6 +807,14 @@ fn templates_render_as_in_helm() {
             "a: 1",
         ),
         (
+            r#"{{ $m := merge (dict "a" 1 "b" 0) (dict "a" 2 "b" 3) }}a: {{ $m.a }} {{ $m.b }} {{ keys $m | sortAlpha | join "," }}"#,
+            "a: 1 3 a,b",
+        ),
+        (
+            r#"{{ $m := mustMergeOverwrite (dict "a" 1) (dict "a" 2) }}a: {{ $m.a }} {{ substr 1 -1 "chart" }}"#,
+            "a: 2 hart",
+        ),
+        (
             "a: 1\n--- # two\nb: 1\n---\n# only a comment\n---\n\n",
             "a: 1|# two\nb: 1|# only a comment",
         ),
@@ -767,6 +828,36 @@ fn templates_render_as_in_helm() {
             Ok(expected),
             "{template}"
         );
+    }
+}
+
+#[test]
+fn generated_data_is_never_used_as_a_policy_input() {
+    let secret = "apiVersion: v1\nkind: Secret\nmetadata: {name: demo}\ndata:\n";
+    for body in [
+        r#"password: {{ randAlphaNum 20 | b64enc | quote }}"#,
+        r#"password: {{ randAlpha 12 | lower | quote }}"#,
+        r#"{{ $ca := genCA "demo" 365 }}ca.crt: {{ $ca.Cert | b64enc }}"#,
+        r#"{{ $ca := genCA "demo" 365 }}{{ $c := genSignedCert "api" nil (list "api.local") 30 $ca }}tls.key: {{ $c.Key | b64enc | quote }}"#,
+    ] {
+        assert!(rendered("", &format!("{secret}  {body}")).is_ok(), "{body}");
+    }
+    let webhook = r#"{{ $ca := genCA "demo" 365 }}kind: ValidatingWebhookConfiguration
+metadata: {name: demo}
+webhooks:
+  - clientConfig:
+      caBundle: {{ $ca.Cert | b64enc }}"#;
+    assert!(rendered("", webhook).is_ok());
+    for body in [
+        "kind: ConfigMap\ndata:\n  token: {{ randAlphaNum 20 | quote }}",
+        "kind: Secret\nmetadata:\n  namespace: {{ randAlphaNum 20 | quote }}",
+        "kind: Secret\ndata:\n  value: {{ randAlphaNum 20 }}",
+        "kind: Secret\ndata:\n  value: {{ randAlphaNum 20 | quote }}\n---\nkind: Secret",
+        "kind: Secret\ndata:\n  value: paikataGeneratedValue\n  other: {{ randAlphaNum 20 | quote }}",
+        "{{ if eq (randAlphaNum 1) \"x\" }}kind: Pod{{ end }}",
+        r#"{{ $ca := genCA "demo" 365 }}{{ $c := genSignedCert "api" (list "bad") nil 30 $ca }}"#,
+    ] {
+        assert_eq!(rendered("", body), Err(Stop::Unsure), "{body}");
     }
 }
 

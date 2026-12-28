@@ -5778,6 +5778,69 @@ All four are development inputs chosen because Trivy is gone. They don't
 estimate a typical Helm repository: on 42 unseen ones, only one more scan
 stopped using Trivy, and scans that still do weren't timed.
 
+## Independent chart timings
+
+On the [new 42-repository set](stateless.md#independent-charts-and-npm-installation-paths),
+the two complete scans that stopped starting Trivy saved 383 and 451 ms wall
+time. Of the four complete scans that still ran Trivy but excluded charts,
+three saved 23–164 ms and one cost 4 ms more. These are **paired median
+savings** from `977d228` to `7019936`; negatives are regressions.
+
+| Complete scan | Charts excluded | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| irahardianto/multitenant-microservices-demo `d4e0e389a6b0` | No Trivy | 451.4 | 567.2 | 190.9 | 143.3 | 20/20 |
+| evryfs/helm-charts `eb9a2ad29bdc` | No Trivy | 383.3 | 500.1 | 156.0 | 127.6 | 20/20 |
+| mintel/dex-k8s-authenticator `2cbcf28dc25e` | 1 | 23.4 | 27.0 | −0.2 | −1.3 | 18/20 |
+| rimusz/charts `2e068e975167` | 4 | 99.0 | 118.1 | 24.2 | 24.8 | 20/20 |
+| t3n/helm-charts `53c584dfd364` | 11 | 163.6 | 196.4 | 11.2 | 10.5 | 20/20 |
+| pascaliske/helm-charts `a204863eebc2` | 2 | −4.0 | −16.4 | −5.2 | −4.9 | 9/20 |
+| Express control `4d9352bb2213` | — | 0.5 | −2.4 | 0.2 | 0.0 | 11/20 |
+
+Each pair alternated build order. Each scan used a fresh offline process in a
+fresh 4 GiB Linux arm64 container, with the same read-only databases. Timing
+started after setting up the one-commit checkout. Wall and CPU cover the
+scanner and its children, not Docker startup. Peak RSS is the largest child
+process, not a sum; the cgroup peak includes setup and file cache. JSON,
+SARIF and normalized inventories matched in all 140 pairs. Host load average
+went from 6 to 8. These are selected complete scans, not warm worker timings
+or a speed estimate for the other 36 repositories.
+
+## Kubernetes kinds and Helm function timings
+
+Five unseen repositories stopped starting Trivy
+[with these two changes](stateless.md#kubernetes-kinds-and-more-helm-functions-on-unseen-repositories).
+All five are complete scans. Median paired savings:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Prismer-AI/k8s4claw `513849e404e2` | 501.5 | 682.7 | 145.1 | 130.4 |
+| alcounit/selenosis-deploy `0071772246e9` | 676.9 | 808.0 | 191.7 | 148.5 |
+| ekristen/dockit `bb55a0196b86` | 415.8 | 533.7 | 141.0 | 111.7 |
+| oguzhan-yilmaz/steampipe-powerpipe-kubernetes `0ecbe216cd5a` | 512.3 | 622.9 | 156.3 | 121.7 |
+| ownkube/kubernetes-events-exporter `f2ab739a0f6f` | 452.2 | 569.0 | 160.7 | 126.1 |
+
+All 100 pairs were faster. Express, an unchanged control, was level on wall time
+and used 1.6 ms more CPU and 0.2 MiB more peak RSS by paired median. It was faster
+in 10 of 20 pairs. Medians per build:
+
+| Complete scan | Wall ms | CPU ms | Peak RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Prismer-AI/k8s4claw | 753.1 → 253.6 | 1224.6 → 533.2 | 208.6 → 63.8 | 200.3 → 69.3 |
+| alcounit/selenosis-deploy | 693.3 → 15.6 | 854.4 → 45.0 | 231.3 → 39.4 | 175.9 → 25.8 |
+| ekristen/dockit | 487.6 → 67.1 | 701.2 → 162.7 | 186.9 → 45.8 | 141.7 → 30.1 |
+| oguzhan-yilmaz/steampipe-powerpipe-kubernetes | 527.4 → 15.0 | 667.4 → 45.6 | 199.1 → 42.8 | 147.9 → 26.6 |
+| ownkube/kubernetes-events-exporter | 518.5 → 67.9 | 738.6 → 167.6 | 206.0 → 46.2 | 155.2 → 30.2 |
+| express (control) | 34.5 → 34.1 | 80.6 → 81.9 | 57.9 → 58.1 | 44.5 → 44.7 |
+
+Before is the build that [renders Helm templates](#helm-template-rendering)
+without these changes. Each input ran in 20 alternating pairs of fresh offline
+processes, and JSON, SARIF and normalized CycloneDX graphs matched in every pair.
+The host was busy (load average 10 at the start, 15 at the end), so rely on the
+paired savings. These are not warm worker measurements.
+
+These five were chosen because Trivy is gone. The other 37 unseen repositories
+weren't timed, and 34 of them still start Trivy.
+
 ## Helm value substitutions
 
 Four complete scans that stopped starting Trivy, by median paired saving:
@@ -5896,6 +5959,9 @@ reasons, not links, now decide the fallback rate.
 
 ## Declined Kubernetes kinds and timestamps
 
+**Since then:** Rust reads any kind that no check names, without a schema. See
+[Kubernetes kinds without a schema](#kubernetes-kinds-without-a-schema).
+
 The Rust decoder used to decline IngressClasses, `autoscaling/v1` and
 `v2beta2` HorizontalPodAutoscalers, admission webhook configurations, `v1`
 Lists and documents with unquoted timestamps, so Trivy read them. They are
@@ -5926,6 +5992,33 @@ Forced Trivy and native reports were byte-identical (24 IaC findings), and the
 call trace showed Trivy reading only the two `v2beta1` files. Unit controls
 include unknown fields, `v2beta1` metrics on `v1`, Lists with a namespace,
 `spec` or another API, invalid dates and other timestamp layouts.
+
+## Kubernetes kinds without a schema
+
+Rust used to need a strict schema for every Kubernetes manifest, so one custom
+resource or CustomResourceDefinition could start Trivy. It now checks whether
+one of the pinned rules names the kind before requiring a schema. The rules
+name 21 kinds and match them case-insensitively.
+
+**What can still be reported.** For any other kind, Trivy can report only
+KSV-0037, use of `kube-system`, unless the manifest has `spec.containers`,
+`spec.initContainers` or `spec.automountServiceAccountToken`. Those go to
+Trivy, as do:
+
+- keys that could make the file an admission review or a CloudFormation, ARM or
+  Terraform document;
+- a top-level string that names a checked kind, because Trivy also compares
+  those under cloud providers' names;
+- `annotations` that aren't a map of strings, and other header fields Helm
+  can't decode, because Helm then skips the whole chart.
+
+After parsing, Rust discards secret data and large schemas from these
+manifests. It keeps the header, namespace, labels, priority class and source
+locations for the remaining check.
+
+**Empty namespaces.** `namespace:` with no value in YAML isn't the default
+namespace to Trivy. In JSON, Trivy drops a null and the default applies, so
+JSON with one goes to Trivy.
 
 ## CloudFormation without Trivy
 

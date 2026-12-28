@@ -2378,6 +2378,140 @@ Scanning rendered files in place of the originals shifted two secret findings
 in Docker Compose by one line, so only the Kubernetes checks see the rendered
 text. See the [timings](small-jobs.md#helm-template-rendering).
 
+## Independent charts and npm installation paths
+
+On 42 **new repositories**, scans avoiding Trivy rose from 5 to 8. Of the 33
+complete scans on both builds, 4 → 6 avoided it. All 252 jobs matched
+`977d228` and the intermediate kinds/functions build. These public GitHub
+repositories had the `helm-charts` topic, more than 10 stars, at least one
+`Chart.yaml` and no overlap with the earlier panels. The scans ran offline
+on pinned archives with one local commit, without symlinks or prior history.
+
+| Unseen set, ordinary scans | `977d228` | Kinds and functions | Combined |
+| --- | ---: | ---: | ---: |
+| Trivy invocations | 62 | 56 | 56 |
+| Of which `config` | 36 | 32 | 32 |
+| Charts excluded from remaining `config` runs | 0 | 0 | 21 |
+
+The earlier changes account for all three newly Trivy-free scans. Supporting
+some generated values and splitting charts didn't eliminate another process.
+Six mixed repositories sent fewer charts to Trivy, four of them complete.
+Exclusions count `Chart.yaml` paths in actual `--skip-files` arguments,
+not how many charts Trivy would have successfully rendered. See the
+[paired timings](small-jobs.md#independent-chart-timings), including one
+mixed scan that got slower.
+
+On the four earlier Helm sets (168 repositories), scans avoiding Trivy
+rose from 23 to 40 against `977d228`. Complete scans stayed at 119; 18 → 34
+were both complete and Trivy-free. The intermediate kinds/functions build
+already avoided Trivy on the same number of scans. The additional chart work
+excluded 119 `Chart.yaml` files across 37 scans that still ran `trivy config`.
+Across the whole change, configuration runs fell from 138 to 118, manifest
+reviews rose from 92 to 93, and total Trivy invocations fell from 265 to 246.
+The 35 standard snapshots still avoided Trivy in all 35 ordinary scans.
+
+Of 1,218 jobs on those 203 snapshots, 1,213 matched `977d228` on exit,
+failed scopes, finding and library counts, and byte-identical JSON and SARIF.
+Only the ordinary source scan of `k8s-stuff/helm-framework` and the four
+source and recheck jobs on `marked` differed. The panel rechecks use the
+inventory from the forced source scan. An earlier comparison also saw a
+variable `KSV-01010` ConfigMap finding on `zopdev/helm-charts` (6,093 or
+6,094 findings on both builds); the final comparison matched.
+
+Normalized offline CycloneDX graphs matched on 244 of 245 repositories,
+including every library, application, edge and edge multiplicity, after
+accounting for the new npm properties. An independent walk from declared
+roots through the nearest installed copies verified all 373 paths in ten
+locks. The one difference was `BigBitBusInc/kubernetes-automation-toolkit`.
+Both images used Trivy for its v1 lock. Two copies of `chalk@4.1.0` resolve
+`ansi-styles` to `4.2.1` and `4.3.0`. When Trivy chose `4.2.1`, `4.3.0`
+attached to the application instead of `chalk`. In 16 further runs per
+build, `977d228` produced the `4.3.0` and `4.2.1` graphs 7 and 9 times;
+`7019936` produced them 10 and 6 times. There was no third graph.
+
+On `k8s-stuff/helm-framework`, the earlier [Kubernetes and Helm comparison](#kubernetes-kinds-and-more-helm-functions-on-unseen-repositories)
+exposed a path that spliced different installations of `fdir` together.
+The copy under `@semantic-release/github` resolves `picomatch@4.0.5`, not
+`4.0.3`. The path to `4.0.3` starts at `semantic-release@24.2.9` and goes
+through `@semantic-release/npm`, `npm`, `node-gyp` and `tinyglobby@0.2.15`.
+The new build used that path in an ordinary scan and five forced scans, and
+in each saved-inventory recheck. The source scan kept 593 findings and the
+recheck kept 568. Against `977d228` only two `picomatch` findings changed:
+the path and the advice, including the same text in the SARIF message.
+
+On `marked`, ten ordinary-scan findings now trace back to
+`@semantic-release/npm@13.1.5`: eight for `brace-expansion@5.0.4` and two
+for `picomatch@4.0.3`. Rechecking that inventory gives the same correction.
+Forced inventories can still omit the edge needed to prove the path. In
+that case the advice names no parent. The first implementation also
+withheld valid `mocha` advice for `ansi-regex` on `express-jwt`'s v1 lock.
+The final build leaves v1 alone and matched the original source and saved
+reports, both ordinary and forced.
+
+Seven chart layouts matched forced Trivy byte for byte in JSON and SARIF.
+One ran without `trivy config`. In a mixed tree the skip list named all 40
+files of eight supported charts and none of nine unsupported charts. A
+nonliteral helper name, a Dockerfile that had to stay with the other
+Dockerfiles, or an unsupported raw manifest each put one chart back. Nested
+charts and Terraform inside a chart kept every chart with Trivy. These are
+synthetic checks, not measurements of how often real charts qualify.
+
+## Kubernetes kinds and more Helm functions on unseen repositories
+
+**On 42 new unseen Helm repositories, scans that never run Trivy rose from 3 to
+8**, seven of them complete. The [renderer](#rendering-helm-templates-in-rust)
+alone had taken them from 1 to 3. Trivy runs across the 42 scans fell from 79 to
+72. The same 24 scans were complete on all three builds.
+
+Two changes account for this. Rust no longer needs a schema for
+[Kubernetes kinds that no check names](small-jobs.md#kubernetes-kinds-without-a-schema),
+such as custom resources, and it renders 19 more Helm functions, including
+`merge`, `keys`, `substr`, `regexFind` and `sortAlpha`.
+
+| Repositories | `2a0fbfe` | Renderer | This change | Matching jobs |
+| --- | ---: | ---: | ---: | ---: |
+| Development (42) | 4 | 10 | 12 | 252 of 252 |
+| Held out for the [skipped charts](#helm-charts-on-unseen-repositories) (42) | 5 | 8 | 13 | 252 of 252 |
+| Unseen for the renderer (42) | 1 | 2 | 7 | 252 of 252 |
+| Unseen (42) | 1 | 3 | 8 | 252 of 252 |
+
+The middle columns count scans that never run Trivy. Only the last row estimates
+new repositories. They come from the `helm-chart` and `helm` GitHub topics, have
+more than 10 stars, appear in no earlier panel and were first scanned with the
+finished code. The last column compares JSON and SARIF with `2a0fbfe`, including
+scans forced through Trivy. All 252 jobs on the unseen set also matched the
+renderer build (`08f77ac`, merged as `977d228`). On the 35 standard snapshots,
+all 210 jobs matched `2a0fbfe`, including the forced runs. As before, `marked`'s
+native and forced reports differed from each other. Normalized CycloneDX graphs
+from `sbom --offline` matched the renderer build on all 168 Helm repositories.
+
+Of the 34 unseen repositories that still use Trivy, 33 need its configuration
+check. See [timings for the five that stopped using Trivy](small-jobs.md#kubernetes-kinds-and-helm-function-timings).
+
+**Before the [npm path fix](#independent-charts-and-npm-installation-paths)**,
+one native scan differed from its forced scan on every build, for
+`k8s-stuff/helm-framework`. Its npm lock installs the same `picomatch` and `fdir`
+versions more than once, and Trivy keeps the edges of one copy at random: over ten
+forced scans it gave two different dependency paths, four and six times. Rust
+always gave the same one. The findings were the same, but that path went
+through a copy of `fdir` that used a fixed `picomatch`, so the upgrade advice
+named the wrong parent.
+
+**Checks against Trivy and Helm:**
+
+| Input | Total | Rust decided | Wrong |
+| --- | ---: | ---: | ---: |
+| Manifests from public repositories | 2,159 | 1,610 | 0 |
+| Generated manifests | 4,000 | 1,376 | 0 |
+| Generated charts with the new functions | 12,000 | 2,664 | 0 |
+| Hand-written `merge` and `keys` charts | 66 | 62 | 0 |
+
+A chart whose `annotations` isn't a map of strings was the one error found on the
+way: Helm skips the whole chart, but Rust had kept scanning it. All 18 bugs planted
+in the new functions were caught, as were all four safety conditions removed from
+the manifest checks. The 340 synthetic charts and 400 random layouts gave the same
+reports as forced Trivy, 345 of them without its configuration check.
+
 ## Ansible projects on unseen repositories
 
 **26 of 42 held-out repositories** scanned without starting Trivy, up from 3

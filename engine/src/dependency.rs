@@ -239,8 +239,22 @@ pub fn apply(bom: &Value, saved: &[Link], findings: &mut [Finding]) {
         };
         let mut labels = HashMap::new();
         let mut format = None;
+        let mut routes = HashMap::new();
+        let mut ambiguous = HashSet::new();
         for (key, value) in properties(app) {
-            if let Some(relation) = key.strip_prefix("paikata:dependency:") {
+            if key == "paikata:dependency:npm-path" {
+                if value.len() <= 32 * 1024
+                    && let Ok(route) = serde_json::from_str::<Vec<String>>(value)
+                    && let Some(id) = route.last()
+                {
+                    routes
+                        .entry(id.clone())
+                        .and_modify(|v: &mut Vec<String>| v.clear())
+                        .or_insert(route);
+                }
+            } else if key == "paikata:dependency:npm-ambiguous" {
+                ambiguous.insert(value);
+            } else if let Some(relation) = key.strip_prefix("paikata:dependency:") {
                 labels
                     .entry(value)
                     .and_modify(|old| {
@@ -277,6 +291,17 @@ pub fn apply(bom: &Value, saved: &[Link], findings: &mut [Finding]) {
                             .and_modify(|v| *v = None)
                             .or_insert(Some(key));
                     }
+                }
+            }
+        }
+        let mut by_id = HashMap::new();
+        if format == Some("npm") && !routes.is_empty() {
+            for &key in &seen {
+                if let Some(n) = nodes.get(key) {
+                    by_id
+                        .entry(n.id)
+                        .and_modify(|v| *v = None)
+                        .or_insert(Some(key));
                 }
             }
         }
@@ -317,7 +342,11 @@ pub fn apply(bom: &Value, saved: &[Link], findings: &mut [Finding]) {
             let mut cursor = Some(key);
             while let Some(k) = cursor {
                 let n = &nodes[k];
-                if path.len() == 64 || n.version.is_empty() || !parents.contains_key(k) {
+                if path.len() == 64
+                    || n.version.is_empty()
+                    || !parents.contains_key(k)
+                    || format == Some("npm") && k != key && ambiguous.contains(n.id)
+                {
                     path.clear();
                     break;
                 }
@@ -325,6 +354,32 @@ pub fn apply(bom: &Value, saved: &[Link], findings: &mut [Finding]) {
                 cursor = parents[k];
             }
             path.reverse();
+            if format == Some("npm")
+                && kind == Kind::Transitive
+                && let Some(route) = routes.get(nodes[key].id)
+            {
+                path.clear();
+                let mut previous = None;
+                for id in route.iter().take(64) {
+                    let Some(&Some(k)) = by_id.get(id.as_str()) else {
+                        break;
+                    };
+                    let n = &nodes[k];
+                    if n.version.is_empty()
+                        || !match previous {
+                            None => parents.get(k) == Some(&None),
+                            Some(parent) => graph.get(parent).is_some_and(|v| v.contains(&k)),
+                        }
+                    {
+                        break;
+                    }
+                    path.push(format!("{}@{}", n.name, n.version));
+                    previous = Some(k);
+                }
+                if previous != Some(key) || path.len() != route.len() {
+                    path.clear();
+                }
+            }
             *out = Some(Dependency {
                 kind,
                 path,
@@ -382,6 +437,58 @@ mod tests {
         apply(&bom, &[], &mut rows);
         assert_eq!(rows[0].fingerprint, id);
         assert_eq!(rows[0].dependency.as_ref().unwrap().kind, Kind::Direct);
+    }
+
+    #[test]
+    fn duplicate_npm_copies_keep_their_own_children_on_recheck() {
+        let lock = br#"{"lockfileVersion":3,"packages":{
+            "":{"dependencies":{"a":"1","z":"1"}},
+            "node_modules/a":{"version":"1","dependencies":{"mid":"1"}},
+            "node_modules/a/node_modules/mid":{"version":"1","dependencies":{"leaf":"2"}},
+            "node_modules/a/node_modules/leaf":{"version":"2"},
+            "node_modules/z":{"version":"1","dependencies":{"mid":"1"}},
+            "node_modules/z/node_modules/mid":{"version":"1","dependencies":{"leaf":"1"}},
+            "node_modules/leaf":{"version":"1.0"}
+        }}"#;
+        let mut bom = json!({
+            "components":[{"type":"application","name":"manifest","bom-ref":"root",
+                "properties":[{"name":"aquasecurity:trivy:Type","value":"npm"}]},
+                component("a","1"),component("z","1"),component("mid","1"),component("leaf","1.0")],
+            "dependencies":[{"ref":"root","dependsOn":["a","z"]},
+                {"ref":"a","dependsOn":["mid"]},{"ref":"z","dependsOn":["mid"]},
+                {"ref":"mid","dependsOn":["leaf"]}]
+        });
+        let direct = std::collections::BTreeSet::from(["a@1", "z@1"]);
+        let mut labels: Vec<_> = direct
+            .iter()
+            .map(|id| ("direct".into(), id.to_string()))
+            .collect();
+        labels.extend(
+            crate::upgrade::npm_routes(lock, &direct)
+                .unwrap()
+                .into_iter()
+                .map(|v| ("npm-path".into(), v)),
+        );
+        store(
+            &mut bom,
+            &Relationships::from([("manifest".into(), labels)]),
+        );
+        let mut compact = bom.clone();
+        let edges: Vec<Link> = serde_json::from_value(compact["dependencies"].take()).unwrap();
+        for (inventory, saved) in [(&bom, &[][..]), (&compact, edges.as_slice())] {
+            let mut rows = [finding(Some("1.0"))];
+            apply(inventory, saved, &mut rows);
+            assert_eq!(
+                rows[0].dependency.as_ref().unwrap().path,
+                ["z@1", "mid@1", "leaf@1.0"]
+            );
+            rows[0].remediate();
+            assert!(rows[0].remediation.contains("Update z@1"));
+        }
+        bom["dependencies"][2]["dependsOn"] = json!([]);
+        let mut rows = [finding(Some("1.0"))];
+        apply(&bom, &[], &mut rows);
+        assert!(rows[0].dependency.as_ref().unwrap().path.is_empty());
     }
 
     #[test]

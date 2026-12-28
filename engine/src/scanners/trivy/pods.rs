@@ -1,5 +1,5 @@
 use super::{Hit, Value, list, required};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
@@ -20,8 +20,7 @@ pub(super) fn checks(
         if doc["kind"] == "ConfigMap" && doc["apiVersion"] == "v1" {
             let meta = &doc["metadata"];
             let name = required(meta, "name")?;
-            ensure!(meta.get("namespace").is_none_or(Value::is_string));
-            let namespace = meta["namespace"].as_str().unwrap_or("default");
+            let namespace = namespace(meta, source)?;
             for (id, keys) in super::configmap::checks(doc, source)? {
                 if !keys.is_empty() && maps.insert((namespace, name, id, keys)) {
                     hits.push(("KSV", id, None));
@@ -39,6 +38,103 @@ pub(super) fn checks(
 fn line(v: &Value) -> Option<u64> {
     let meta = &v["__defsec_metadata"];
     meta.as_u64().or_else(|| meta["startline"].as_u64())
+}
+
+/// An empty YAML namespace reaches the checks as null, which isn't the default one.
+fn namespace(meta: &Value, source: bool) -> Result<&str> {
+    Ok(match meta.get("namespace") {
+        None => "default",
+        Some(Value::Null) if source => "\0",
+        Some(name) => name.as_str().context("namespace")?,
+    })
+}
+
+/// Whether a check names this kind, in any case. Trivy also matches its selectors that way.
+fn ruled(kind: &str) -> bool {
+    matches!(
+        kind.to_ascii_lowercase().as_str(),
+        "" | "clusterrole"
+            | "clusterrolebinding"
+            | "configmap"
+            | "cronjob"
+            | "daemonset"
+            | "deployment"
+            | "deploymentconfig"
+            | "ingress"
+            | "job"
+            | "k8sallowedrepos"
+            | "limitrange"
+            | "networkpolicy"
+            | "nodeinfo"
+            | "pod"
+            | "replicaset"
+            | "replicationcontroller"
+            | "resourcequota"
+            | "role"
+            | "rolebinding"
+            | "service"
+            | "statefulset"
+    ) || !kind.is_ascii()
+}
+
+/// Whether Trivy can report nothing about a manifest except its use of `kube-system`, whatever
+/// its fields hold. The other checks that don't name a kind read `spec.containers`,
+/// `spec.initContainers` or the service account token.
+pub(super) fn unread(doc: &Value) -> bool {
+    let Some(map) = doc.as_object() else {
+        return false;
+    };
+    let (meta, spec) = (&doc["metadata"], &doc["spec"]);
+    !ruled(doc["kind"].as_str().unwrap_or_default())
+        && head(map)
+        && meta.is_object()
+        && (meta["namespace"].is_null() || meta["namespace"].is_string())
+        && ![
+            "containers",
+            "initContainers",
+            "automountServiceAccountToken",
+        ]
+        .iter()
+        .any(|key| present(spec, key))
+        && (spec.is_object() || !present(doc, "spec") || meta["namespace"] != "kube-system")
+        && map.iter().all(|(key, value)| {
+            // These keys could make it an admission review, or a CloudFormation, ARM or
+            // Terraform file. Trivy also compares strings under cloud providers' names to kinds.
+            key.is_ascii()
+                && !["$schema", "resources", "review", "terraform_version"]
+                    .iter()
+                    .any(|other| key.eq_ignore_ascii_case(other))
+                && (key == "kind" || !value.as_str().is_some_and(ruled))
+        })
+}
+
+/// Whether Helm can read the fields it decodes from every manifest. It skips a chart otherwise,
+/// and matches their names in any case.
+fn head(doc: &serde_json::Map<String, Value>) -> bool {
+    let exact = |map: &serde_json::Map<String, Value>, names: &[&str]| {
+        map.keys().all(|key| {
+            key.is_ascii()
+                && names
+                    .iter()
+                    .all(|name| key == name || !key.eq_ignore_ascii_case(name))
+        })
+    };
+    exact(doc, &["apiVersion", "kind", "metadata"])
+        && doc.get("kind").is_some_and(Value::is_string)
+        && doc
+            .get("metadata")
+            .and_then(Value::as_object)
+            .is_some_and(|meta| {
+                exact(meta, &["name", "annotations"])
+                    && meta
+                        .get("name")
+                        .is_none_or(|v| v.is_null() || v.is_string())
+                    && meta.get("annotations").is_none_or(|v| {
+                        v.is_null()
+                            || v.as_object()
+                                .is_some_and(|map| map.values().all(Value::is_string))
+                    })
+            })
 }
 
 fn single_line(doc: &Value) -> bool {
@@ -261,10 +357,13 @@ fn evaluate<'a>(
 ) -> Result<()> {
     let meta = &doc["metadata"];
     let outer = &doc["spec"];
-    let namespace = meta["namespace"].as_str().unwrap_or("default");
-    ensure!(meta.get("namespace").is_none_or(Value::is_string));
-    let resource = required(meta, "name")?;
+    let namespace = namespace(meta, source)?;
     let kind = required(doc, "kind")?;
+    let unread = source && !ruled(kind);
+    if unread && namespace != "kube-system" {
+        return Ok(());
+    }
+    let resource = required(meta, "name")?;
     // Trivy collapses identical messages without a source range within each file.
     let mut unlocated = |id, container: &'a str, failed| {
         if failed && id == 105 {
@@ -305,6 +404,9 @@ fn evaluate<'a>(
         outer,
         namespace == "kube-system" && outer.is_object() && !core,
     );
+    if unread {
+        return Ok(());
+    }
     let pod = match (required(doc, "apiVersion")?, kind) {
         // These strictly decoded kinds have no further applicable checks in Trivy 0.77.
         (

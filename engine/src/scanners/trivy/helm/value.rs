@@ -6,6 +6,16 @@ use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc};
 
 pub(super) type Map = Rc<RefCell<BTreeMap<String, V>>>;
 
+#[derive(Clone, Copy)]
+pub(super) enum Generated {
+    Password,
+    Ca,
+    Certificate,
+    Pem,
+    Encoded,
+    Quoted,
+}
+
 #[derive(Clone)]
 pub(super) enum V {
     /// An untyped nil. Reading a field of it gives another one.
@@ -19,6 +29,9 @@ pub(super) enum V {
     Str(Rc<str>),
     List(Rc<Vec<V>>),
     Map(Map),
+    /// A list whose order differs between runs of Helm.
+    Unordered(Rc<Vec<V>>),
+    Generated(Generated),
     Files,
     Capabilities,
     KubeVersion,

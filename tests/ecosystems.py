@@ -602,6 +602,28 @@ def check_package_budget(root):
         assert sum(c["type"] == "library" for c in bom["components"]) == total
 
 
+def check_npm_copies(root):
+    repo = root / "copies"
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    packages = {"": {"dependencies": {"a": "1.0.0", "z": "1.0.0"}}}
+    for parent, version in [("a", "4.17.21"), ("z", "4.17.10")]:
+        base = f"node_modules/{parent}"
+        packages[base] = {"version": "1.0.0", "dependencies": {"middle": "1.0.0"}}
+        packages[f"{base}/node_modules/middle"] = {"version": "1.0.0", "dependencies": {"lodash": "^4"}}
+        packages[f"{base}/node_modules/lodash"] = {"version": version}
+    (repo / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": packages}))
+    commit(repo)
+    out = root / "copies-out"
+    for mode, source in [("scan", repo), ("sbom", out / "sbom.cdx.json")]:
+        folder = out if mode == "scan" else root / "copies-saved"
+        subprocess.run(["paikata", mode, source, "--offline", "--out", folder], check=True)
+        report = json.loads((folder / "findings.json").read_bytes())
+        assert not report["failed_scopes"], report["failed_scopes"]
+        rows = [r for r in report["findings"] if r.get("package") == "lodash" and r.get("installed_version") == "4.17.10"]
+        assert rows and all(r["dependency"]["path"] == ["z@1.0.0", "middle@1.0.0", "lodash@4.17.10"]
+                            and "Update z@1.0.0" in r["remediation"] for r in rows)
+
+
 def check_uppercase_npm(root):
     """Trivy lowercases npm names for its database, while OSV matches the advisory's spelling."""
     repo = root / "uppercase"
@@ -1489,6 +1511,7 @@ exec /usr/local/bin/trivy "$@"
     check_empty_graph(root, probe, "root-only")
     check_native_source(root, probe)
     check_uppercase_npm(root)
+    check_npm_copies(root)
     check_unpinned_requirement(root)
     with tempfile.TemporaryDirectory() as extra_root:
         check_unpinned_requirement(Path(extra_root), extras=True)

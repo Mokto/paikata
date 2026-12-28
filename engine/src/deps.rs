@@ -368,6 +368,7 @@ pub fn source(
         }
     }
     let mut labels = Relationships::new();
+    let mut route_bytes = 128u64 << 20;
     for row in report.results.iter().flatten() {
         let Some(file) = ctx.file(&row.target) else {
             continue;
@@ -382,6 +383,44 @@ pub fn source(
                 && matches!(relation, "direct" | "indirect" | "root")
             {
                 rows.push((relation.to_owned(), id.clone()));
+            }
+        }
+        let repeated = |p: &Package| {
+            p.metadata
+                .get("Locations")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.len() > 1)
+        };
+        if row.package_type.as_deref() == Some("npm")
+            && std::path::Path::new(&file).ends_with("package-lock.json")
+            && packages
+                .iter()
+                .any(|p| repeated(p) && p.metadata.contains_key("DependsOn"))
+        {
+            let path = std::path::Path::new(&ctx.input).join(&file);
+            let limit = route_bytes.min(16 << 20);
+            let routes = (|| {
+                if limit == 0 || path.canonicalize().ok()? != path {
+                    return None;
+                }
+                route_bytes -= limit;
+                let bytes = crate::evidence(&path, limit).ok()?;
+                route_bytes += limit - bytes.len() as u64;
+                let direct = rows
+                    .iter()
+                    .filter(|(k, _)| k == "direct")
+                    .map(|(_, id)| id.as_str())
+                    .collect();
+                crate::upgrade::npm_routes(&bytes, &direct)
+            })();
+            if let Some(routes) = routes {
+                rows.extend(routes.into_iter().map(|value| ("npm-path".into(), value)));
+            } else {
+                for p in packages.iter().filter(|p| repeated(p)) {
+                    if let Some(id) = &p.id {
+                        rows.push(("npm-ambiguous".into(), id.clone()));
+                    }
+                }
             }
         }
         if !rows.is_empty() {

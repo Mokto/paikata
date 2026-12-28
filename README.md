@@ -1160,10 +1160,15 @@ ServiceAccounts, `storage.k8s.io` StorageClasses and `policy` PodDisruptionBudge
 HorizontalPodAutoscalers, `networking.k8s.io` IngressClasses, admission
 webhook configurations (`v1` and `v1beta1`), `v1` Lists and
 `networking.k8s.io/v1`, `networking.k8s.io/v1beta1` and `extensions/v1beta1`
-Ingresses. Trivy's checks match a List itself, which has no `spec`, so its
-items are not checked; a List with a namespace or `spec` goes to Trivy.
-`autoscaling/v2beta1` has its own metric fields and stays with Trivy. When a manifest omits the networking group and says `v1` for an
-Ingress, the decoder still requires the networking v1 schema.
+Ingresses. Trivy's checks match a List itself, so its items are not checked.
+When a manifest omits the networking group and says `v1` for an Ingress, the
+decoder still requires the networking v1 schema.
+
+Any other kind that no pinned check names, such as a custom resource or a
+CustomResourceDefinition, needs no schema: Trivy can report only its use of
+`kube-system`. It goes to Trivy if its `spec` has `containers`,
+`initContainers` or `automountServiceAccountToken`, or if its header isn't one
+Helm can read. See [Kubernetes kinds without a schema](tests/small-jobs.md#kubernetes-kinds-without-a-schema).
 
 [Control-plane checks](engine/src/scanners/trivy/kcv.rs) inspect the declared
 commands and arguments of API server, controller manager, scheduler and etcd
@@ -1178,9 +1183,9 @@ The native path also handles `rbac.authorization.k8s.io/v1` roles and
 bindings, `v1` ResourceQuotas, LimitRanges and ConfigMaps, standard
 `networking.k8s.io/v1` NetworkPolicies with a Pod selector, ServiceMonitors,
 PrometheusRules, APIServices, PodSecurityPolicies and InitializerConfigurations.
-Ambiguous rule locations, malformed ConfigMap data and unknown top-level
-spec fields on extensions fall back to Trivy. The native path treats template
-markers in YAML strings as literal data outside the [supported Helm subset](#helm-charts).
+Ambiguous rule locations and malformed ConfigMap data fall back to Trivy.
+Outside the [supported Helm subset](#helm-charts), the native path treats
+template markers in YAML strings as literal data.
 
 [ConfigMap checks](engine/src/scanners/trivy/configmap.rs) inspect `data` keys
 and string values for secret assignments and sensitive content. A reference
@@ -1209,13 +1214,11 @@ Integral floats compare as integers, as in Trivy's Rego. An unquoted RFC 3339
 timestamp or date reads as the RFC 3339 string Trivy passes to Rego, without
 fractional seconds; other timestamp layouts and a timestamp as a map key go
 to Trivy. Resource quantities
-may be numbers or strings in the Kubernetes quantity grammar. ServiceMonitors,
-PrometheusRules, APIServices, PodSecurityPolicies and InitializerConfigurations
-are checked against the same small field sets the reference decoder accepts.
+may be numbers or strings in the Kubernetes quantity grammar.
 
-Uncertain scalar types, aliases, explicit tags, duplicate or unknown fields
-and unsupported kinds defer the **whole file**, not just the uncertain
-document. Such files go to Trivy config and manifest review. Other supported
+Uncertain scalar types, aliases, explicit tags, duplicate fields, and unknown
+fields on kinds that a check names defer the **whole file**, not just the
+uncertain document. Such files go to Trivy config and manifest review. Other supported
 files still use Rust. See
 [JSON and legacy API comparisons](tests/small-jobs.md#kubernetes-json-and-legacy-apis).
 Custom policy caches still require Trivy. This is not
@@ -1378,21 +1381,29 @@ checks each part between `---` lines. CloudFormation ignores unknown fields, so
 a template that mentions `Resources` must also have a syntax error, which an
 unquoted `{{ … }}` alone isn't.
 
-Rust renders unpacked application charts itself with their default values when
-the rest of the configuration is native. The [interpreter](engine/src/scanners/trivy/helm/exec.rs)
+Rust renders independent, unpacked application charts with their default
+values. The [interpreter](engine/src/scanners/trivy/helm/exec.rs)
 covers Go's template language and the Sprig and Helm functions charts use most,
-such as `include`, `tpl`, `toYaml`, `nindent`, `default`, `dict` and
-`semverCompare`. Each chart has one of three outcomes:
+such as `include`, `tpl`, `toYaml`, `nindent`, `default`, `dict`, `merge` and
+`semverCompare`. Rust can sort the result of `keys` with `sortAlpha`, but leaves
+charts that depend on Go's random map order to Trivy. Each chart has one of
+three outcomes:
 
 - **Rendered:** Rust checks every manifest at its template's path, counting
   lines from the `# Source:` header that Helm adds. Like Trivy, it leaves out
   hooks.
 - **Rejected by Helm:** for example a `required` value has no default. Trivy
   skips the chart, so only the raw files count.
-- **Unsure:** Trivy checks the whole tree. That covers random values,
-  certificates and dates, functions and YAML that Rust doesn't model exactly,
-  subcharts, archives, files read with `.Files`, and manifests that the native
-  checks don't support.
+- **Unsure:** Trivy gets the entire chart, including its raw files. Rust can
+  still exclude other charts it checked in full. Nested charts, shared inputs
+  or unsafe exclusions can keep the whole project with Trivy.
+
+Rust never generates credentials. It can stand in for `randAlphaNum`,
+`randAlpha`, `randNumeric`, `genCA`, `genSignedCert` and `genSelfSignedCert`
+when their output is a whole quoted or base64-encoded value in Secret `data`
+or `stringData`, or a webhook `clientConfig.caBundle`. The pinned checks
+ignore those fields. Uncertain arguments, generated names or conditions,
+multiple documents with generated output and unsupported uses go to Trivy.
 
 Trivy passes Helm only YAML, JSON, `.tpl`, `.helmignore` and archive files, so a
 template that reads any other file gets an empty string. A `values.schema.json`
@@ -1549,8 +1560,20 @@ of one package keep separate paths. Copies of the same version merge into
 one package whose edges are the union of every copy's, so it can depend on
 two versions of one child. Trivy keeps only the edges of whichever copy Go's
 map iteration reaches first, so its graph for such a lock changes between
-runs; the union contains each of them and is the same every run. A licence
-missing from one copy is taken from another, as Trivy does, but two
+runs; the union contains each of them and is the same every run.
+
+A path through that union can switch copies halfway through. For v2/v3
+`package-lock.json` files with conflicting copies, Paikata follows the
+physical installations instead. It saves affected paths as application
+properties (`paikata:dependency:npm-path`) and checks the direct root and
+all edges against the inventory on recheck. A target alone records that no
+path was proved. If the lock cannot be resolved within the limits, an
+`paikata:dependency:npm-ambiguous` property marks each repeated package.
+Paikata withholds parent advice through those copies, not the finding.
+Older inventories
+without this evidence still have only the collapsed graph.
+
+A licence missing from one copy is taken from another, as Trivy does, but two
 different licences use the reference tools. `package.json` next to the lock
 is not a second set of installed versions. OSV and remediation still inspect
 declarations independently.
