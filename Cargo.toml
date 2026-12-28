@@ -5,8 +5,8 @@ edition = "2024"
 license = "MIT"
 
 [workspace]
-members = ["engine", "engine/evp"]
-default-members = [".", "engine", "engine/evp"]
+members = ["engine"]
+default-members = [".", "engine"]
 
 [dependencies]
 anyhow = "1"

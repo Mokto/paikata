@@ -7794,3 +7794,31 @@ The `paikata` binary is byte-identical before and after, so reports, scan
 times and memory don't change. The saving is in pulls and disk space.
 Trivy (163,840,160 bytes) and OSV-Scanner (57,147,552 bytes) are the external
 executables that remain.
+
+## Verifying signatures without OpenSSL
+
+`paikata verify` checks every signature with AWS-LC, which the binary already
+contained for TLS and hashing. The image no longer ships `libssl`,
+`libcrypto` or the `evp.so` bridge to them; CA certificates are copied in
+without the Debian package that depends on OpenSSL.
+
+| arm64 image | Before | After |
+| --- | ---: | ---: |
+| Uncompressed layers, bytes | 406,849,536 | 399,419,392 |
+| Layers recompressed with gzip -6, bytes | 116,455,423 | 113,846,505 |
+| `paikata`, bytes | 69,902,632 | 69,902,712 |
+
+A scratch program ran the same data, key and signature through OpenSSL 3.0.22
+(the former code) and AWS-LC: RSA from 512 to 16,384 bits, RSA-PSS with eight
+parameter sets, DSA, every curve OpenSSL lists, PEM and DER variants, and
+changed, cut and extended signatures and keys.
+
+- RSA, RSA-PSS and DSA keys, and EC keys on P-224, P-256, P-384, P-521,
+  secp256k1 and Brainpool `r1` from 224 bits, gave the same answer for
+  intact and tampered input.
+- Other curves went from checked to incomplete: below 224 bits, binary
+  curves, secp224k1, the 239-bit prime curves and Brainpool `t1`.
+- Changing the bytes of a key gave some different errors. AWS-LC accepted
+  a key that OpenSSL rejected only when the unused RSA algorithm parameter
+  was damaged, which leaves the key itself unchanged, or when a PKCS#1 key
+  was labelled `PUBLIC KEY`.

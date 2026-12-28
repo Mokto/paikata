@@ -1,19 +1,14 @@
 use crate::{Analysis, Context, Finding, Severity, evidence, regular_file, tool};
-use anyhow::{Result, ensure};
-use aws_lc_rs::{
-    encoding::AsDer,
-    rsa::{PublicKey, RsaParameters},
-    signature::{RSA_PKCS1_2048_8192_SHA256, VerificationAlgorithm},
-};
-use base64::{Engine, engine::general_purpose::STANDARD};
-#[cfg(not(packaged_evp))]
-use paikata_evp::verify as verify_evp;
+use anyhow::{Context as _, Result, ensure};
+use aws_lc_sys as lc;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
+    ffi::CStr,
     io::{self, Read, Write},
     path::PathBuf,
     process::Stdio,
+    ptr::null_mut,
 };
 
 #[derive(clap::Args)]
@@ -71,58 +66,86 @@ struct BuildDefinition {
     build_type: String,
 }
 
-fn rsa_key(pem: &[u8]) -> Option<PublicKey> {
-    let mut lines = std::str::from_utf8(pem).ok()?.lines();
-    if lines.next()? != "-----BEGIN PUBLIC KEY-----"
-        || lines.next_back()? != "-----END PUBLIC KEY-----"
-    {
-        return None;
+struct Owned<T>(*mut T, unsafe extern "C" fn(*mut T));
+
+impl<T> Owned<T> {
+    fn new(ptr: *mut T, free: unsafe extern "C" fn(*mut T)) -> Option<Self> {
+        (!ptr.is_null()).then_some(Self(ptr, free))
     }
-    let der = STANDARD.decode(lines.collect::<String>()).ok()?;
-    let key = PublicKey::from_der(&der).ok()?;
-    // Only take over canonical RSA SPKI, never reinterpret a restricted RSA-PSS key.
-    if key.as_der().ok()?.as_ref() != der {
-        return None;
-    }
-    let bits = RsaParameters::public_modulus_len(key.as_ref()).ok()?;
-    (2048..=8192).contains(&bits).then_some(key)
 }
 
-#[cfg(packaged_evp)]
-fn verify_evp(data: &[u8], pem: &[u8], signature: &[u8]) -> Result<bool> {
-    use libloading::os::unix::Library;
-    type VerifyFn =
-        unsafe extern "C" fn(*const u8, usize, *const u8, usize, *const u8, usize) -> i32;
+impl<T> Drop for Owned<T> {
+    fn drop(&mut self) {
+        unsafe { (self.1)(self.0) }
+    }
+}
 
-    // The image builds this private ABI and installs it at a fixed, root-owned path.
-    let status = unsafe {
-        let lib = Library::open(Some("/usr/local/lib/paikata/evp.so"), libc::RTLD_NOW)?;
-        let verify = lib.get::<VerifyFn>(b"paikata_evp_verify_v1")?;
-        verify(
-            data.as_ptr(),
-            data.len(),
-            pem.as_ptr(),
-            pem.len(),
-            signature.as_ptr(),
-            signature.len(),
-        )
+unsafe extern "C" fn free<T>(ptr: *mut T) {
+    unsafe { lc::OPENSSL_free(ptr.cast()) }
+}
+
+/// Decodes the only PEM block of a public key file.
+fn pem_key(pem: &[u8]) -> Option<Vec<u8>> {
+    unsafe extern "C" fn free_bio(bio: *mut lc::BIO) {
+        unsafe { lc::BIO_free(bio) };
+    }
+    let (mut name, mut header, mut data, mut len) = (null_mut(), null_mut(), null_mut(), 0);
+    unsafe {
+        let bio = lc::BIO_new_mem_buf(pem.as_ptr().cast(), pem.len().try_into().ok()?);
+        let bio = Owned::new(bio, free_bio)?;
+        if lc::PEM_read_bio(bio.0, &mut name, &mut header, &mut data, &mut len) != 1 {
+            return None;
+        }
+        let name = Owned::new(name, free)?;
+        let header = Owned::new(header, free)?;
+        let data = Owned::new(data, free)?;
+        let label = CStr::from_ptr(name.0).to_bytes();
+        (matches!(label, b"PUBLIC KEY" | b"RSA PUBLIC KEY") && *header.0 == 0)
+            .then(|| std::slice::from_raw_parts(data.0, len as usize).to_vec())
+    }
+}
+
+/// Reads one PEM or DER public key, as SubjectPublicKeyInfo or PKCS#1.
+fn public_key(key: &[u8]) -> Option<Owned<lc::EVP_PKEY>> {
+    let key = key.strip_prefix(b"\xef\xbb\xbf").unwrap_or(key);
+    let der = match memchr::memmem::find_iter(key, b"-----BEGIN ").count() {
+        0 => key.to_vec(),
+        1 => pem_key(key)?,
+        _ => return None,
     };
-    match status {
-        1 => Ok(true),
-        0 => Ok(false),
-        _ => anyhow::bail!("verification unavailable"),
+    let len = der.len().try_into().ok()?;
+    unsafe {
+        let key = lc::d2i_PUBKEY(null_mut(), &mut der.as_ptr(), len);
+        if let Some(key) = Owned::new(key, lc::EVP_PKEY_free) {
+            return Some(key);
+        }
+        let rsa = lc::d2i_RSAPublicKey(null_mut(), &mut der.as_ptr(), len);
+        let rsa = Owned::new(rsa, lc::RSA_free)?;
+        let key = Owned::new(lc::EVP_PKEY_new(), lc::EVP_PKEY_free)?;
+        (lc::EVP_PKEY_set1_RSA(key.0, rsa.0) == 1).then_some(key)
+    }
+}
+
+/// Whether a SHA-256 signature matches, or `None` if the key or signature can't be read.
+fn verify_native(data: &[u8], key: &[u8], signature: &[u8]) -> Option<bool> {
+    let key = public_key(key)?;
+    let (sig, sig_len) = (signature.as_ptr(), signature.len());
+    unsafe {
+        // DSA signatures have the same encoding as ECDSA's.
+        if matches!(lc::EVP_PKEY_id(key.0), lc::EVP_PKEY_EC | lc::EVP_PKEY_DSA) {
+            Owned::new(lc::ECDSA_SIG_from_bytes(sig, sig_len), lc::ECDSA_SIG_free)?;
+        }
+        let ctx = Owned::new(lc::EVP_MD_CTX_new(), lc::EVP_MD_CTX_free)?;
+        let sha256 = lc::EVP_sha256();
+        (lc::EVP_DigestVerifyInit(ctx.0, null_mut(), sha256, null_mut(), key.0) == 1)
+            .then(|| lc::EVP_DigestVerify(ctx.0, sig, sig_len, data.as_ptr(), data.len()) == 1)
     }
 }
 
 fn verify_signature(data: &[u8], pem: &[u8], signature: &[u8], timeout: u64) -> Result<bool> {
     if std::env::var_os("OPENSSL_BIN").is_none() {
         ensure!(!signature.is_empty(), "verification unavailable");
-        if let Some(key) = rsa_key(pem) {
-            return Ok(RSA_PKCS1_2048_8192_SHA256
-                .verify_sig(key.as_ref(), data, signature)
-                .is_ok());
-        }
-        return verify_evp(data, pem, signature);
+        return verify_native(data, pem, signature).context("verification unavailable");
     }
     let mut key = tempfile::NamedTempFile::new()?;
     key.write_all(pem)?;
