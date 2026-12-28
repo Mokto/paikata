@@ -3267,7 +3267,8 @@ its native findings are dropped.
 rules of Opengrep 2.1, and nothing starts Opengrep. A file's extension
 decides its language. An executable without an extension is read as Shell,
 Python, PHP, Ruby, JavaScript (`node`) or TypeScript (`ts-node`) when its
-first line names that program. Links are never followed. A directory or
+first line names that program. Unlike Opengrep, that includes `dash`, `ksh`
+and programs after `env` options such as `env -i`. Links are never followed. A directory or
 ignore file that can't be read, or a selected file whose name isn't UTF-8,
 leaves `sast` incomplete.
 

@@ -171,6 +171,14 @@ COPY engine/src/scanners/opengrep/formats/cpp.LICENSE /usr/share/doc/tree-sitter
 COPY engine/src/scanners/opengrep/formats/hcl.LICENSE /usr/share/doc/tree-sitter-hcl/copyright
 COPY engine/src/scanners/opengrep/formats/java.LICENSE /usr/share/doc/tree-sitter-java/copyright
 COPY engine/src/scanners/opengrep/formats/kotlin.LICENSE /usr/share/doc/tree-sitter-kotlin/copyright
+COPY engine/src/scanners/opengrep/formats/go.LICENSE /usr/share/doc/tree-sitter-go/copyright
+COPY engine/src/scanners/opengrep/formats/c-sharp.LICENSE /usr/share/doc/tree-sitter-c-sharp/copyright
+COPY engine/src/scanners/opengrep/formats/javascript.LICENSE /usr/share/doc/tree-sitter-javascript/copyright
+COPY engine/src/scanners/opengrep/formats/python.LICENSE /usr/share/doc/tree-sitter-python/copyright
+COPY engine/src/scanners/opengrep/formats/rust.LICENSE /usr/share/doc/tree-sitter-rust/copyright
+COPY engine/src/scanners/opengrep/formats/typescript.LICENSE /usr/share/doc/tree-sitter-typescript/copyright
+COPY engine/src/scanners/opengrep/formats/tree-sitter.LICENSE /usr/share/doc/tree-sitter/copyright
+COPY engine/src/scanners/opengrep/formats/icu.LICENSE /usr/share/doc/tree-sitter-icu/copyright
 COPY engine/src/scanners/opengrep/formats/fancy-regex.LICENSE /usr/share/doc/fancy-regex/copyright
 COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
 COPY engine/src/runner/gitoxide.LICENSE /usr/share/doc/paikata-gitoxide/copyright

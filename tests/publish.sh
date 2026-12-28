@@ -13,6 +13,12 @@ cargo metadata --locked --offline --no-deps --format-version 1 |
         $config[0]["include-component-in-tag"] == false
     ' >/dev/null
 
+for parser in $(sed -n 's/^\(tree-sitter[a-z-]*\) = .*/\1/p' engine/Cargo.toml); do
+    [ "$parser" = tree-sitter-kt ] && parser=tree-sitter-kotlin
+    grep -q "^COPY .*LICENSE /usr/share/doc/$parser/copyright$" Dockerfile ||
+        { echo "the image has no licence for $parser" >&2; exit 1; }
+done
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
