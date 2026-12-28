@@ -654,6 +654,54 @@ with tempfile.TemporaryDirectory() as working:
     root = Path(working)
     repo = root / "pods"
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    for name, expression in [("native", ".Values.name"), ("fallback", 'now | date "app-2006"')]:
+        chart = repo / name
+        (chart / "templates").mkdir(parents=True)
+        (chart / "Chart.yaml").write_text(f"apiVersion: v2\nname: {name}\nversion: 1.0.0\n")
+        (chart / "values.yaml").write_text("name: demo\n")
+        (chart / "templates/_helpers.tpl").write_text('{{ define "example" }}demo{{ end }}\n')
+        (chart / "templates/pod.yaml").write_text("""apiVersion: v1
+kind: Pod
+metadata: {name: {{ EXPRESSION }}}
+spec:
+  containers:
+  - name: app
+    image: app:1
+""".replace("EXPRESSION", expression))
+    templates = repo / "native/templates"
+    (templates / "secret.yaml").write_text('''{{- $ca := genCA "example" 365 -}}
+{{- $cert := genSignedCert "app" nil (list "app.local") 30 $ca -}}
+apiVersion: v1
+kind: Secret
+metadata: {name: demo}
+data:
+  password: {{ randAlphaNum 20 | b64enc | quote }}
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
+''')
+    (templates / "webhook.yaml").write_text('''{{- $ca := genCA "webhook" 365 -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata: {name: webhook}
+webhooks:
+  - clientConfig:
+      caBundle: {{ $ca.Cert | b64enc }}
+''')
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "independent charts"], cwd=repo, check=True)
+    mixed, _ = compare_iac(root, repo, mixed=True)
+    args = (root / "config-args").read_text().splitlines()
+    skipped = [Path(p) for flag, p in zip(args, args[1:]) if flag == "--skip-files"]
+    assert skipped == sorted(p for p in (repo / "native").rglob("*") if p.is_file()), skipped
+    assert [r["file"] for r in mixed["findings"] if r["scope"] == "iac:pods" and r["rule_id"] == "KSV-0012"] == [
+        "fallback/templates/pod.yaml", "native/templates/pod.yaml"]
+
+
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    repo = root / "pods"
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     for (_, _, body), path in cases.items():
         dest = repo / path
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1190,10 +1238,11 @@ spec:
     mixed, _ = compare_iac(root, repo, mixed=True)
     args = (root / "config-args").read_text().splitlines()
     skipped = {Path(args[i+1]).relative_to(repo).as_posix() for i, arg in enumerate(args) if arg == "--skip-files"}
-    assert {"pod.yaml", "secret.yaml", "mixed.yaml", "Dockerfile", "main.tf"} <= skipped
-    assert not skipped.intersection({"other.yaml", "*.yaml", "chart/templates/pod.yaml", "chart/Chart.yaml"})
+    assert {"pod.yaml", "secret.yaml", "mixed.yaml", "Dockerfile", "main.tf",
+            "chart/templates/pod.yaml", "chart/Chart.yaml"} <= skipped
+    assert not skipped.intersection({"other.yaml", "*.yaml"})
     targets = {r["file"] for r in mixed["findings"] if r["scope"] == "iac:pods"}
-    assert {"pod.yaml", "other.yaml", "Dockerfile", "main.tf", "*.yaml"} <= targets
+    assert {"pod.yaml", "other.yaml", "Dockerfile", "main.tf", "*.yaml", "chart/templates/pod.yaml"} <= targets
 
 assert len({r["fingerprint"] for r in report["findings"]}) == len(report["findings"]), "duplicate fingerprint"
 observed = defaultdict(set)

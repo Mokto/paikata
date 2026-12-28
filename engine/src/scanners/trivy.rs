@@ -116,6 +116,7 @@ pub(crate) enum Plan {
     Native {
         paths: Vec<String>,
         charts: Vec<std::path::PathBuf>,
+        helm_only: Vec<String>,
         mixed: bool,
         manifests: usize,
         // A Dockerfile left for Trivy joins its batch, and one failing policy drops results for all.
@@ -174,6 +175,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut ansible = BTreeSet::new();
     let mut json = Vec::new();
     let mut projects = BTreeSet::new();
+    let mut helm_only = Vec::new();
     let mut entries = 0;
     let mut unpacked = 32 << 20;
     let mut pending = vec![root.to_owned()];
@@ -239,6 +241,17 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             let manifest = matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars");
             candidates += usize::from(manifest);
             manifests += usize::from(manifest);
+            let mut remember_helm_input = || -> Result<()> {
+                if helm_only.len() <= 8192 {
+                    let path = entry.path();
+                    let Some(relative) = path.strip_prefix(root)?.to_str() else {
+                        full_trivy = true;
+                        return Ok(());
+                    };
+                    helm_only.push(relative.to_owned());
+                }
+                Ok(())
+            };
             if matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
@@ -247,6 +260,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 match package_metadata(&entry.path(), name) {
                     Ok(Some(review)) => {
                         manifests -= usize::from(!review);
+                        remember_helm_input()?;
                         continue;
                     }
                     Ok(None) => {}
@@ -308,10 +322,14 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 }
             } else if ext == "tfplan" || lower == "tfplan" || ext == "json" {
                 mixed = true;
-            } else if ext == "tgz" || lower.ends_with(".tar.gz") {
-                // Helm finds charts by Chart.yaml (above) or in these archives, so templates,
-                // other archives and ignore files elsewhere are inert.
-                mixed |= chart_archive(&entry.path(), &mut unpacked).unwrap_or(true);
+            } else if matches!(ext, "tpl" | "tar" | "tgz")
+                || lower.ends_with(".tar.gz")
+                || lower == ".helmignore"
+            {
+                remember_helm_input()?;
+                if ext == "tgz" || lower.ends_with(".tar.gz") {
+                    mixed |= chart_archive(&entry.path(), &mut unpacked).unwrap_or(true);
+                }
             }
         }
     }
@@ -334,9 +352,9 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             .iter()
             .any(|other| other != dir && other.starts_with(dir))
     };
-    // Rust can check charts along with their raw files if nothing else needs Trivy.
     let mut charts = Vec::new();
     if !mixed
+        && helm_only.len() <= 8192
         && projects.len() <= 256
         && !projects.iter().any(nested)
         && !paths.iter().any(|p| terraform_input(p) && in_project(p))
@@ -345,12 +363,17 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     }
     // Never split a Terraform module or remove chart/Ansible inputs from Trivy.
     let count = paths.len();
+    let mut outside_project = |p: &String| {
+        let removed = in_project(p);
+        docker_mixed |= removed && dockerfile(p);
+        !removed
+    };
     paths.retain(|p| {
         (!terraform_input(p)
             || !p.split('/').any(|s| {
                 s.starts_with('.') || s.ends_with("override.tf") || s.ends_with("override.tofu")
             }))
-            && (!charts.is_empty() || !in_project(p))
+            && (!charts.is_empty() || outside_project(p))
     });
     if paths.iter().filter(|p| terraform_input(p)).count() != terraform_inputs
         || (terraform_inputs != 0
@@ -363,8 +386,9 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     }
     if mixed || paths.len() != count {
         charts.clear();
-        paths.retain(|p| !in_project(p));
+        paths.retain(outside_project);
     }
+    helm_only.retain(|p| !charts.is_empty() && in_project(p));
     mixed |= !projects.is_empty() || paths.len() != count;
     let plan = if paths.is_empty() && charts.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
@@ -373,6 +397,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         Plan::Native {
             paths,
             charts,
+            helm_only,
             mixed,
             manifests,
             docker_mixed,
@@ -708,8 +733,8 @@ struct Decoded {
 struct Evaluated {
     findings: Vec<Finding>,
     handled: Vec<String>,
-    /// Files Trivy's built-in checks ignore. Trivy still reads them when it runs.
-    inert: usize,
+    unhandled: Vec<String>,
+    /// Files ignored by the raw checks may still be inputs to Helm.
     inert_paths: Vec<String>,
     reviewed: usize,
     declined: Option<usize>,
@@ -791,7 +816,7 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
     let mut handled = Vec::new();
     let reviewed = data.reviewed_manifests;
     ensure!(reviewed <= paths.len());
-    let mut inert = 0;
+    let mut unhandled = Vec::new();
     'configuration: for config in data.terraform.into_iter().flatten() {
         ensure!(!config.states.is_empty() && !config.paths.is_empty());
         let mut hits = Vec::new();
@@ -844,9 +869,10 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
     for ((docs, path), &quiet) in data.files.iter().zip(paths).zip(&data.inert) {
         let Some(docs) = docs else {
             ensure!(!quiet || !terraform_input(&path));
-            inert += usize::from(quiet);
             if quiet {
                 inert_paths.push(path);
+            } else {
+                unhandled.push(path);
             }
             continue;
         };
@@ -858,7 +884,10 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
                 hits
             }),
         };
-        let Ok(hits) = hits else { continue };
+        let Ok(hits) = hits else {
+            unhandled.push(path);
+            continue;
+        };
         let start = findings.len();
         ensure!(start + hits.len() <= 250_000);
         for (prefix, id, line) in hits {
@@ -875,13 +904,14 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
     }
     handled.sort_unstable();
     ensure!(handled.windows(2).all(|pair| pair[0] != pair[1]));
+    unhandled.retain(|p| handled.binary_search(p).is_err());
     findings.sort_by(|a, b| a.file.cmp(&b.file));
     let mut findings = finish(ctx, findings, &data.nonroot);
     filter_private(&mut findings, &data.private);
     Ok(Evaluated {
         findings,
         handled,
-        inert,
+        unhandled,
         inert_paths,
         reviewed,
         declined: data.declined,
@@ -890,25 +920,22 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
 }
 
 pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
-    let (paths, charts, mut mixed, manifests, docker_mixed, no_ansible) = match plan {
-        Plan::Skip => return Ok(()),
-        Plan::Native {
-            paths,
-            charts,
-            mixed,
-            manifests,
-            docker_mixed,
-            no_ansible,
-        } => (paths, charts, mixed, manifests, docker_mixed, no_ansible),
-        Plan::Trivy => {
-            ctx.cli.fallback("config", "plan");
-            return fallback(ctx, report, &[], true);
+    let Plan::Native {
+        paths,
+        charts,
+        helm_only,
+        mut mixed,
+        manifests,
+        mut docker_mixed,
+        no_ansible,
+    } = plan
+    else {
+        if matches!(plan, Plan::Skip) {
+            return Ok(());
         }
+        ctx.cli.fallback("config", "plan");
+        return fallback(ctx, report, &[], true);
     };
-    let count = paths.len();
-    // Trivy evaluates every Dockerfile it reads as one batch, so they go to it together.
-    let dockers = !docker_mixed;
-    let all_dockers: Vec<String> = paths.iter().filter(|p| dockerfile(p)).cloned().collect();
     let Ok(mut native) = native(ctx, paths) else {
         ctx.cli.fallback("config", "helper");
         return fallback(ctx, report, &[], manifests != 0);
@@ -919,22 +946,32 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
         ctx.cli.fallback("config", "ansible");
         return fallback(ctx, report, &[], needs_review);
     }
-    let complete = native.handled.len() + native.inert == count;
-    if complete
-        && !charts.is_empty()
-        && let Some(findings) = charts
-            .iter()
-            .map(|dir| helm::check(ctx, dir, &native.handled))
-            .collect::<Option<Vec<_>>>()
-    {
-        native.findings.extend(findings.into_iter().flatten());
-        native.findings.sort_by(|a, b| a.file.cmp(&b.file));
-        mixed = false;
+    let charts: BTreeSet<_> = charts.iter().map(|dir| dir.as_path()).collect();
+    let chart = |path: &str| {
+        Path::new(path)
+            .ancestors()
+            .find_map(|dir| charts.get(dir).copied())
+    };
+    let mut rendered = BTreeMap::new();
+    if !charts.is_empty() {
+        let blocked: BTreeSet<_> = native.unhandled.iter().filter_map(|p| chart(p)).collect();
+        for &dir in &charts {
+            if !blocked.contains(dir)
+                && let Some(findings) = helm::check(ctx, dir, &native.handled)
+            {
+                rendered.insert(dir, findings);
+            }
+        }
+        mixed = rendered.len() != charts.len();
     }
-    if complete && !mixed {
+    if native.unhandled.is_empty() && !mixed {
+        if !rendered.is_empty() {
+            native.findings.extend(rendered.into_values().flatten());
+            native.findings.sort_by(|a, b| a.file.cmp(&b.file));
+        }
         report.findings.extend(native.findings);
         // Rust-decoded manifests need no review, as when every file is native.
-        if native.inert > 0
+        if !native.inert_paths.is_empty()
             && native
                 .declined
                 .map_or(needs_review, |n| native.reviewed < n)
@@ -946,23 +983,53 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
     }
     ctx.cli
         .fallback("config", if mixed { "mixed" } else { "unhandled" });
-    if !dockers
-        || all_dockers
-            .iter()
-            .any(|p| !native.handled.contains(p) && !native.inert_paths.contains(p))
-    {
-        native.handled.retain(|p| !dockerfile(p));
-    }
-    // Trivy reads skip-files as patterns, so it rescans files with other names itself. It also needs
-    // every file of a chart.
-    let in_chart = |p: &String| charts.iter().any(|dir| Path::new(p).starts_with(dir));
-    let (handled, mut rescanned): (Vec<_>, Vec<_>) = native
+    // Skip files are patterns. A chart whose files can't all be named stays intact.
+    for path in native
         .handled
-        .into_iter()
-        .partition(|p| literal(p) && !in_chart(p));
-    rescanned.extend(all_dockers.into_iter().filter(|p| !handled.contains(p)));
+        .iter()
+        .chain(&native.inert_paths)
+        .chain(&helm_only)
+    {
+        if !literal(path)
+            && let Some(dir) = chart(path)
+        {
+            rendered.remove(dir);
+        }
+    }
+    // A Dockerfile in an unresolved chart sends the whole batch to Trivy, including
+    // other charts with Dockerfiles.
+    let docker_charts: BTreeSet<_> = native
+        .handled
+        .iter()
+        .filter(|p| dockerfile(p))
+        .filter_map(|p| chart(p))
+        .collect();
+    docker_mixed |= native.unhandled.iter().any(|p| dockerfile(p))
+        || docker_charts.iter().any(|dir| !rendered.contains_key(dir));
+    if docker_mixed {
+        rendered.retain(|dir, _| !docker_charts.contains(dir));
+    }
+    let resolved = |p: &str| chart(p).map(|dir| rendered.contains_key(dir));
+    let mut handled = native.handled;
+    handled
+        .retain(|p| literal(p) && !(docker_mixed && dockerfile(p)) && resolved(p) != Some(false));
     let mut findings = native.findings;
-    findings.retain(|f| f.file.as_ref().is_none_or(|file| !rescanned.contains(file)));
+    findings.retain(|f| {
+        f.file
+            .as_ref()
+            .is_none_or(|file| handled.binary_search(file).is_ok())
+    });
+    if !rendered.is_empty() {
+        handled.extend(
+            native
+                .inert_paths
+                .into_iter()
+                .chain(helm_only)
+                .filter(|p| resolved(p) == Some(true)),
+        );
+        handled.sort_unstable();
+        findings.extend(rendered.into_values().flatten());
+    }
 
     // Bound both the process argument list and the private worker request.
     let bytes = handled
@@ -1043,7 +1110,8 @@ fn isolate(ctx: &Context, skip: &[String]) -> Result<(Vec<Finding>, Vec<String>)
         all.extend(extra.iter().map(|f| format!("{}/{f}", ctx.input)));
         Ok(config_once(ctx, &all)?.ok())
     };
-    while bytes <= 128 * 1024 && bad.len() < 8 {
+    let skip_bytes = skip.iter().map(|p| p.len() + 32).sum::<usize>();
+    while bytes + skip_bytes <= 128 * 1024 && bad.len() < 8 {
         // Files skipped while Trivy still crashed hold no culprit the search needs.
         let mut parked: Vec<&String> = Vec::new();
         let mut candidates: Vec<&String> = files.iter().filter(|f| !bad.contains(f)).collect();
