@@ -357,6 +357,21 @@ fn javascript_only_scans_need_no_opengrep_when_native_analysis_finishes() {
 }
 
 #[test]
+fn terraform_names_do_not_clash_with_syntax_labels() {
+    let run = scan(&[(
+        "main.tf",
+        "module \"m\" {\n  param = 1\n  cast = 2\n  param {\n    param = \"x\"\n  }\n}\n\
+         resource \"aws_s3_bucket\" \"b\" {\n  force_destroy = true\n  param = param.param\n}\n",
+    )]);
+    assert_eq!(
+        sast(&run.report),
+        [("terraform-aws-s3-force-destroy".into(), "main.tf".into(), 8)]
+    );
+    let failed = run.report["failed_scopes"].as_array().unwrap();
+    assert!(!failed.contains(&"sast:test".into()));
+}
+
+#[test]
 fn go_never_starts_opengrep() {
     let source = "package demo\nfunc sum(b []byte) { _ = md5.Sum(b) }\n";
     let run = scan(&[

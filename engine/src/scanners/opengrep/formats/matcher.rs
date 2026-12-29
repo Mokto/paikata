@@ -1770,7 +1770,8 @@ fn visit<'t>(lang: Language, n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
     // A parameter's type and name aren't expressions.
     let kids = match n.kind {
         Kind::Name(_) => return,
-        Kind::Other if n.text == "param" => &n.kids[2..],
+        // A Terraform attribute can have this name too, without children.
+        Kind::Other if n.text == "param" => n.kids.get(2..).unwrap_or_default(),
         _ => &n.kids[..],
     };
     for k in kids {
