@@ -7859,3 +7859,33 @@ The package lists were also compared directly with OSV-Scanner's, file by file:
 on these repositories, and on 404 files from OSV-Scalibr's own tests, including
 malformed ones. Yarn blocks for a tag such as `node-gyp@npm:latest`, which it
 names `latest`, are the only packages that differ in more than one repository.
+
+## Matching advisories without OSV-Scanner
+
+Rust now orders versions and applies advisories the way OSV-Scalibr does, for
+every ecosystem. Before, it left pre-releases, unusual versions and whole
+ecosystems such as Hex, Swift and Julia to OSV-Scanner.
+
+On the same 100 repositories, offline:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Repositories that start OSV-Scanner | 56 | 0 |
+| Packages left to OSV-Scanner | 1,331 | 0 |
+
+98 of the 100 full reports were identical. `astral-sh/ruff` and
+`dotnet/aspnetcore` differ between two runs of one version too, in Trivy's npm
+output. The first `kubernetes/kubernetes` scan of the old version ran out of
+time on a busy host, so that report was compared with an earlier complete one.
+The host was too busy for the times to mean anything.
+
+Three direct comparisons with the pinned Go code found no difference:
+
+- 56,354 pairs of versions from OSV-Scalibr's own generated tables.
+- 18.2 million checks of a version against an advisory, from the 385,000
+  advisories in the snapshot. One in 50 malware reports was included. OSV-Scalibr
+  crashed on 2,748 of them, all `opam`, R or Haskell versions it can't order.
+- The severity of all 6,439 distinct score lists in the snapshot.
+
+Rust compares `opam` versions by opam's own rules. R and Haskell versions that
+don't parse still go to OSV-Scanner when an advisory gives a range for them.

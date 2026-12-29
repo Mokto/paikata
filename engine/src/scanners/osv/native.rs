@@ -1,23 +1,21 @@
-use super::{Alert, Matches, Package, Purpose, Severity, index, list};
-use crate::upgrade::Release;
+use super::{Alert, Matches, Package, Purpose, Severity, index, list, version::Version};
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
+    borrow::Cow,
+    cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     time::Instant,
 };
 
-fn score(scores: &[Value]) -> Option<Severity> {
-    let mut max = Severity::Unknown;
-    for s in scores {
-        let raw = s["score"].as_str()?;
-        if raw.len() > 512 {
-            return None;
-        }
+/// The highest base score. One unreadable score leaves the whole list unknown.
+fn score(scores: &[Value]) -> Severity {
+    let rate = |s: &Value| {
+        let raw = s["score"].as_str().filter(|raw| raw.len() <= 512)?;
         match (s["type"].as_str()?, raw.split('/').next()?) {
-            ("CVSS_V3", "CVSS:3.0" | "CVSS:3.1") => (),
-            ("CVSS_V4", "CVSS:4.0") => {
+            ("CVSS_V2", _) | ("CVSS_V3", "CVSS:3.0" | "CVSS:3.1") => (),
+            ("CVSS_V4", _) => {
                 const ORDER: &str = "AV AC AT PR UI VC VI VA SC SI SA E CR IR AR MAV MAC MAT MPR MUI MVC MVI MVA MSC MSI MSA S AU R V RE U";
                 let mut order = ORDER.split_ascii_whitespace();
                 for metric in raw.split('/').skip(1) {
@@ -27,12 +25,13 @@ fn score(scores: &[Value]) -> Option<Severity> {
                     }
                 }
             }
-            _ => return None,
+            _ => return Some(Severity::Unknown),
         }
         let vector = raw.parse::<polycvss::Vector>().ok()?;
-        max = max.max(super::severity(Some(vector.base_score().into())));
-    }
-    Some(max)
+        Some(super::severity(Some(vector.base_score().into())))
+    };
+    let rated: Option<Vec<_>> = scores.iter().map(rate).collect();
+    rated.into_iter().flatten().max().unwrap_or_default()
 }
 
 fn leader(parents: &mut [usize], mut i: usize) -> usize {
@@ -43,24 +42,31 @@ fn leader(parents: &mut [usize], mut i: usize) -> usize {
     i
 }
 
-fn group(rows: &mut Vec<Alert>) {
-    if rows.is_empty() {
-        return;
-    }
+/// One advisory matching a package. A notice isn't reported, but its aliases can join others.
+struct Row {
+    alert: Alert,
+    notice: bool,
+    upstream: usize,
+}
+
+fn group(mut rows: Vec<Row>) -> Vec<Alert> {
     fn rank(id: &str) -> (u8, &str) {
         let priority = match id.split('-').next() {
-            Some("DSA") => 0,
+            Some("DSA" | "USN") => 0,
             Some("CVE") => 1,
             Some("GHSA") => 3,
             _ => 2,
         };
         (priority, id)
     }
-    rows.sort_unstable_by(|a, b| rank(&a.ids[0]).cmp(&rank(&b.ids[0])));
+    rows.sort_by(|a, b| {
+        (b.upstream.cmp(&a.upstream))
+            .then_with(|| rank(&a.alert.ids[0]).cmp(&rank(&b.alert.ids[0])))
+    });
     let mut parents: Vec<_> = (0..rows.len()).collect();
     let mut refs = BTreeMap::new();
     for (i, row) in rows.iter().enumerate() {
-        for id in &row.ids {
+        for id in &row.alert.ids {
             if let Some(other) = refs.insert(id, i) {
                 let a = leader(&mut parents, i);
                 let b = leader(&mut parents, other);
@@ -69,276 +75,183 @@ fn group(rows: &mut Vec<Alert>) {
         }
     }
     let mut groups = BTreeMap::<_, (Alert, BTreeSet<String>)>::new();
-    for (i, row) in rows.drain(..).enumerate() {
+    for (i, row) in rows.into_iter().enumerate() {
         let (alert, aliases) = groups.entry(leader(&mut parents, i)).or_default();
-        let mut ids = row.ids.into_iter();
-        alert.ids.push(ids.next().unwrap());
-        aliases.extend(ids);
-        alert.fixes.extend(row.fixes);
-        alert.severity = alert.severity.max(row.severity);
-        for (path, names) in row.symbols {
+        alert.severity = alert.severity.max(row.alert.severity);
+        if !row.notice {
+            alert.ids.push(row.alert.ids[0].clone());
+        }
+        aliases.extend(row.alert.ids);
+        alert.fixes.extend(row.alert.fixes);
+        for (path, names) in row.alert.symbols {
             alert.symbols.entry(path).or_default().extend(names);
         }
     }
+    let mut out = Vec::new();
     for (mut alert, mut aliases) in groups.into_values() {
+        if alert.ids.is_empty() {
+            continue;
+        }
         super::sort_ids(&mut alert.ids);
-        for id in &alert.ids {
-            aliases.remove(id);
-        }
+        aliases.retain(|id| !id.is_empty() && !alert.ids.contains(id));
         alert.ids.extend(aliases);
-        rows.push(alert);
+        out.push(alert);
     }
+    out
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Phase {
-    Beginning,
-    Semver(semver::Prerelease),
-    Pre(u8, u64),
-    Gem(String, [u64; 2]),
-    Stable,
-    PubBuild(String),
-    Post(u64),
+/// A package version to match, as OSV names it.
+struct Query<'a> {
+    pkg: &'a Package,
+    name: String,
+    text: Cow<'a, str>,
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Bound([u64; 4], Phase);
-
-fn bound(eco: &str, text: &str) -> Option<Bound> {
-    if text.len() > 128 {
-        return None;
-    }
-    if matches!(eco, "npm" | "Go" | "crates.io" | "NuGet" | "Pub") {
-        let raw = text.strip_prefix('v').unwrap_or(text);
-        let raw = if let Some((number, build)) = raw.split_once('+') {
-            if build.is_empty() || semver::BuildMetadata::new(build).is_err() {
-                return None;
-            }
-            if eco == "Pub" {
-                // Scalibr orders Pub build identifiers lexically after the plain release.
-                return Some(Bound(
-                    Release::numeric_parts(number, 3..=3)?,
-                    Phase::PubBuild(build.into()),
-                ));
-            }
-            number
-        } else {
-            raw
+impl<'a> Query<'a> {
+    fn new(pkg: &'a Package) -> Self {
+        let (eco, _) = base(&pkg.ecosystem);
+        let mut query = Self {
+            pkg,
+            name: name(eco, &pkg.name),
+            text: Cow::Borrowed(&pkg.version),
         };
-        let (base, phase) = if let Some((base, pre)) = raw.split_once('-') {
-            if pre.is_empty() || pre.split('.').any(|part| part.starts_with('-')) {
-                return None;
-            }
-            let lower = (eco == "NuGet").then(|| pre.to_ascii_lowercase());
-            let pre = lower.as_deref().unwrap_or(pre);
-            (base, Phase::Semver(semver::Prerelease::new(pre).ok()?))
-        } else {
-            (raw, Phase::Stable)
-        };
-        let width = if eco == "NuGet" { 4 } else { 3 };
-        return Some(Bound(Release::numeric_parts(base, 1..=width)?, phase));
-    }
-    let text = if eco == "Packagist" {
-        text.strip_prefix(['v', 'V']).unwrap_or(text)
-    } else {
-        text
-    };
-    let end = text
-        .find(|c: char| !c.is_ascii_digit() && c != '.')
-        .unwrap_or(text.len());
-    let number = text[..end].strip_suffix('.').unwrap_or(&text[..end]);
-    let mut parts = Release::numeric_parts(number, 1..=4)?;
-    if eco == "Packagist" {
-        // Packagist orders 1.2 before 1.2.0. Reserve zero for absent segments.
-        for n in parts.iter_mut().take(number.split('.').count()) {
-            *n = n.checked_add(1)?;
-        }
-    }
-    let suffix = &text[number.len()..];
-    if suffix.is_empty() || (eco == "Maven" && matches!(suffix, ".Final" | ".RELEASE" | ".GA")) {
-        return Some(Bound(parts, Phase::Stable));
-    }
-    if eco == "RubyGems" {
-        let suffix = suffix.strip_prefix('.').unwrap_or(suffix);
-        let at = suffix
-            .find(|c: char| c == '.' || c.is_ascii_digit())
-            .unwrap_or(suffix.len());
-        let (label, rest) = suffix.split_at(at);
-        let word = label.strip_prefix('-').unwrap_or(label);
-        if word.is_empty() || !word.bytes().all(|b| b.is_ascii_alphabetic()) {
-            return None;
-        }
-        let mut serial = [0; 2];
-        if !rest.is_empty() {
-            let digits = rest.strip_prefix('.').unwrap_or(rest);
-            serial.copy_from_slice(&Release::numeric_parts(digits, 1..=2)?[..2]);
-        }
-        return Some(Bound(parts, Phase::Gem(label.into(), serial)));
-    }
-    if eco == "Maven"
-        && let Some(build) = suffix.strip_prefix(".v")
-        && !build.is_empty()
-        && build.bytes().all(|b| b.is_ascii_hexdigit() || b == b'_')
-    {
-        return Some(Bound(parts, Phase::Post(0)));
-    }
-    let (label, digits) = suffix.split_at(
-        suffix
-            .find(|c: char| c.is_ascii_digit())
-            .unwrap_or(suffix.len()),
-    );
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let n: u64 = if digits.is_empty() {
-        0
-    } else {
-        digits.parse().ok()?
-    };
-    let phase = match eco {
-        "Packagist" => {
-            let label = label.strip_prefix('-').unwrap_or(label);
-            let label = if digits.is_empty() {
-                label
-            } else {
-                label.strip_suffix('.').unwrap_or(label)
-            };
-            let rank = match label {
-                // Scalibr gives unrecognized uppercase labels the same weight as dev.
-                "ALPHA" | "BETA" | "dev" => 0,
-                "alpha" | "a" => 1,
-                "beta" | "b" => 2,
-                "rc" | "RC" => 3,
-                _ => return None,
-            };
-            Phase::Pre(
-                rank,
-                if digits.is_empty() {
-                    0
-                } else {
-                    n.checked_add(1)?
-                },
-            )
-        }
-        "PyPI" if label == "-" && !digits.is_empty() => Phase::Post(n),
-        "PyPI" => {
-            let kind = label.strip_prefix(['.', '-', '_']).unwrap_or(label);
-            let kind = kind.strip_suffix(['.', '-']).unwrap_or(kind);
-            match kind {
-                "dev" => Phase::Pre(0, n),
-                "a" | "alpha" => Phase::Pre(1, n),
-                "b" | "beta" => Phase::Pre(2, n),
-                "rc" | "c" => Phase::Pre(3, n),
-                "post" => Phase::Post(n),
-                _ => return None,
+        if eco == "PyPI" {
+            while query.name.contains("--") {
+                query.name = query.name.replace("--", "-");
             }
         }
-        "Maven" => {
-            let label = label.to_ascii_lowercase();
-            let kind = label.strip_prefix(['.', '-']).unwrap_or(&label);
-            let numbered = !digits.is_empty();
-            if matches!(label.as_str(), "a" | "b" | "-incubating") && !numbered
-                || numbered
-                    && matches!(
-                        label.as_str(),
-                        "-java" | ".jre" | ".sr" | ".sec" | "pre" | "-m-"
-                    )
-                || label == "-ga" && n > 0
-            {
-                Phase::Post(n)
-            } else {
-                let rank = match kind.strip_suffix(['-', '.']).unwrap_or(kind) {
-                    "alpha" => 1,
-                    "beta" => 2,
-                    "milestone" => 3,
-                    "rc" | "cr" => 4,
-                    "snapshot" => 5,
-                    _ if numbered => match kind {
-                        "a" => 1,
-                        "b" => 2,
-                        "m" => 3,
-                        _ => return None,
-                    },
-                    _ => return None,
-                };
-                // A hyphen (including an implicit digit-to-letter transition) trims
-                // preceding zero tokens. A dot keeps them, so 9.0.0M1 < 9.0.0.M1.
-                let trimmed = number
-                    .rsplit_once('.')
-                    .is_some_and(|(_, last)| last.bytes().all(|b| b == b'0'));
-                let later = trimmed == label.starts_with('.');
-                Phase::Pre(rank + if later { 5 } else { 0 }, n)
+        if eco == "Go" && matches!(pkg.name.as_str(), "go" | "stdlib") {
+            query.name = "stdlib".into();
+            // `1.21` in go.mod means any patch release.
+            if pkg.version.split('.').count() == 2 {
+                query.text = format!("{}.99", pkg.version).into();
             }
         }
-        _ => return None,
-    };
-    Some(Bound(parts, phase))
+        query
+    }
 }
 
-fn events<'a>(range: &'a Value, eco: &str) -> Option<Vec<(Bound, &'a str)>> {
-    if !matches!(range["type"].as_str()?, "ECOSYSTEM" | "SEMVER") {
-        return None;
-    }
+struct Candidate<'a> {
+    pkg: &'a Package,
+    text: &'a str,
+    version: Option<Version<'a>>,
+}
+
+struct Event<'a> {
+    kind: &'a str,
+    text: &'a str,
+    version: Version<'a>,
+}
+
+/// Scalibr sorts events by version, and its short sorts are insertion sorts. Copying that matters
+/// where events tie, or where Maven versions have no consistent order.
+fn events<'a>(range: &'a Value, eco: &str) -> Option<Vec<Event<'a>>> {
+    let mut sorted: Vec<Event> = Vec::new();
+    let start = |e: &Event| e.kind == "introduced" && e.text == "0";
+    let order = |a: &Event, b: &Event| {
+        if start(a) {
+            Ordering::Less
+        } else if start(b) {
+            Ordering::Greater
+        } else {
+            a.version.compare(&b.version)
+        }
+    };
     let events = range["events"].as_array()?;
-    if events.is_empty() || events.len() > 512 {
+    if events.len() > 512 {
         return None;
     }
-    let mut sorted = Vec::with_capacity(events.len());
-    let mut bases = BTreeMap::new();
-    let mut qualifiers = BTreeMap::new();
     for event in events {
-        let fields = event.as_object()?;
-        if fields.len() != 1 {
+        let fields = event.as_object().filter(|f| f.len() == 1)?;
+        let (kind, text) = fields.iter().next()?;
+        let text = text.as_str()?;
+        if !matches!(
+            kind.as_str(),
+            "introduced" | "fixed" | "last_affected" | "limit"
+        ) {
             return None;
         }
-        let (kind, raw) = fields.iter().next()?;
-        let text = raw.as_str()?;
-        let at = if kind == "introduced" && text == "0" {
-            Bound([0; 4], Phase::Beginning)
-        } else {
-            bound(eco, text)?
-        };
-        if eco == "Maven" && matches!(at.1, Phase::Pre(..) | Phase::Post(_)) {
-            let stem = text.trim_end_matches(|c: char| c.is_ascii_digit());
-            let base = text
-                .split(|c: char| !c.is_ascii_digit() && c != '.')
-                .next()?
-                .trim_end_matches('.');
-            let family = match at.1 {
-                Phase::Pre(r, _) => r,
-                _ => 0,
-            };
-            // Maven's null padding means pre- and post-release qualifiers can
-            // reverse order relative to each other even when stable comparisons agree.
-            let shape = (base, family == 0);
-            if bases
-                .insert(at.0, shape)
-                .is_some_and(|prior| prior != shape)
-                || (family == 0 || text.ends_with(|c: char| c.is_ascii_digit()))
-                    && qualifiers
-                        .insert((at.0, family), stem)
-                        .is_some_and(|prior| prior != stem)
-            {
-                return None;
+        sorted.push(Event {
+            kind,
+            text,
+            version: Version::parse(eco, text)?,
+        });
+        for i in (1..sorted.len()).rev() {
+            if order(&sorted[i], &sorted[i - 1]).is_ge() {
+                break;
             }
+            sorted.swap(i, i - 1);
         }
-        sorted.push((at, kind.as_str()));
-    }
-    sorted.sort_unstable();
-    // Scalibr sorts events by version. Ties can depend on the source order.
-    if sorted.windows(2).any(|p| p[0].0 == p[1].0) {
-        return None;
     }
     Some(sorted)
+}
+
+/// Which candidates are affected. `None` when their versions or the advisory's can't be ordered.
+fn affected(entries: &[Value], target: &str, candidates: &[Candidate]) -> Option<Vec<bool>> {
+    let mut matched = vec![false; candidates.len()];
+    for entry in entries {
+        let package = &entry["package"];
+        let (Some(kind), Some(package)) = (package["ecosystem"].as_str(), package["name"].as_str())
+        else {
+            continue;
+        };
+        let (eco, suffix) = base(kind);
+        if name(kind, package) != target {
+            continue;
+        }
+        let same: Vec<_> = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                let (other, part) = base(&c.pkg.ecosystem);
+                eco == other && (suffix.is_empty() || part.is_empty() || suffix == part)
+            })
+            .collect();
+        if same.is_empty() {
+            continue;
+        }
+        let tags: BTreeSet<_> = list(entry, "versions")
+            .ok()?
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|v| v.strip_prefix('v').unwrap_or(v))
+            .collect();
+        for (i, c) in &same {
+            matched[*i] |= tags.contains(c.text.strip_prefix('v').unwrap_or(c.text));
+        }
+        for range in list(entry, "ranges").ok()? {
+            if !matches!(range["type"].as_str()?, "ECOSYSTEM" | "SEMVER") {
+                continue;
+            }
+            let events = events(range, eco)?;
+            for (i, c) in &same {
+                let version = c.version.as_ref()?;
+                let mut inside = false;
+                for event in &events {
+                    let order = version.compare(&event.version);
+                    match (inside, event.kind) {
+                        (true, "fixed") => inside = order.is_lt(),
+                        (true, "last_affected") => {
+                            inside = event.text == c.pkg.version || order.is_le();
+                        }
+                        (false, "introduced") => inside = event.text == "0" || order.is_ge(),
+                        _ => (),
+                    }
+                }
+                matched[*i] |= inside;
+            }
+        }
+    }
+    Some(matched)
+}
+
+fn base(eco: &str) -> (&str, &str) {
+    eco.split_once(':').unwrap_or((eco, ""))
 }
 
 #[derive(Deserialize)]
 struct Record {
     schema_version: String,
-    modified: String,
-    published: Option<String>,
-    #[serde(flatten)]
-    other: BTreeMap<String, serde::de::IgnoredAny>,
     id: String,
     #[serde(default)]
     aliases: Vec<String>,
@@ -362,75 +275,27 @@ fn name(eco: &str, name: &str) -> String {
     }
 }
 
-// Scalibr accepts registry-qualified advisories for an unqualified Packagist
-// query. Fix attribution still requires the exact ecosystem in fixes_for.
-fn ecosystem_matches(eco: &str, affected: &str) -> bool {
-    eco == affected || (eco == "Packagist" && affected.starts_with("Packagist:"))
-}
-
 fn apply(
     record: &Record,
-    eco: &str,
     target: &str,
-    versions: &[(&Package, Bound)],
-    found: &mut Matches,
+    candidates: &[Candidate],
+    found: &mut BTreeMap<Package, Vec<Row>>,
     purpose: Purpose,
     remaining: &mut usize,
 ) -> Option<()> {
-    let mut matched = vec![false; versions.len()];
-    for a in &record.affected {
-        let p = &a["package"];
-        if !ecosystem_matches(eco, p["ecosystem"].as_str()?)
-            || name(eco, p["name"].as_str()?) != target
-        {
-            continue;
-        }
-        let listed = list(a, "versions").ok()?;
-        let ranges = list(a, "ranges").ok()?;
-        if listed.is_empty() && ranges.is_empty() {
-            return None;
-        }
-        if !listed.is_empty() {
-            let mut tags = BTreeSet::new();
-            for text in listed {
-                let text = text.as_str()?;
-                tags.insert(text.strip_prefix('v').unwrap_or(text));
-            }
-            for ((pkg, _), hit) in versions.iter().zip(&mut matched) {
-                *hit |= tags.contains(pkg.version.strip_prefix('v').unwrap_or(&pkg.version));
-            }
-        }
-        for range in ranges {
-            if range["type"] == "GIT" {
-                continue;
-            }
-            let events = events(range, eco)?;
-            for ((_, version), hit) in versions.iter().zip(&mut matched) {
-                let mut affected = false;
-                for (at, kind) in &events {
-                    match *kind {
-                        "introduced" => affected |= version >= at,
-                        "fixed" => affected &= version < at,
-                        "last_affected" => affected &= version <= at,
-                        _ => return None,
-                    }
-                }
-                *hit |= affected;
-            }
-        }
-    }
-    if !matched.contains(&true) || super::informational(&record.affected) {
+    let matched = affected(&record.affected, target, candidates)?;
+    let notice = super::informational(&record.affected);
+    if !matched.contains(&true) || notice && purpose == Purpose::Upgrade {
         return Some(());
     }
-    let severity = if purpose == Purpose::Upgrade {
-        Severity::Unknown
-    } else {
-        if !record.upstream.is_empty() {
-            return None;
+    let mut severity = Severity::Unknown;
+    if purpose != Purpose::Upgrade {
+        severity = score(&record.severity);
+        if !notice {
+            severity = severity.max(Severity::parse(&record.database_specific["severity"]));
         }
-        score(&record.severity)?.max(Severity::parse(&record.database_specific["severity"]))
-    };
-    for ((pkg, _), hit) in versions.iter().zip(matched) {
+    }
+    for (Candidate { pkg, .. }, hit) in candidates.iter().zip(matched) {
         if !hit {
             continue;
         }
@@ -443,29 +308,35 @@ fn apply(
             *remaining = remaining.checked_sub(id.len() + 64)?;
             alert.ids.push(id.clone());
         }
-        for a in &record.affected {
-            super::fixes_for(a, pkg, &mut alert.fixes).ok()?;
+        if !notice {
+            for a in &record.affected {
+                super::fixes_for(a, pkg, &mut alert.fixes).ok()?;
+            }
+            if purpose == Purpose::Source && matches!(pkg.ecosystem.as_str(), "Go" | "crates.io") {
+                crate::reachability::symbols(
+                    &mut alert.symbols,
+                    &record.affected,
+                    &pkg.ecosystem,
+                    &pkg.name,
+                    &record.id,
+                    &pkg.version,
+                );
+            }
         }
         for fix in &alert.fixes {
             *remaining = remaining.checked_sub(fix.len() + 64)?;
         }
-        if purpose == Purpose::Source && matches!(eco, "Go" | "crates.io") {
-            crate::reachability::symbols(
-                &mut alert.symbols,
-                &record.affected,
-                eco,
-                &pkg.name,
-                &record.id,
-                &pkg.version,
-            );
-            for (path, names) in &alert.symbols {
-                *remaining = remaining.checked_sub(path.len() + 64)?;
-                for name in names {
-                    *remaining = remaining.checked_sub(name.len() + 64)?;
-                }
+        for (path, names) in &alert.symbols {
+            *remaining = remaining.checked_sub(path.len() + 64)?;
+            for name in names {
+                *remaining = remaining.checked_sub(name.len() + 64)?;
             }
         }
-        found.get_mut(*pkg)?.push(alert);
+        found.get_mut(*pkg)?.push(Row {
+            alert,
+            notice,
+            upstream: record.upstream.len(),
+        });
     }
     Some(())
 }
@@ -484,46 +355,27 @@ pub(super) fn lookup(
     {
         return None;
     }
-    let mut found = Matches::new();
+    let mut found = BTreeMap::new();
     let mut budget = 128usize << 20;
     let mut work = 512usize << 20;
     let mut remaining = 32usize << 20;
-    for eco in [
-        "npm",
-        "crates.io",
-        "Go",
-        "PyPI",
-        "Maven",
-        "Packagist",
-        "NuGet",
-        "RubyGems",
-        "Pub",
-    ] {
-        let mut batches = BTreeMap::<String, Vec<_>>::new();
-        for pkg in keys.iter().filter(|k| k.ecosystem == eco && k.valid()) {
-            if (eco == "Go" && matches!(pkg.name.as_str(), "go" | "stdlib"))
-                || (eco == "PyPI" && pkg.name.contains("--"))
-            {
-                continue;
-            }
-            let Some(version) = bound(eco, &pkg.version).filter(|b| {
-                matches!(b.1, Phase::Stable | Phase::PubBuild(_))
-                    || (matches!(eco, "Go" | "npm") && matches!(b.1, Phase::Semver(_)))
-            }) else {
-                continue;
-            };
-            batches
-                .entry(name(eco, &pkg.name))
-                .or_default()
-                .push((pkg, version));
-            found.insert(pkg.clone(), Vec::new());
-        }
-        if batches.is_empty()
-            || Instant::now() >= deadline
+    let queries: Vec<_> = keys.iter().filter(|k| k.valid()).map(Query::new).collect();
+    let ecosystems: BTreeSet<_> = queries.iter().map(|q| base(&q.pkg.ecosystem).0).collect();
+    for eco in ecosystems {
+        let ours = |p: &Package| base(&p.ecosystem).0 == eco;
+        if Instant::now() >= deadline
             || !root.join(eco).symlink_metadata().is_ok_and(|m| m.is_dir())
         {
-            found.retain(|p, _| p.ecosystem != eco);
             continue;
+        }
+        let mut batches = BTreeMap::<&str, Vec<_>>::new();
+        for query in queries.iter().filter(|q| ours(q.pkg)) {
+            batches.entry(&query.name).or_default().push(Candidate {
+                pkg: query.pkg,
+                text: &query.text,
+                version: Version::parse(eco, &query.text),
+            });
+            found.insert(query.pkg.clone(), Vec::new());
         }
         let names = batches
             .keys()
@@ -531,7 +383,6 @@ pub(super) fn lookup(
             .chain([[0; 8]])
             .collect();
         let mut seen = BTreeSet::new();
-        let mut notices = BTreeSet::new();
         let ok = index::records(&root.join(eco), names, |_, data| -> Result<()> {
             ensure!(
                 data.len() <= budget && Instant::now() < deadline,
@@ -541,71 +392,26 @@ pub(super) fn lookup(
             let record: Record = serde_json::from_slice(data)?;
             ensure!(
                 semver::Version::parse(&record.schema_version).is_ok_and(|v| v.major == 1)
-                    && record.other.keys().all(|k| matches!(
-                        k.as_str(),
-                        "summary" | "details" | "related" | "credits" | "references"
-                    ))
                     && !record.affected.is_empty()
                     && !record.id.is_empty()
-                    && !record.id.starts_with("USN-")
-                    && record.aliases.iter().all(|id| !id.is_empty())
                     && seen.insert(record.id.clone()),
                 "unsupported OSV record"
             );
-            for stamp in std::iter::once(&record.modified)
-                .chain(&record.published)
-                .chain(&record.withdrawn)
-            {
-                time::OffsetDateTime::parse(stamp, &time::format_description::well_known::Rfc3339)?;
-            }
             if record.withdrawn.is_some() {
                 return Ok(());
             }
             let mut selected = BTreeSet::new();
-            for a in &record.affected {
-                ensure!(
-                    a.as_object().is_some_and(|o| o.keys().all(|k| matches!(
-                        k.as_str(),
-                        "package"
-                            | "ranges"
-                            | "versions"
-                            | "database_specific"
-                            | "ecosystem_specific"
-                            | "severity"
-                    ))),
-                    "unsupported affected record"
-                );
+            for a in record.affected.iter().filter(|a| !a["package"].is_null()) {
                 let p = &a["package"];
-                if p.is_null()
-                    && !list(a, "ranges")?.is_empty()
-                    && list(a, "ranges")?.iter().all(|r| r["type"] == "GIT")
-                {
-                    continue;
-                }
                 let Some((kind, package)) = p["ecosystem"].as_str().zip(p["name"].as_str()) else {
                     anyhow::bail!("missing OSV package")
                 };
-                // The catch-all index includes non-ASCII names. Only İ and K can
-                // lowercase to ASCII under Go's simple Unicode mapping.
-                if eco == "NuGet"
-                    && package
-                        .chars()
-                        .any(|c| !c.is_ascii() && !matches!(c, 'İ' | 'K'))
-                {
-                    continue;
-                }
-                ensure!(
-                    package.is_ascii() && !package.is_empty(),
-                    "unsupported OSV package"
-                );
-                if ecosystem_matches(eco, kind) {
-                    selected.insert(name(eco, package));
-                } else {
-                    ensure!(kind.split(':').next() != Some(eco), "ambiguous ecosystem");
+                if base(kind).0 == eco {
+                    selected.insert(name(kind, package));
                 }
             }
             for target in selected {
-                let Some(versions) = batches.get(&target) else {
+                let Some(versions) = batches.get(target.as_str()) else {
                     continue;
                 };
                 let cost = data.len().saturating_mul(versions.len());
@@ -614,12 +420,8 @@ pub(super) fn lookup(
                     "OSV comparison limit"
                 );
                 work -= cost;
-                if super::informational(&record.affected) {
-                    notices.insert(target.clone());
-                }
                 if apply(
                     &record,
-                    eco,
                     &target,
                     versions,
                     &mut found,
@@ -628,181 +430,255 @@ pub(super) fn lookup(
                 )
                 .is_none()
                 {
-                    for (pkg, _) in versions {
-                        found.remove(*pkg);
+                    for candidate in versions {
+                        found.remove(candidate.pkg);
                     }
-                    batches.remove(&target);
+                    batches.remove(target.as_str());
                 }
             }
             Ok(())
         });
         if !matches!(ok, Ok(true)) || Instant::now() >= deadline {
-            found.retain(|p, _| p.ecosystem != eco);
-        } else {
-            // OSV groups before discarding notices. Their aliases can bridge ordinary advisories.
-            for target in notices {
-                if let Some(versions) = batches.get(&target)
-                    && versions.iter().any(|(p, _)| !found[*p].is_empty())
-                {
-                    for (pkg, _) in versions {
-                        found.remove(*pkg);
-                    }
-                }
-            }
+            found.retain(|p, _| !ours(p));
         }
     }
-    if purpose != Purpose::Upgrade {
-        for alerts in found.values_mut() {
-            group(alerts);
-        }
-    }
+    let found = found.into_iter().map(|(pkg, rows)| {
+        let alerts = match purpose {
+            Purpose::Upgrade => rows.into_iter().map(|r| r.alert).collect(),
+            _ => group(rows),
+        };
+        (pkg, alerts)
+    });
+    let found = found.collect();
     (Instant::now() < deadline).then_some(found)
 }
 
-#[test]
-fn verify_all_versions_and_withhold_ambiguous_intervals() {
-    use serde_json::json;
-    let packages = ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0"]
-        .map(|v| Package::new("npm", "demo", v).unwrap());
-    let versions = packages
-        .iter()
-        .map(|p| (p, bound("npm", &p.version).unwrap()))
-        .collect::<Vec<_>>();
-    let mut found: Matches = packages.iter().map(|p| (p.clone(), Vec::new())).collect();
-    let mut record: Record = serde_json::from_value(json!({
-        "schema_version":"1.9.0","modified":"2025-01-01T00:00:00Z","id":"OSV-1","aliases":["CVE-1"],
-        "affected":[{"package":{"ecosystem":"npm","name":"demo"},"versions":["v1.3.0"],
-            "ranges":[{"type":"SEMVER","events":[{"introduced":"1.4.0"},{"introduced":"0"},{"last_affected":"1.0.0"},{"fixed":"1.5.0"}]}]}]
-    })).unwrap();
-    let mut budget = 4096;
-    apply(
-        &record,
-        "npm",
-        "demo",
-        &versions,
-        &mut found,
-        Purpose::Inventory,
-        &mut budget,
-    )
-    .unwrap();
-    for (i, pkg) in packages.iter().enumerate() {
-        let row = &found[pkg];
-        if matches!(i, 0 | 3 | 4) {
-            assert_eq!(row[0].ids, ["OSV-1", "CVE-1"]);
-            assert_eq!(row[0].fixes, BTreeSet::from(["1.5.0".into()]));
-        } else {
-            assert!(row.is_empty());
+#[cfg(test)]
+fn find(records: &[Value], packages: &[Package], purpose: Purpose) -> Vec<Vec<Alert>> {
+    let queries: Vec<_> = packages.iter().map(Query::new).collect();
+    let mut found: BTreeMap<_, _> = packages.iter().map(|p| (p.clone(), Vec::new())).collect();
+    for record in records {
+        let mut record = record.clone();
+        record["schema_version"] = "1.7.3".into();
+        let record: Record = serde_json::from_value(record).unwrap();
+        for query in &queries {
+            let candidate = Candidate {
+                pkg: query.pkg,
+                text: &query.text,
+                version: Version::parse(base(&query.pkg.ecosystem).0, &query.text),
+            };
+            let (row, mut budget) = ([candidate], 1 << 20);
+            apply(&record, &query.name, &row, &mut found, purpose, &mut budget).unwrap();
         }
     }
-    record.affected[0]["ranges"][0]["events"] = json!([{"introduced":"1.0.0"},{"fixed":"1.0.0"}]);
-    assert!(
-        apply(
-            &record,
+    packages
+        .iter()
+        .map(|p| group(found.remove(p).unwrap()))
+        .collect()
+}
+
+#[test]
+fn ranges_versions_and_registry_suffixes_match() {
+    use serde_json::json;
+    let packages = |kind, name, versions: &[&str]| -> Vec<_> {
+        versions
+            .iter()
+            .map(|v| Package::new(kind, name, v).unwrap())
+            .collect()
+    };
+    let advisory = |eco: &str, name: &str, events: Value| {
+        json!({"id":"OSV-1","aliases":["CVE-1"],
+        "affected":[{"package":{"ecosystem":eco,"name":name},"versions":["v1.3.0"],
+            "ranges":[{"type":"ECOSYSTEM","events":events}]}]})
+    };
+    for (kind, eco, name, target, events, versions, expected) in [
+        (
+            "npm",
             "npm",
             "demo",
-            &versions,
-            &mut found,
-            Purpose::Upgrade,
-            &mut budget
-        )
-        .is_none()
-    );
-    for (eco, before, stable) in [
-        ("NuGet", "1.0.0.1-preview.2", "1.0.0.1"),
-        ("NuGet", "1.0.0-RC.2", "1.0.0-rc.11"),
-        ("Pub", "0.3.5", "0.3.5+1"),
-        ("Pub", "0.3.5+10", "0.3.5+2"),
-        ("RubyGems", "5.0.0.beta1", "5.0.0.beta1.1"),
-        ("RubyGems", "3.0.0.beta1", "3.0.0.rc2"),
-        ("RubyGems", "7.0.4", "7.0.4.1"),
-        ("Maven", "9.0.0-M1", "9.0.0"),
-        ("PyPI", "4.1rc1", "4.1"),
-        ("Packagist", "v1.2", "1.2.0"),
-        ("Packagist", "1.2.0-BETA2", "1.2.0-alpha1"),
-        ("Packagist", "1.2.0-beta", "1.2.0-beta.0"),
-        ("Packagist", "1.2.0-RC1", "v1.2.0"),
-        ("Packagist", "1.2.0", "1.2.0.0"),
-        ("Go", "1.0.0-rc.2", "1.0.0+incompatible"),
+            "demo",
+            json!([{"introduced":"1.4.0"},{"introduced":"0"},{"last_affected":"1.0.0"},{"fixed":"1.5.0"}]),
+            &["1.0.0", "1.1.0", "1.3.0", "1.4.0", "1.5.0", "1.5.0-rc.1"][..],
+            "101101",
+        ),
+        // A registry suffix matches a package that names no registry.
+        (
+            "composer",
+            "Packagist:https://packages.drupal.org/8",
+            "drupal/demo",
+            "drupal/demo",
+            json!([{"introduced":"0"},{"fixed":"1.2.0"}]),
+            &["v1.1.0", "1.2.0"],
+            "10",
+        ),
+        // A `go` line without a patch release stands for the newest one.
+        (
+            "golang",
+            "Go",
+            "stdlib",
+            "go",
+            json!([{"introduced":"0"},{"fixed":"1.21.5"}]),
+            &["1.21", "1.21.4"],
+            "01",
+        ),
+        (
+            "pypi",
+            "PyPI",
+            "a-b",
+            "a..b",
+            json!([{"introduced":"0"},{"fixed":"2.0"}]),
+            &["2.0.dev1", "2.0.post1"],
+            "10",
+        ),
     ] {
-        assert!(bound(eco, before).unwrap() < bound(eco, stable).unwrap());
+        let found = find(
+            &[advisory(eco, name, events)],
+            &packages(kind, target, versions),
+            Purpose::Inventory,
+        );
+        let hits: String = found
+            .iter()
+            .map(|a| if a.is_empty() { '0' } else { '1' })
+            .collect();
+        assert_eq!(hits, expected, "{eco}");
     }
-    assert!(bound("PyPI", "1.0-NA").is_none());
-}
-
-#[test]
-fn packagist_matches_registry_suffixes_without_inventing_fixes() {
-    let record:Record=serde_json::from_value(serde_json::json!({
-        "schema_version":"1.9.0","modified":"2025-01-01T00:00:00Z","id":"OSV-1",
-        "affected":[{"package":{"ecosystem":"Packagist:https://packages.drupal.org/8","name":"drupal/demo"},
-        "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2.0"}]}]}]
-    })).unwrap();
-    let pkg = Package::new("composer", "drupal/demo", "v1.1.0").unwrap();
-    let versions = [(&pkg, bound("Packagist", &pkg.version).unwrap())];
-    let mut found = Matches::from([(pkg.clone(), vec![])]);
-    let mut budget = 4096;
-    apply(
-        &record,
-        "Packagist",
-        &pkg.name,
-        &versions,
-        &mut found,
-        Purpose::Source,
-        &mut budget,
-    )
-    .unwrap();
-    assert_eq!(found[&pkg][0].ids, ["OSV-1"]);
-    assert!(found[&pkg][0].fixes.is_empty());
-}
-
-#[test]
-fn maven_qualifier_order_requires_compatible_bounds() {
-    let interval = |a: &str, b: &str| {
-        let range = serde_json::json!({"type":"ECOSYSTEM","events":[{"fixed":b},{"introduced":a}]});
-        events(&range, "Maven").map(|v| v[0].1 == "introduced")
+    let debian = |suite: &str| Package {
+        ecosystem: format!("Debian:{suite}"),
+        name: "demo".into(),
+        version: "1.0-1".into(),
     };
-    assert_eq!(interval("9.0.0M1", "9.0.0.M3"), Some(true));
-    assert_eq!(interval("1.00.M1", "1.00M3"), Some(false));
-    assert_eq!(interval("3.0.0-alpha1", "3.0.0-beta3"), Some(true));
-    assert_eq!(interval("4.0.0-beta", "4.0.0-beta.2"), Some(true));
-    assert_eq!(interval("1-a0", "1.SEC0"), None);
-    assert_eq!(interval("1.0-GA1", "1.0.a0"), None);
-    assert_eq!(interval("1.2-incubating", "1.2.SEC1"), None);
+    let row = advisory(
+        "Debian:12",
+        "demo",
+        json!([{"introduced":"0"},{"fixed":"1.0-1+deb12u1"}]),
+    );
+    let found = find(&[row], &[debian("12"), debian("13")], Purpose::Inventory);
+    assert!(found[0].len() == 1 && found[1].is_empty());
+}
+
+#[test]
+fn notices_join_advisories_without_being_reported() {
+    use serde_json::json;
+    let entry = |extra: Value| {
+        let mut entry = json!({"package":{"ecosystem":"crates.io","name":"demo"},
+            "ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"2.0.0"}]}]});
+        entry["database_specific"] = extra;
+        json!([entry])
+    };
+    let notice = json!({"informational":"unmaintained"});
+    let rows = [
+        json!({"id":"GHSA-1","aliases":["CVE-1"],"affected":entry(json!({})),
+            "database_specific":{"severity":"LOW"}}),
+        json!({"id":"RUSTSEC-1","aliases":["CVE-1","CVE-2"],"affected":entry(notice.clone())}),
+        json!({"id":"GHSA-2","aliases":["CVE-2"],"affected":entry(json!({})),
+            "severity":[{"type":"CVSS_V2","score":"AV:N/AC:L/Au:N/C:C/I:C/A:C"}]}),
+        json!({"id":"RUSTSEC-2","affected":entry(notice)}),
+        json!({"id":"JLSEC-1","upstream":["CVE-9"],"affected":entry(json!({}))}),
+    ];
+    let pkg = [Package::new("cargo", "demo", "1.0.0").unwrap()];
+    let found = find(&rows, &pkg, Purpose::Source).remove(0);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].ids, ["JLSEC-1"]);
+    assert_eq!(
+        found[1].ids,
+        ["GHSA-1", "GHSA-2", "CVE-1", "CVE-2", "RUSTSEC-1"]
+    );
+    assert_eq!(found[1].severity, Severity::Critical);
+    assert_eq!(found[1].fixes, BTreeSet::from(["2.0.0".into()]));
 }
 
 #[test]
 fn source_symbols_do_not_leak_into_inventory_results() {
-    let pkg = Package::new("golang", "example.org/pkg", "v1.0.0").unwrap();
-    let versions = [(&pkg, bound("Go", &pkg.version).unwrap())];
-    let mut record: Record = serde_json::from_value(serde_json::json!({
-        "schema_version":"1.9.0","modified":"2025-01-01T00:00:00Z","id":"GO-1",
+    let pkg = [Package::new("golang", "example.org/pkg", "v1.0.0").unwrap()];
+    let record = serde_json::json!({"id":"GO-1",
         "affected":[{"package":{"ecosystem":"Go","name":"example.org/pkg"},"versions":["1.0.0"],
-            "ecosystem_specific":{"imports":[{"path":"example.org/pkg","symbols":["Read"]}]}}]
-    }))
-    .unwrap();
-    let lookup = |record: &Record, purpose| {
-        let mut found = Matches::from([(pkg.clone(), Vec::new())]);
-        let mut budget = 4096;
-        apply(
-            record,
-            "Go",
-            &pkg.name,
-            &versions,
-            &mut found,
-            purpose,
-            &mut budget,
-        )?;
-        found.remove(&pkg)?.pop()
+            "ecosystem_specific":{"imports":[{"path":"example.org/pkg","symbols":["Read"]}]}}]});
+    let lookup = |purpose| {
+        find(std::slice::from_ref(&record), &pkg, purpose)
+            .remove(0)
+            .remove(0)
     };
-    let source = lookup(&record, Purpose::Source).unwrap();
-    assert!(source.symbols["example.org/pkg"].contains("Read"));
-    assert!(
-        lookup(&record, Purpose::Inventory)
-            .unwrap()
-            .symbols
-            .is_empty()
-    );
-    record
-        .severity
-        .push(serde_json::json!({"type":"CVSS_V4","score":"CVSS:4.0/AC:L/AV:N"}));
-    assert!(lookup(&record, Purpose::Inventory).is_none());
+    assert!(lookup(Purpose::Source).symbols["example.org/pkg"].contains("Read"));
+    assert!(lookup(Purpose::Inventory).symbols.is_empty());
+}
+
+#[test]
+fn one_unreadable_score_hides_the_others() {
+    use serde_json::json;
+    let v3 = json!({"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"});
+    let bad = json!({"type":"CVSS_V4","score":"CVSS:4.0/AC:L/AV:N"});
+    assert_eq!(score(std::slice::from_ref(&v3)), Severity::Critical);
+    assert_eq!(score(&[v3, bad]), Severity::Unknown);
+}
+
+/// `OSV_AFFECTED` holds `ECOSYSTEM.jsonl` files with the versions OSV-Scalibr matched for each
+/// advisory in the `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` snapshot, and `OSV_SCORES` the scores.
+#[test]
+#[ignore]
+fn matches_the_reference_advisories() {
+    use std::io::{BufRead, BufReader};
+    #[derive(Deserialize)]
+    struct Line {
+        file: String,
+        eco: String,
+        name: String,
+        results: BTreeMap<String, u8>,
+    }
+    let mut wrong = 0;
+    let scores = std::fs::read_to_string(std::env::var_os("OSV_SCORES").unwrap()).unwrap();
+    for line in scores.lines() {
+        let (expected, vectors) = line.split_once('\t').unwrap();
+        let expected = super::severity(expected.parse().ok());
+        let actual = score(&serde_json::from_str::<Vec<Value>>(vectors).unwrap());
+        if actual != expected {
+            wrong += 1;
+            println!("score {actual:?} not {expected:?}: {vectors}");
+        }
+    }
+    let root = index::root().unwrap();
+    let dir = std::path::PathBuf::from(std::env::var_os("OSV_AFFECTED").unwrap());
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "jsonl") {
+            continue;
+        }
+        let eco = path.file_stem().unwrap().to_str().unwrap();
+        let archive = std::fs::File::open(root.join(eco).join("all.zip")).unwrap();
+        let mut archive = zip::ZipArchive::new(BufReader::new(archive)).unwrap();
+        let (mut checked, mut unordered, mut crashed, mut bad) = (0, 0, 0, 0);
+        for line in BufReader::new(std::fs::File::open(&path).unwrap()).lines() {
+            let line: Line = serde_json::from_str(&line.unwrap()).unwrap();
+            let record: Record =
+                serde_json::from_reader(archive.by_name(&line.file).unwrap()).unwrap();
+            for (version, expected) in &line.results {
+                let pkg = Package {
+                    ecosystem: line.eco.clone(),
+                    name: line.name.clone(),
+                    version: version.clone(),
+                };
+                let query = Query::new(&pkg);
+                let candidate = Candidate {
+                    pkg: &pkg,
+                    text: &query.text,
+                    version: Version::parse(eco, &query.text),
+                };
+                let actual = affected(&record.affected, &query.name, &[candidate]);
+                checked += 1;
+                match actual {
+                    _ if *expected == 2 => crashed += 1,
+                    None => unordered += 1,
+                    Some(hit) if hit[0] == (*expected == 1) => (),
+                    Some(hit) => {
+                        bad += 1;
+                        if bad < 15 {
+                            println!("{eco} {} {} {version}: {hit:?}", line.file, line.name);
+                        }
+                    }
+                }
+            }
+        }
+        println!("{eco}: {checked} checked, {bad} wrong, {unordered} unordered, {crashed} crashed");
+        wrong += bad;
+    }
+    assert_eq!(wrong, 0);
 }
