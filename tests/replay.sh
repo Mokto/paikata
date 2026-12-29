@@ -46,6 +46,10 @@ case "${0##*/}:$1" in
             case " $* " in *" --skip-files $last/native.yaml "*) ;; *) exit 2 ;; esac
             case " $* " in *" --skip-files $last/other.yaml "*) exit 2 ;; esac
         fi
+        if [ -f "$last/broken/Chart.yaml" ]; then
+            /usr/bin/sed '1s/^{/{"SkippedCharts":["broken\/Chart.yaml"],/;s|/data/repo/||g' "$FIXTURES/iac.json"
+            exit 0
+        fi
         result=iac ;;
     trivy:k8s) result=cluster ;;
     trivy:image) result=image.cdx ;;

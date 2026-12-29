@@ -349,6 +349,25 @@ fn recorded_findings_survive_job_boundaries() {
     fs::copy(&workflow, workflows.join("sample.yml")).unwrap();
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
+    let chart = root.join("checkout/broken/Chart.yaml");
+    fs::create_dir(chart.parent().unwrap()).unwrap();
+    fs::write(&chart, "name: broken\n").unwrap();
+    assert_eq!(
+        replay(root, "helm", &["scan", "checkout"], &["iac:fixture"]),
+        scan
+    );
+    let json = read(&root.join("helm/findings.json"));
+    let sarif = read(&root.join("helm/findings.sarif"));
+    assert_eq!(json["skipped_scopes"], json!(["iac:fixture"]));
+    assert_eq!(
+        json["configuration_issues"],
+        json!([{"file":"broken/Chart.yaml","code":"skipped_helm_chart"}])
+    );
+    assert_eq!(
+        sarif["runs"][0]["properties"]["configuration_issues"],
+        json["configuration_issues"]
+    );
+    fs::remove_file(chart).unwrap();
     for file in ["native.yaml", "other.yaml"] {
         fs::write(root.join("checkout").join(file), "").unwrap();
     }

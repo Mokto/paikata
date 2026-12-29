@@ -16,7 +16,7 @@ use value::{V, map, text};
 
 /// Why a chart gives no manifests.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Stop {
+pub(super) enum Stop {
     /// Helm rejects the chart, so Trivy skips it.
     Fails,
     /// It could mean something else to Helm, so Trivy has to check it.
@@ -88,12 +88,17 @@ fn missing_dependency(dir: &Path) -> Option<bool> {
 }
 
 /// Forgets charts Trivy skips, with the charts inside them, so only their raw files count.
-pub(super) fn drop_unloadable(root: &Path, charts: &mut BTreeSet<PathBuf>) {
+pub(super) fn drop_unloadable(root: &Path, charts: &mut BTreeSet<PathBuf>) -> Vec<PathBuf> {
     if charts.len() > 1024 {
-        return;
+        return Vec::new();
     }
     let unloadable: Vec<PathBuf> = charts
         .iter()
+        .filter(|dir| {
+            !dir.ancestors()
+                .skip(1)
+                .any(|parent| charts.contains(parent))
+        })
         .filter(|dir| missing_dependency(&root.join(dir)) == Some(true))
         // Trivy walks in name order and leaves the folder at Chart.yaml, so it finds charts in
         // folders that sort earlier.
@@ -106,6 +111,7 @@ pub(super) fn drop_unloadable(root: &Path, charts: &mut BTreeSet<PathBuf>) {
         .cloned()
         .collect();
     charts.retain(|chart| !unloadable.iter().any(|dir| chart.starts_with(dir)));
+    unloadable
 }
 
 /// Whether Go can't decode the first YAML document into a map because of a template action.
@@ -532,13 +538,9 @@ fn load(root: &Path) -> Option<BTreeMap<String, String>> {
     Some(files)
 }
 
-fn decode(ctx: &Context, dir: &Path, native: &[String]) -> Option<(Vec<String>, Decoded)> {
-    let files = load(&Path::new(&ctx.input).join(dir))?;
-    let manifests = match render(&files) {
-        Ok(manifests) => manifests,
-        Err(Stop::Fails) => Vec::new(),
-        Err(Stop::Unsure) => return None,
-    };
+fn decode(ctx: &Context, dir: &Path, native: &[String]) -> Run<(Vec<String>, Decoded)> {
+    let files = load(&Path::new(&ctx.input).join(dir)).ok_or(Stop::Unsure)?;
+    let manifests = render(&files)?;
     let (mut events, mut documents) = (250_000, 1024);
     let mut rendered: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for (path, text) in manifests {
@@ -547,15 +549,15 @@ fn decode(ctx: &Context, dir: &Path, native: &[String]) -> Option<(Vec<String>, 
             continue;
         }
         if text.contains("trivy:") || text.contains("tfsec:") {
-            return None;
+            return Err(Stop::Unsure);
         }
-        let (docs, _, _) = yaml::parse(&text, &mut events, &mut documents)?;
+        let (docs, _, _) = yaml::parse(&text, &mut events, &mut documents).ok_or(Stop::Unsure)?;
         if docs.len() != 1 {
-            return None;
+            return Err(Stop::Unsure);
         }
-        let path = dir.join(path).to_str()?.to_owned();
+        let path = dir.join(path).to_str().ok_or(Stop::Unsure)?.to_owned();
         if !super::literal(&path) || !(path.ends_with(".yaml") || path.ends_with(".yml")) {
-            return None;
+            return Err(Stop::Unsure);
         }
         // Trivy also reads the original as Kubernetes when it can, and keeps that result.
         if !native.contains(&path) {
@@ -569,31 +571,33 @@ fn decode(ctx: &Context, dir: &Path, native: &[String]) -> Option<(Vec<String>, 
         data.files.push(Some(docs));
         data.inert.push(false);
     }
-    Some((paths, data))
+    Ok((paths, data))
 }
 
 /// Checks a chart's rendered manifests, given the files that Rust checked as they are.
-pub(super) fn check(ctx: &Context, dir: &Path, native: &[String]) -> Option<Vec<Finding>> {
+pub(super) fn check(ctx: &Context, dir: &Path, native: &[String]) -> Run<Vec<Finding>> {
     if std::env::var_os("PAIKATA_DECODE_BIN").is_some() {
-        return None;
+        return Err(Stop::Unsure);
     }
     let (paths, mut data) = decode(ctx, dir, native)?;
-    data.rules = super::policies()?;
+    data.rules = super::policies().ok_or(Stop::Unsure)?;
     // It also compares their messages, which Rust doesn't have.
     for docs in data.files.iter().flatten().filter(|docs| docs.len() > 1) {
         let mut seen = BTreeSet::new();
         for doc in docs {
             let hits = super::pods::checks(std::slice::from_ref(doc), &data.rules, true, None);
-            let hits: BTreeSet<_> = hits.ok()?.into_iter().collect();
+            let hits: BTreeSet<_> = hits.map_err(|_| Stop::Unsure)?.into_iter().collect();
             if hits.into_iter().any(|hit| !seen.insert(hit)) {
-                return None;
+                return Err(Stop::Unsure);
             }
         }
     }
     let count = paths.len();
     // Leave nonroot and private empty: Paikata's source exceptions use the original file.
-    let result = super::evaluate(ctx, paths, data).ok()?;
-    (result.handled.len() == count).then_some(result.findings)
+    let result = super::evaluate(ctx, paths, data).map_err(|_| Stop::Unsure)?;
+    (result.handled.len() == count)
+        .then_some(result.findings)
+        .ok_or(Stop::Unsure)
 }
 
 #[test]
@@ -638,10 +642,10 @@ fn a_chart_is_checked_as_a_unit_at_its_original_paths() {
     let native = ["release/templates/pod.yaml".to_owned()];
     assert!(decode(&ctx, dir, &native).unwrap().0.is_empty());
     fs::write(templates.join("other.yaml"), "a: {{ randAlphaNum 8 }}").unwrap();
-    assert!(decode(&ctx, dir, &[]).is_none());
+    assert!(matches!(decode(&ctx, dir, &[]), Err(Stop::Unsure)));
     // Helm skips a chart with an error in any template.
     fs::write(templates.join("zz.yaml"), "{{ include \"missing\" . }}").unwrap();
-    assert!(decode(&ctx, dir, &[]).unwrap().0.is_empty());
+    assert!(matches!(decode(&ctx, dir, &[]), Err(Stop::Fails)));
 }
 
 #[test]
@@ -773,6 +777,19 @@ fn templates_render_as_in_helm() {
             "a: b",
         ),
         ("a: \"{{ .Values.missing }}\"", "a: \"\""),
+        (
+            r#"{{ $m := split ":" "a::b" }}a: {{ $m._2 }}:{{ len $m }}:{{ index $m "_4" | quote }}"#,
+            r#"a: b:3:"""#,
+        ),
+        (r#"a: {{ (fromYamlArray "[1, 2, 3]") | last }}"#, "a: 3"),
+        (
+            r#"{{ $u := urlParse "https://Ex.A:443/a/../b?q=1#c" }}a: {{ $u.hostname }} {{ $u.host }} {{ $u.path }} {{ $u.query }} {{ $u.fragment }}"#,
+            "a: Ex.A Ex.A:443 /a/../b q=1 c",
+        ),
+        (
+            r#"a: {{ semverCompare "^1.3.0" "1.37.0" }} {{ semverCompare "^1.3" "2.0.0" }} {{ semverCompare "<=1.37" "1.37.1" }} {{ semverCompare "<=1.37.0" "1.37.1" }}"#,
+            "a: true false true false",
+        ),
         ("a: {{ (.Values.missing).deep | default \"d\" }}", "a: d"),
         (
             "a:{{ toYaml .Values.map | nindent 2 }}",
@@ -880,6 +897,12 @@ fn only_certain_errors_skip_a_chart() {
         // Random, or not modelled.
         "{{ randAlphaNum 8 }}",
         "{{ now }}",
+        r#"{{ urlParse "https://demo/a%20b" }}"#,
+        r#"{{ fromYamlArray "not a list" }}"#,
+        r#"{{ split "" "a" }}"#,
+        r#"{{ semverCompare "^0.5.0" "0.5.2" }}"#,
+        r#"{{ semverCompare "^1.2.3," "1.3.0" }}"#,
+        r#"{{ semverCompare ">=1.2, ,<2" "1.3.0" }}"#,
         "{{ .Files.Get \"values.yaml\" }}",
         "{{ .Capabilities.HelmVersion }}",
         "{{ keys .Values }}",

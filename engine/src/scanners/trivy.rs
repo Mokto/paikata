@@ -116,6 +116,7 @@ pub(crate) enum Plan {
     Native {
         paths: Vec<String>,
         charts: Vec<std::path::PathBuf>,
+        skipped_charts: Vec<std::path::PathBuf>,
         helm_only: Vec<String>,
         mixed: bool,
         manifests: usize,
@@ -271,8 +272,14 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 }
             }
             if lower == "chart.yaml" {
-                projects.insert(dir.strip_prefix(root)?.to_owned());
-                mixed |= name != "Chart.yaml";
+                let parent = dir.strip_prefix(root)?;
+                if name == "Chart.yaml"
+                    && !["proc", "sys", "dev"].iter().any(|d| parent.starts_with(d))
+                {
+                    projects.insert(parent.to_owned());
+                } else {
+                    mixed = true;
+                }
             }
             let docker = dockerfile(name);
             if matches!(ext, "tf" | "tfvars" | "tofu" | "tfplan")
@@ -336,7 +343,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     if full_trivy {
         return Ok((Plan::Trivy, sast));
     }
-    helm::drop_unloadable(root, &mut projects);
+    let skipped_charts = helm::drop_unloadable(root, &mut projects);
     let no_ansible = !ansible.is_empty() && ansible::harmless(root);
     if !ansible.is_empty() && !no_ansible {
         projects.append(&mut ansible);
@@ -397,6 +404,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         Plan::Native {
             paths,
             charts,
+            skipped_charts,
             helm_only,
             mixed,
             manifests,
@@ -634,6 +642,7 @@ enum IssueCode {
     UnparsedSourceFile,
     SourceAnalysisLimitReached,
     UnevaluatedConfigurationFile,
+    SkippedHelmChart,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -711,8 +720,7 @@ struct Configuration {
 struct Decoded {
     #[serde(skip)]
     nonroot: BTreeMap<String, bool>,
-    /// YAML and JSON files the Rust decoder left to the Go one, which counts its no-op reviews,
-    /// plus Terraform inputs Rust reviewed.
+    /// Declined YAML and JSON files plus reviewed Terraform inputs. Absent for the Go reference decoder.
     #[serde(skip)]
     declined: Option<usize>,
     files: Vec<Option<Vec<Value>>>,
@@ -737,7 +745,7 @@ struct Evaluated {
     /// Files ignored by the raw checks may still be inputs to Helm.
     inert_paths: Vec<String>,
     reviewed: usize,
-    declined: Option<usize>,
+    reviewed_declines: Option<bool>,
     ansible: bool,
 }
 
@@ -814,8 +822,9 @@ fn rule<'a>(rules: &'a Value, prefix: &str, id: u16) -> &'a Value {
 fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluated> {
     let mut findings = Vec::new();
     let mut handled = Vec::new();
-    let reviewed = data.reviewed_manifests;
+    let mut reviewed = data.reviewed_manifests;
     ensure!(reviewed <= paths.len());
+    let reviewed_declines = data.declined.map(|n| reviewed == n);
     let mut unhandled = Vec::new();
     'configuration: for config in data.terraform.into_iter().flatten() {
         ensure!(!config.states.is_empty() && !config.paths.is_empty());
@@ -878,7 +887,14 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
         };
         ensure!(!quiet && !docs.is_empty());
         let hits = match Path::new(&path).extension().and_then(|s| s.to_str()) {
-            Some("yaml" | "yml" | "json") => pods::checks(docs, &data.rules, true, None),
+            Some("yaml" | "yml" | "json") => {
+                let result = pods::checks(docs, &data.rules, true, None);
+                // The Go decoder counts these itself. A fallback still needs private namespace suppressions.
+                if result.is_ok() && data.declined.is_some() && !data.private.contains_key(&path) {
+                    reviewed += 1;
+                }
+                result
+            }
             _ => docker::checks(docs).map(|(hits, failed)| {
                 latest_failed |= failed;
                 hits
@@ -914,15 +930,33 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
         unhandled,
         inert_paths,
         reviewed,
-        declined: data.declined,
+        reviewed_declines,
         ansible: data.ansible,
     })
 }
 
 pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
+    let result = scan_config(ctx, report, plan);
+    let issues = &mut report.configuration_issues;
+    if issues
+        .iter()
+        .any(|issue| issue.code == IssueCode::SkippedHelmChart)
+    {
+        fn key(issue: &ConfigurationIssue) -> Option<&str> {
+            (issue.code == IssueCode::SkippedHelmChart).then_some(&issue.file)
+        }
+        issues.sort_by(|a, b| key(a).cmp(&key(b)));
+        result?;
+        return Err(crate::report::Skipped(crate::Reason::ExtractionFailed).into());
+    }
+    result
+}
+
+fn scan_config(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
     let Plan::Native {
         paths,
         charts,
+        mut skipped_charts,
         helm_only,
         mut mixed,
         manifests,
@@ -956,13 +990,27 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
     if !charts.is_empty() {
         let blocked: BTreeSet<_> = native.unhandled.iter().filter_map(|p| chart(p)).collect();
         for &dir in &charts {
-            if !blocked.contains(dir)
-                && let Some(findings) = helm::check(ctx, dir, &native.handled)
-            {
-                rendered.insert(dir, findings);
+            if blocked.contains(dir) {
+                continue;
             }
+            let findings = match helm::check(ctx, dir, &native.handled) {
+                Ok(findings) => findings,
+                Err(helm::Stop::Fails) => {
+                    skipped_charts.push(dir.to_owned());
+                    Vec::new()
+                }
+                Err(helm::Stop::Unsure) => continue,
+            };
+            rendered.insert(dir, findings);
         }
         mixed = rendered.len() != charts.len();
+    }
+    for dir in skipped_charts {
+        report.configuration_issues.push(ConfigurationIssue {
+            file: dir.join("Chart.yaml").to_string_lossy().into_owned(),
+            code: IssueCode::SkippedHelmChart,
+            line: None,
+        });
     }
     if native.unhandled.is_empty() && !mixed {
         if !rendered.is_empty() {
@@ -971,10 +1019,7 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
         }
         report.findings.extend(native.findings);
         // Rust-decoded manifests need no review, as when every file is native.
-        if !native.inert_paths.is_empty()
-            && native
-                .declined
-                .map_or(needs_review, |n| native.reviewed < n)
+        if !native.inert_paths.is_empty() && native.reviewed_declines.map_or(needs_review, |ok| !ok)
         {
             ctx.cli.fallback("config", "review");
             review(ctx, report)?;
@@ -1048,36 +1093,36 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
 }
 
 fn fallback(ctx: &Context, report: &mut Report, skip: &[String], manifests: bool) -> Result<()> {
-    let mut crashed = Vec::new();
-    let config = isolate(ctx, skip).map(|(rows, files)| {
-        report.findings.extend(rows);
-        if !skip.is_empty() || !files.is_empty() {
+    let config = isolate(ctx, skip).and_then(|result| {
+        report.findings.extend(result.findings);
+        let crashed = result
+            .issues
+            .iter()
+            .any(|i| i.code == IssueCode::UnevaluatedConfigurationFile);
+        if !skip.is_empty() || crashed {
             report.findings.sort_by(|a, b| a.file.cmp(&b.file));
         }
-        crashed = files;
+        report.configuration_issues.extend(result.issues);
+        ensure!(
+            !crashed,
+            crate::report::Skipped(crate::Reason::ExtractionFailed)
+        );
+        Ok(())
     });
     let reviewed = if manifests {
         review(ctx, report)
     } else {
         Ok(())
     };
-    let config = config.and_then(|()| {
-        if crashed.is_empty() {
-            return Ok(());
-        }
-        report
-            .configuration_issues
-            .extend(crashed.into_iter().map(|file| ConfigurationIssue {
-                file,
-                code: IssueCode::UnevaluatedConfigurationFile,
-                line: None,
-            }));
-        Err(crate::report::Skipped(crate::Reason::ExtractionFailed).into())
-    });
     match reviewed {
         Err(error) if !error.is::<crate::report::Skipped>() => Err(error),
         reviewed => config.and(reviewed),
     }
+}
+
+struct ConfigResult {
+    findings: Vec<Finding>,
+    issues: Vec<ConfigurationIssue>,
 }
 
 /// Trivy can panic on a single input (0.77 dereferences the missing `state` of a Google DNS zone's
@@ -1085,9 +1130,9 @@ fn fallback(ctx: &Context, report: &mut Report, skip: &[String], manifests: bool
 /// them, so the other files keep their results; the caller reports the skipped files.
 /// ponytail: bisects only while the skip list stays within the 128 KiB argument bound, so a crash
 /// in a tree with thousands of configuration files still fails the scope; skip by directory to go further.
-fn isolate(ctx: &Context, skip: &[String]) -> Result<(Vec<Finding>, Vec<String>)> {
+fn isolate(ctx: &Context, skip: &[String]) -> Result<ConfigResult> {
     let crash = match config_once(ctx, skip)? {
-        Ok(rows) => return Ok((rows, Vec::new())),
+        Ok(result) => return Ok(result),
         Err(crash) => crash,
     };
     let root = Path::new(&ctx.input);
@@ -1104,7 +1149,7 @@ fn isolate(ctx: &Context, skip: &[String]) -> Result<(Vec<Finding>, Vec<String>)
         .sum::<usize>();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout);
     let mut bad: Vec<String> = Vec::new();
-    let attempt = |extra: &[&String]| -> Result<Option<Vec<Finding>>> {
+    let attempt = |extra: &[&String]| -> Result<Option<ConfigResult>> {
         ensure!(std::time::Instant::now() < deadline, crate::Reason::Timeout);
         let mut all = skip.to_vec();
         all.extend(extra.iter().map(|f| format!("{}/{f}", ctx.input)));
@@ -1131,9 +1176,16 @@ fn isolate(ctx: &Context, skip: &[String]) -> Result<(Vec<Finding>, Vec<String>)
             break;
         };
         bad.push(culprit.clone());
-        if let Some(rows) = attempt(&bad.iter().collect::<Vec<_>>())? {
+        if let Some(mut result) = attempt(&bad.iter().collect::<Vec<_>>())? {
             bad.sort();
-            return Ok((rows, bad));
+            result
+                .issues
+                .extend(bad.into_iter().map(|file| ConfigurationIssue {
+                    file,
+                    code: IssueCode::UnevaluatedConfigurationFile,
+                    line: None,
+                }));
+            return Ok(result);
         }
     }
     Err(crash)
@@ -1217,7 +1269,7 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
             IssueCode::InvalidKubernetesSyntax | IssueCode::InvalidTerraformSyntax
         )
     });
-    report.configuration_issues = data.issues;
+    report.configuration_issues.extend(data.issues);
     anyhow::ensure!(!data.incomplete, crate::Reason::ExtractionFailed);
     if syntax {
         return Err(crate::report::Skipped(crate::Reason::ExtractionFailed).into());
@@ -1227,13 +1279,13 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
 
 /// One Trivy configuration scan. The inner error is a crash (a Go panic: exit 2, or the warm
 /// helper's "crashed"), which `isolate` can work around; the outer one is any other failure.
-fn config_once(ctx: &Context, skip: &[String]) -> Result<Result<Vec<Finding>, anyhow::Error>> {
+fn config_once(ctx: &Context, skip: &[String]) -> Result<Result<ConfigResult, anyhow::Error>> {
     if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
         let v = crate::worker::config(ctx, skip)?;
         if v == "crashed" {
             return Ok(Err(crate::Reason::InternalError.into()));
         }
-        return Ok(Ok(parse(ctx, &v)?));
+        return Ok(Ok(config_result(ctx, &v)?));
     }
     let mut cmd = trivy(ctx, "config");
     for path in skip {
@@ -1253,7 +1305,27 @@ fn config_once(ctx: &Context, skip: &[String]) -> Result<Result<Vec<Finding>, an
         return Ok(Err(crate::Reason::InternalError.into()));
     }
     let v: Value = serde_json::from_reader(std::io::BufReader::new(output))?;
-    Ok(Ok(parse(ctx, &v)?))
+    Ok(Ok(config_result(ctx, &v)?))
+}
+
+fn config_result(ctx: &Context, v: &Value) -> Result<ConfigResult> {
+    let mut issues = Vec::new();
+    for path in list(v, "SkippedCharts")? {
+        let file = path.as_str().ok_or(crate::Reason::ExtractionFailed)?;
+        ensure!(
+            ctx.file(file).as_deref() == Some(file),
+            crate::Reason::ExtractionFailed
+        );
+        issues.push(ConfigurationIssue {
+            file: file.into(),
+            code: IssueCode::SkippedHelmChart,
+            line: None,
+        });
+    }
+    Ok(ConfigResult {
+        findings: parse(ctx, v)?,
+        issues,
+    })
 }
 
 fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {

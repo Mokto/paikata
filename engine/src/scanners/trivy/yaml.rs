@@ -58,7 +58,12 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             continue;
         }
         let parsing = bytes > 0 && documents > 0 && events > 0 && Instant::now() < deadline;
-        let mut input = read(if parsing { &mut bytes } else { &mut spare }, 1 << 20);
+        let limit = if parsing && (path.ends_with(".yaml") || path.ends_with(".yml")) {
+            4 << 20
+        } else {
+            1 << 20
+        };
+        let mut input = read(if parsing { &mut bytes } else { &mut spare }, limit);
         if input.is_none() && path.ends_with(".json") {
             input = read(&mut large, 16 << 20).or_else(|| {
                 let file = Path::new(&ctx.input).join(path);
@@ -716,7 +721,7 @@ fn node<'a>(
     tokens: &mut impl Iterator<Item = Token<'a>>,
     (event, span): Token<'a>,
     lines: &mut Vec<usize>,
-    nulls: &mut bool,
+    nulls: &mut usize,
     key: Option<usize>,
     depth: usize,
     json: bool,
@@ -737,7 +742,7 @@ fn node<'a>(
                     return Some(Value::Array(array));
                 }
                 let item = node(tokens, next, lines, nulls, None, depth + 1, json)?;
-                *nulls |= item.is_null();
+                *nulls += usize::from(item.is_null());
                 array.push(item);
             }
         }
@@ -763,13 +768,15 @@ fn node<'a>(
                 let key = (!json).then_some(span.start.line());
                 let child = node(tokens, next, lines, nulls, key, depth + 1, json)?;
                 // Trivy drops a null from JSON but passes one from YAML to its checks.
-                *nulls |= child.is_null()
-                    && !matches!(
-                        name.as_str(),
-                        "sources" | "secretRef" | "creationTimestamp" | "deletionTimestamp"
-                    )
-                    && !(depth == 0 && name == "data")
-                    && !(name == "namespace" && !json);
+                *nulls += usize::from(
+                    child.is_null()
+                        && !matches!(
+                            name.as_str(),
+                            "sources" | "secretRef" | "creationTimestamp" | "deletionTimestamp"
+                        )
+                        && !(depth == 0 && name == "data")
+                        && !(name == "namespace" && !json),
+                );
                 map.insert(name, child);
             }
         }
@@ -803,6 +810,55 @@ fn strict<T: serde::de::DeserializeOwned>(doc: &Value) -> Option<()> {
     (!unknown).then_some(())
 }
 
+// Count only at the schema paths where the checks ignore null or iterate it as an empty list.
+fn empty_fields(doc: &Value) -> usize {
+    let empty = |v: &Value, k: &str| usize::from(v.get(k).is_some_and(Value::is_null));
+    let mut count = empty(&doc["metadata"], "annotations");
+    let pod = match doc["kind"].as_str() {
+        Some("Pod") => doc,
+        Some(
+            "Deployment"
+            | "StatefulSet"
+            | "DaemonSet"
+            | "ReplicaSet"
+            | "ReplicationController"
+            | "Job",
+        ) => &doc["spec"]["template"],
+        Some("CronJob") => &doc["spec"]["jobTemplate"]["spec"]["template"],
+        _ => return count,
+    };
+    if doc["kind"] != "Pod" {
+        count += empty(&pod["metadata"], "annotations");
+    }
+    let spec = &pod["spec"];
+    for key in [
+        "initContainers",
+        "volumes",
+        "imagePullSecrets",
+        "topologySpreadConstraints",
+    ] {
+        count += empty(spec, key);
+    }
+    for key in ["containers", "initContainers"] {
+        for c in spec[key].as_array().into_iter().flatten() {
+            for field in [
+                "command",
+                "args",
+                "env",
+                "envFrom",
+                "volumeMounts",
+                "lifecycle",
+            ] {
+                count += empty(c, field);
+            }
+            for var in c["env"].as_array().into_iter().flatten() {
+                count += empty(var, "value");
+            }
+        }
+    }
+    count
+}
+
 fn validate(doc: &mut Value) -> Option<()> {
     if !doc.get_mut("spec").is_none_or(crate::psa::quantities) {
         return None;
@@ -819,8 +875,8 @@ fn validate(doc: &mut Value) -> Option<()> {
                     }
                 }
             }
+            None | Some(Value::Null) => {}
             Some(_) => return None,
-            None => {}
         }
     }
     // Only validate the shared schema. Keep the original API for policy and suppression decisions.
@@ -968,7 +1024,7 @@ pub(super) fn parse(
         }
         *documents = documents.checked_sub(1)?;
         let first = tokens.next()?;
-        let mut nulls = false;
+        let mut nulls = 0;
         let mut doc = node(&mut tokens, first, &mut lines, &mut nulls, None, 0, json)?;
         if !matches!(tokens.next()?.0, Event::DocumentEnd { .. })
             || !(doc["metadata"]["name"].is_string()
@@ -981,7 +1037,9 @@ pub(super) fn parse(
         if !unread {
             // Validate a copy: Trivy evaluates the numbers as written.
             validate(&mut doc.clone())?;
-            if nulls || doc.get("data").is_some_and(Value::is_null) && doc["kind"] != "ConfigMap" {
+            if nulls != 0 && (json || nulls != empty_fields(&doc))
+                || doc.get("data").is_some_and(Value::is_null) && doc["kind"] != "ConfigMap"
+            {
                 return None;
             }
         }
@@ -1099,6 +1157,24 @@ fn an_empty_namespace_is_not_the_default_one() {
     // Trivy drops a null from JSON, which leaves the default.
     let json = r#"{"apiVersion":"v1","kind":"Pod","metadata":{"name":"a","namespace":null},"spec":{"containers":[]}}"#;
     assert!(parse(json, &mut 1000, &mut 1).is_none());
+}
+
+#[test]
+fn empty_lists_are_specific_to_the_pod_schema() {
+    let source = "apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\nspec:\n  containers:\n  - name: app\n    image: app:1\n    env:\n    - name: EXAMPLE\n      value:\n    volumeMounts:\n";
+    let decode = |text: &str| parse(text, &mut 1000, &mut 1);
+    assert!(decode(source).is_some());
+    for tail in [
+        "    securityContext:\n",
+        "    args: [null]\n",
+        "    ports: [{containerPort: null}]\n",
+    ] {
+        assert!(decode(&format!("{source}{tail}")).is_none());
+    }
+    assert!(
+        decode("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: demo}\ndata: {env: null}\n")
+            .is_none()
+    );
 }
 
 #[test]

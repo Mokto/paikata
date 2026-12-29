@@ -1,5 +1,6 @@
 """Evaluate the shared policy families in the Kubernetes Pod Security Admission test corpus."""
 
+import gzip
 import hashlib
 import io
 import json
@@ -669,6 +670,31 @@ spec:
     image: app:1
 """.replace("EXPRESSION", expression))
     templates = repo / "native/templates"
+    (templates / "deployment.yaml").write_text('''{{- $u := urlParse "https://demo:443/api" -}}
+{{- $parts := split ":" $u.host -}}
+{{- if and (eq $parts._0 $u.hostname) (semverCompare "^1.31.0" .Capabilities.KubeVersion.Version) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ $parts._0 }}, annotations: null}
+spec:
+  template:
+    spec:
+      volumes:
+      initContainers:
+      containers:
+      - name: app
+        image: {{ last (fromYamlArray "[app:1, app:2]") }}
+        command:
+        args:
+        volumeMounts:
+        env:
+        envFrom:
+{{- end }}
+''')
+    crd = repo / "large.yaml"
+    crd.write_text("apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\n"
+                   "metadata: {name: widgets.example.org, namespace: kube-system}\n"
+                   "spec:\n  description: " + "x" * (1 << 20) + "\n")
     (templates / "secret.yaml").write_text('''{{- $ca := genCA "example" 365 -}}
 {{- $cert := genSignedCert "app" nil (list "app.local") 30 $ca -}}
 apiVersion: v1
@@ -693,9 +719,56 @@ webhooks:
     mixed, _ = compare_iac(root, repo, mixed=True)
     args = (root / "config-args").read_text().splitlines()
     skipped = [Path(p) for flag, p in zip(args, args[1:]) if flag == "--skip-files"]
-    assert skipped == sorted(p for p in (repo / "native").rglob("*") if p.is_file()), skipped
+    assert skipped == sorted([crd, *(p for p in (repo / "native").rglob("*") if p.is_file())]), skipped
+    assert not (root / "calls").exists()
+    assert any(r["file"] == "large.yaml" and r["rule_id"] == "KSV-0037" for r in mixed["findings"])
     assert [r["file"] for r in mixed["findings"] if r["scope"] == "iac:pods" and r["rule_id"] == "KSV-0012"] == [
-        "fallback/templates/pod.yaml", "native/templates/pod.yaml"]
+        "fallback/templates/pod.yaml", "native/templates/deployment.yaml", "native/templates/pod.yaml"]
+
+    for name in ("unavailable", "rejected", "empty"):
+        chart = repo / name
+        (chart / "templates").mkdir(parents=True)
+        header = f"apiVersion: v2\nname: {name}\nversion: 1.0.0\n"
+        if name == "unavailable":
+            header += "dependencies:\n- name: missing\n  version: 1.0.0\n  repository: file://missing\n"
+        (chart / "Chart.yaml").write_text(header)
+    (repo / "rejected/templates/fail.yaml").write_text('{{ include "missing" . }}\n')
+    (repo / "fallback/templates/fail.yaml").write_text('{{ if now }}{{ fail "SENTINEL-HELM" }}{{ end }}\n')
+    args = root / "config-args"
+    args.unlink()
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "gaps"], check=True,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
+    skipped = args.read_text().splitlines()
+    assert str(repo / "rejected/Chart.yaml") in skipped
+    assert str(repo / "fallback/Chart.yaml") not in skipped
+    forced(root, repo, "gaps")
+    gaps = json.loads((root / "gaps/findings.json").read_bytes())
+    assert gaps["failed_scopes"] == gaps["skipped_scopes"] == ["iac:pods"]
+    assert gaps["configuration_issues"] == [
+        {"file": f"{name}/Chart.yaml", "code": "skipped_helm_chart"}
+        for name in ("fallback", "rejected", "unavailable")]
+    assert any(r["rule_id"] == "KSV-0012" and r["file"] == "native/templates/pod.yaml" for r in gaps["findings"])
+    for name in ("findings.json", "findings.sarif"):
+        assert b"SENTINEL-HELM" not in (root / "gaps" / name).read_bytes()
+
+    (repo / "proc").mkdir()
+    shutil.copyfile(repo / "unavailable/Chart.yaml", repo / "proc/Chart.yaml")
+    for name in ("packaged", "empty", "unrelated"):
+        with tarfile.open(repo / f"{name}.tgz", "w:gz") as archive:
+            archive.add(repo / "rejected/Chart.yaml", f"{name}/{'README' if name == 'unrelated' else 'Chart.yaml'}")
+            archive.add(repo / "rejected/templates/fail.yaml", f"{name}/templates/fail.yaml")
+    with tarfile.open(repo / "damaged.tgz", "w:gz", format=tarfile.USTAR_FORMAT) as archive:
+        archive.add(repo / "rejected/Chart.yaml", "damaged/Chart.yaml")
+    with gzip.open(repo / "damaged.tgz", "rb") as archive:
+        first = archive.read(1024)
+    (repo / "damaged.tgz").write_bytes(gzip.compress(first + b"incomplete header"))
+    (repo / "broken.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata: [\n")
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "archives"], check=True)
+    forced(root, repo, "archives")
+    issues = json.loads((root / "archives/findings.json").read_bytes())["configuration_issues"]
+    assert {"file": "broken.yaml", "code": "invalid_kubernetes_syntax"} in issues
+    assert [i["file"] for i in issues if i["code"] == "skipped_helm_chart"] == [
+        "damaged.tgz", "fallback/Chart.yaml", "packaged.tgz", "rejected/Chart.yaml", "unavailable/Chart.yaml"]
 
 
 with tempfile.TemporaryDirectory() as working:
