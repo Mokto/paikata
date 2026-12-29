@@ -461,8 +461,8 @@ snapshots:
                     env["TRIVY_BIN"] = str(shims / "trivy")
                 subprocess.run(["paikata", mode, repo, "--offline", "--target", name, "--out", out],
                                env=env, check=True, timeout=120)
-                calls = trace.read_text().splitlines()
-                assert "extract" in calls and ("fs" in calls) == forced, (name, calls)
+                calls = trace.read_text().splitlines() if trace.exists() else []
+                assert "extract" not in calls and ("fs" in calls) == forced, (name, calls)
                 if name == "bun-deno" and not forced:
                     assert "sbom" not in calls, calls
                 bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/", "pkg:maven/"))
@@ -676,7 +676,7 @@ def check_uppercase_npm(root):
 
 
 def check_unpinned_requirement(root, extras=False):
-    """An unpinned requirement leaves the same gap even when another pin needs OSV extraction."""
+    """An unpinned requirement leaves the same gap as with the reference tools."""
     repo = root / "unpinned"
     repo.mkdir()
     flask = "Flask[async,dotenv]" if extras else "Flask"
@@ -706,7 +706,7 @@ def check_unpinned_requirement(root, extras=False):
             assert {d["code"] for d in report["diagnostics"]} == {"unresolved_python_version"}
             if not forced:
                 used = calls.read_text() if calls.exists() else ""
-                assert "fs " not in used and ("--recursive" in used) == extras, used
+                assert "fs " not in used and "--recursive" not in used, used
             bom = json.loads((out / "sbom.cdx.json").read_bytes())
             assert {"type": "library", "name": "gunicorn", "purl": "pkg:pypi/gunicorn"} in bom["components"]
             outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
@@ -1113,7 +1113,7 @@ exec /usr/local/bin/osv-scanner "$@"
     markers.mkdir()
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert (markers / "extract").exists() and not (markers / "fs").exists()
+    assert not (markers / "extract").exists() and not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "go.mod" for f in report["findings"])
@@ -1124,22 +1124,20 @@ exec /usr/local/bin/osv-scanner "$@"
                        (repo / "requirements.txt", "my__pkg==1.0\n")]:
         previous = path.read_bytes()
         path.write_text(body)
-        (markers / "extract").unlink()
         subprocess.run(["paikata", "sbom", repo, "--offline", "--out", root / (path.name + "-fallback")],
                        check=True, timeout=90,
                        env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-        assert (markers / "extract").exists() and not (markers / "fs").exists()
+        assert not (markers / "extract").exists() and not (markers / "fs").exists()
         path.write_bytes(previous)
 
     for name in ("Gemfile.lock", "pubspec.lock"):
         manifest = repo / name
         previous = manifest.read_bytes()
         manifest.write_text("invalid lockfile\n")
-        (markers / "extract").unlink()
         out = root / ("broken-" + name)
         subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                        env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-        assert (markers / "extract").exists() and (markers / "fs").exists()
+        assert not (markers / "extract").exists() and (markers / "fs").exists()
         report = json.loads((out / "findings.json").read_bytes())
         assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
         assert any(f.get("file") == "go.mod" for f in report["findings"])
@@ -1147,47 +1145,43 @@ exec /usr/local/bin/osv-scanner "$@"
         (markers / "fs").unlink()
     poetry = repo / "poetry/poetry.lock"
     previous = poetry.read_text()
-    poetry.write_text(previous.replace('name = "requests"', 'name = "requests"\noptional = "false"'))
-    (markers / "extract").unlink()
+    poetry.write_text(previous.replace('name = "requests"', 'name = "requests"\noptional ='))
     out = root / "invalid-poetry"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert (markers / "extract").exists() and (markers / "fs").exists()
+    assert not (markers / "extract").exists() and (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "virtual/uv.lock" for f in report["findings"])
     poetry.write_text(previous)
     (markers / "fs").unlink()
-    (markers / "extract").unlink()
     project = dotnet / "App.csproj"
     previous = project.read_text()
     project.write_text(previous.replace("Newtonsoft.Json", "Other").replace("[12.0.1]", "$(Version)"))
     out = root / "unresolved-project"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert (markers / "extract").exists() and not (markers / "fs").exists()
+    assert not (markers / "extract").exists() and not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "dotnet/packages.lock.json" for f in report["findings"])
     project.write_text(previous)
-    (markers / "extract").unlink()
     previous = pom.read_text()
     pom.write_text(previous.replace("<version>${log.version}</version>", ""))
     out = root / "unresolved-pom"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert (markers / "extract").exists() and not (markers / "fs").exists()
+    assert not (markers / "extract").exists() and not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "gradle.lockfile" for f in report["findings"])
     pom.write_text(previous)
-    (markers / "extract").unlink()
     previous = composer.read_text()
     composer.write_text(previous.replace('"' + 'a' * 40 + '"', '42'))
     out = root / "invalid-composer"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert (markers / "extract").exists() and (markers / "fs").exists()
+    assert not (markers / "extract").exists() and (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "php/composer.lock" for f in report["findings"])

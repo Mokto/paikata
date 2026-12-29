@@ -17,12 +17,10 @@ use std::{
 pub(crate) fn dependency_manifests(
     root: &Path,
     deadline: Instant,
-) -> Result<(Vec<PathBuf>, bool), &'static str> {
+) -> Result<Vec<PathBuf>, &'static str> {
     let mut dirs = vec![(root.to_owned(), false)];
     let mut files = Vec::new();
-    let mut installed = false;
     let mut licensed = false;
-    let mut share_osv = true;
     let mut remaining = 100_000usize;
     while let Some((dir, in_install)) = dirs.pop() {
         for entry in std::fs::read_dir(dir).map_err(|_| "unreadable")? {
@@ -56,13 +54,11 @@ pub(crate) fn dependency_manifests(
                 if matches!(name, "site-packages" | "dist-packages") {
                     return Err("installed");
                 }
-                // Trivy skips these at the root; OSV-Scanner doesn't.
+                // Trivy skips these at the root.
                 if matches!(name, "proc" | "sys" | "dev") && rel == Path::new(name) {
-                    share_osv = false;
                     continue;
                 }
                 let inside = in_install || matches!(name, "node_modules" | "vendor");
-                installed |= inside;
                 dirs.push((path, inside));
                 continue;
             }
@@ -122,6 +118,7 @@ pub(crate) fn dependency_manifests(
                     | "yarn.lock"
                     | "package.json"
             ) || super::osv::project(name)
+                && read_by_reference(rel.to_str().ok_or("unreadable")?)
             {
                 if files.len() == 512 {
                     return Err("limit");
@@ -129,8 +126,6 @@ pub(crate) fn dependency_manifests(
                 files.push(rel.to_owned());
             } else if read_by_reference(rel.to_str().ok_or("unreadable")?) {
                 return Err("unsupported_file");
-            } else if read_by_osv(name) {
-                share_osv = false;
             }
         }
     }
@@ -140,7 +135,6 @@ pub(crate) fn dependency_manifests(
     if licensed && (yarn || files.iter().any(|file| file.ends_with("go.mod"))) {
         return Err("installed");
     }
-    share_osv &= !installed;
     for file in &files {
         let has = |name: &str| {
             let path = file.with_file_name(name);
@@ -162,12 +156,9 @@ pub(crate) fn dependency_manifests(
             }
             _ => true,
         };
-        if !paired {
-            // Trivy reads other `package.json` files only for Yarn workspaces, which the reader rejects.
-            if read_by_reference(file.to_str().ok_or("unreadable")?) {
-                return Err("unpaired_manifest");
-            }
-            share_osv = false;
+        // Trivy reads other `package.json` files only for Yarn workspaces, which the reader rejects.
+        if !paired && read_by_reference(file.to_str().ok_or("unreadable")?) {
+            return Err("unpaired_manifest");
         }
         let conflict = match file.file_name().and_then(|n| n.to_str()) {
             Some("bun.lock") => {
@@ -182,7 +173,8 @@ pub(crate) fn dependency_manifests(
             return Err("conflicting_locks");
         }
     }
-    Ok((files, share_osv))
+    files.retain(|file| !file.to_str().is_some_and(super::osv::project));
+    Ok(files)
 }
 
 /// Whether `trivy fs --scanners vuln,license` reads a file that the native readers don't. A
@@ -231,26 +223,6 @@ fn read_by_reference(rel: &str) -> bool {
         .any(|suffix| lower.ends_with(suffix))
         || lower.contains(".spdx.")
         || (lower.starts_with("pylock.") && lower.ends_with(".toml"))
-}
-
-/// Files OSV-Scanner extracts that no pinned Trivy analyzer requires. They leave Trivy's inventory
-/// unchanged, but OSV must extract the tree itself.
-fn read_by_osv(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    matches!(
-        name,
-        "npm-shrinkwrap.json"
-            | "renv.lock"
-            | "gems.locked"
-            | "Directory.Build.props"
-            | "cabal.project.freeze"
-            | "stack.yaml.lock"
-            | "osv-scanner-custom.json"
-            | "verification-metadata.xml"
-    ) || (lower.ends_with(".txt") && lower.contains("requirements"))
-        || [".csproj", ".vbproj", ".fsproj"]
-            .iter()
-            .any(|s| lower.ends_with(s))
 }
 
 /// An external scanner whose policies providers take over.

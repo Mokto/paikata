@@ -54,7 +54,7 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         || lock.iter().any(|(key, value)| match *key {
             "lockfileVersion" | "workspaces" | "packages" => false,
             "configVersion" => !matches!(value.get(), "0" | "1"),
-            // Trivy ignores these; OSV-Scanner always reads a Bun lock itself.
+            // Trivy ignores these.
             "overrides"
             | "trustedDependencies"
             | "patchedDependencies"

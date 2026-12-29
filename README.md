@@ -338,8 +338,7 @@ a repository can match independently of the package name. The same patch
 marks crates.io registry entries in OSV's dependency groups while parsing
 `Cargo.lock`. An unpatched OSV build lacks this source distinction. On
 [supported Cargo trees](#native-package-checks) the native reader records the
-same distinction and passes all locked versions to the independent OSV
-matcher without invoking the directory extractor.
+same distinction.
 
 Paikata requests [compact JSON](osv-output.patch) from the bundled
 OSV-Scanner. After matching, the writer omits unused advisory fields such
@@ -408,14 +407,27 @@ falls back to the full database. A checksum failure on a selected record
 marks coverage incomplete. Independent matches survive a failed fallback.
 The hashes check consistency, not authenticity.
 
-On [supported dependency trees](#native-package-checks), Paikata
-extracts OSV coordinates while reading the manifests. It checks each coordinate
-once and maps the results back to every manifest. This shares extraction,
-not findings or advisory decisions. On other trees OSV-Scanner extracts the
-inventory. If that inventory contains only public npm registry releases
-without commits, Paikata can still match by coordinate. Otherwise OSV-Scanner
-also handles source matching and Paikata checks that the two inventories
-agree. No customer data is cached across jobs.
+[Rust](engine/src/scanners/osv/extract.rs) lists the packages in the tree for
+OSV itself, independently of the Trivy inventory. It selects the same files as
+the pinned OSV-Scanner, by name in any folder, and reads the same coordinates
+from them, following [OSV-Scalibr](https://github.com/google/osv-scalibr) and
+[deps.dev's Maven library](https://github.com/google/deps.dev/tree/main/util/maven)
+([Apache-2.0](engine/src/scanners/osv/extract/scalibr.LICENSE)). Paikata then
+checks each coordinate once and maps the results back to every manifest. A file it can't read is [named as a gap](#configuration-issues)
+while the others are still checked. OSV-Scanner only extracts a tree itself when
+the scanned directory is `/`, a folder can't be listed, the scan runs out of time
+or `OSV_SCANNER_BIN` is set. No customer data is cached across jobs.
+
+These differences from OSV-Scanner's own extraction are intended:
+
+- An exact NuGet range such as `[3.1.12]` is compared as `3.1.12`. OSV-Scanner
+  compares the text with its brackets and reports advisories that don't apply.
+- A Yarn Berry pattern with a tag, such as `node-gyp@npm:latest`, is the package
+  `node-gyp`, not one named `latest`.
+- A Julia manifest with two packages of one name is read, not rejected.
+- `-r` in a requirements file is followed only inside the scanned directory, and
+  never through a link.
+- An SPDX document in RDF is a gap.
 
 Use the same UID to prepare and read the snapshot. Refresh the original cache,
 not the snapshot; point new jobs at the new snapshot and retire old snapshots
@@ -1623,8 +1635,7 @@ including their distinct children and source locations. This follows
 Trivy's Bun parser, not the npm duplicate-lock exception. Generated trailing
 commas are supported, and overrides, catalogs and patched or trusted packages
 are ignored. Comments, escapes, additional workspaces, aliases,
-local sources and missing installations keep the tree on Trivy. OSV-Scanner
-always extracts the tree independently. See the [mixed Bun comparison](tests/stateless.md#mixed-bun-source-inventories).
+local sources and missing installations keep the tree on Trivy. See the [mixed Bun comparison](tests/stateless.md#mixed-bun-source-inventories).
 
 The [pnpm and Yarn readers](engine/src/deps/node.rs) require registry
 versions and a complete graph. In pnpm v9 locks, all importers contribute
@@ -1640,20 +1651,17 @@ dependency. Workspace `link:` values never cause a filesystem lookup or
 create registry packages. Specifiers, `overrides` and catalogs are ignored in
 favour of the resolved versions. For pnpm 11, the reader validates a separate
 package-manager environment document but only inventories project snapshots.
-Multiple importers or peer sets, catalogs, overrides and environment
-documents all keep independent OSV extraction. See the [workspace
+See the [workspace
 comparison](tests/stateless.md#workspace-and-installed-directory-inventories).
 
-For Yarn, selectors must resolve to unique lock entries. Classic locks
-with a range beyond a simple one, an alias, a tarball elsewhere than the public
-registries or optional dependency blocks keep independent OSV extraction. Trivy
+For Yarn, selectors must resolve to unique lock entries. Trivy
 files an alias, and every other selector of its entry, under the alias's name,
 and leaves out an entry for another protocol such as Git; the reader does the
 same. Only `dependencies` in a lock entry
 supplies Trivy edges, not `optionalDependencies`. Without `package.json`
 the reader leaves directness unknown. With a named root it
-matches declared selectors, preserves the root and its licence in the
-inventory and checks lock entries independently for OSV. A direct dev
+matches declared selectors and preserves the root and its licence in the
+inventory. A direct dev
 dependency also reached through a production dependency is transitive in
 Yarn's production walk but stays direct in pnpm. Multiple peer contexts,
 workspace members, Berry aliases, one version in several entries, conflicting
@@ -1662,24 +1670,19 @@ lock types in one directory and unsupported resolutions or syntax use the refere
 Berry ranges are matched as text, as Trivy matches them, so locks up to
 version 10 can use `latest`, `*` or comparator ranges. Trivy reads only
 `version` and `dependencies` in a block, and skips a `patch:` block such as
-Yarn's built-in `fsevents` patch; OSV-Scanner skips it too. A dependency
+Yarn's built-in `fsevents` patch; OSV extraction skips it too. A dependency
 pattern that `resolutions` left without a block becomes an empty edge in
 Trivy, so the package it pointed to can have no relationship; Paikata keeps
 both. A root range matches each locked version of that name that the range
 admits, as node-semver decides, or that its pattern names. A version the
-reader can't compare uses the reference tools. OSV-Scanner reads a first
-range such as `npm:latest` as an alias and names the block `latest`, so OSV
-extracts such a lock itself.
+reader can't compare uses the reference tools.
 
 In `requirements.txt`, an exact pin with simple extras such as
 `requests[socks,security]==2.21.0` contributes the base package at the
-original line. OSV-Scanner still extracts that tree independently, as it does when a line
-has a range, a marker, a hash or an option. Only `==` versions become Trivy
-packages. An unpinned name adds no package, as in Trivy. OSV-Scanner lists it
+original line. Only `==` versions become Trivy
+packages. An unpinned name adds no package, as in Trivy. OSV extraction lists it
 without a version, which leaves the `deps` and `malware` scopes, or
-`sbom`, incomplete with `unresolved_python_version`;
-the native inventory records the same gap and the version-less SBOM
-component.
+`sbom`, incomplete with `unresolved_python_version`.
 
 The [Python lock readers](engine/src/deps/python.rs) require normalized package
 names, and Poetry one version of each. Poetry uses `pyproject.toml`
@@ -1689,9 +1692,8 @@ supply direct dependencies. Without that manifest directness is unknown.
 The reader checks locked parent ranges independently of upgrade advice.
 
 For uv v1 the reader follows normal, optional and development edges from
-a virtual or editable root. Both roots belong in CycloneDX. OSV-Scanner
-includes the editable root but skips the virtual one, so the Rust reader
-does the same for OSV matching. Without a root, no package is promoted
+a virtual or editable root. Both roots belong in CycloneDX. OSV matching
+includes the editable root but not the virtual one. Without a root, no package is promoted
 to direct. When uv locks several versions of a name, every edge to it leads to
 the last one, as in Trivy. Dynamic versions, workspaces, sources other than a
 registry and unsupported ranges or metadata use the reference tools.
@@ -1726,11 +1728,9 @@ parent or an imported BOM. A dependency whose version only those set, or that
 has a version range, stays in the inventory without a version or a Trivy
 advisory check.
 
-For a POM without a parent, modules or anything else that OSV-Scanner may read
-differently, the reader supplies OSV's packages too. OSV also checks test,
-provided, system and optional dependencies. Those extra coordinates stay in the
-inventory as OSV properties, not production edges. For any other POM,
-OSV-Scanner extracts the tree itself. Numeric `-SNAPSHOT` versions retain their
+OSV [reads each POM itself](engine/src/scanners/osv/extract/jvm.rs). It also checks
+test, provided, system and optional dependencies. Those extra coordinates stay in the
+inventory as OSV properties, not production edges. Numeric `-SNAPSHOT` versions retain their
 suffix and are never proposed as upgrades. A snapshot sorts before its release,
 as in [Trivy's comparer](tests/stateless.md#installed-prerelease-advisories).
 
@@ -1754,8 +1754,7 @@ licence enrichment (`NUGET_PACKAGES` or `~/.nuget/packages`) require fallback.
 OSV includes development entries from `packages.config` but reads
 `PackageReference`, not `PackageVersion`, in central package files. Explicit
 `PackageReference` attributes in `.csproj`, `.fsproj` and `.vbproj` files retain
-their own OSV source path. Trivy doesn't read project files, so OSV-Scanner alone
-extracts one that Rust can't read. Paikata never runs MSBuild or restores
+their own OSV source path. Trivy doesn't read project files. Paikata never runs MSBuild or restores
 packages. See [NuGet parity](tests/stateless.md#native-nuget-checks).
 
 The [Bundler reader](engine/src/deps/bundler.rs) uses the resolved versions
@@ -1765,8 +1764,7 @@ variants, the last supplies the version and source line. Repeated constraints re
 the resolver, not an installed gem. Rust also reads the legacy HTTP
 RubyGems source spelling, private registries, gems from Git or a local path,
 unresolved names, an absent `bundler` child without `BUNDLED WITH` and
-[prereleases](tests/stateless.md#saved-bundler-prereleases). These cases keep
-independent OSV extraction. A gem with its own source is written `name!` under
+[prereleases](tests/stateless.md#saved-bundler-prereleases). A gem with its own source is written `name!` under
 `DEPENDENCIES`, which Trivy doesn't recognize as direct. Plugin sources stay
 with the reference tools. No Ruby code runs.
 
@@ -1783,34 +1781,20 @@ packages keep their locked version. A local Pub cache may supply edges. It
 triggers fallback, as do custom registries. Paikata never runs `pub get`. See the [Bundler and Pub
 comparisons](tests/stateless.md#native-bundler-and-pub-checks).
 
-An unpaired `package.json`, `composer.json`, `Gemfile`, `pyproject.toml`,
-`pubspec.yaml` or `go.sum` still sends the **whole tree** to OSV-Scanner
-for extraction. When the pinned Trivy filesystem analyzers get no packages
-from those files, they need not also trigger `trivy fs`. Paikata still
+When the pinned Trivy filesystem analyzers get no packages from an unpaired
+`package.json`, `composer.json`, `Gemfile`, `pyproject.toml`,
+`pubspec.yaml` or `go.sum`, it doesn't trigger `trivy fs`. Paikata still
 reviews declarations for exact pins and gaps. An empty Trivy inventory is
 not evidence of an empty OSV inventory. Trivy reads other `package.json` files
 only for a Yarn workspace, and the Yarn reader rejects workspace declarations.
 Trivy skips root-level `proc`, `sys` and `dev` directories, so the reader does
-too and OSV-Scanner extracts the tree. Nested directories with those names are
+too, while OSV extraction reads them. Nested directories with those names are
 walked normally. See [unpaired source
 manifests](tests/stateless.md#unpaired-source-manifests).
 
-Shared OSV extraction supports a mix of these Python inputs, Composer and
-Gradle locks, Maven POMs, NuGet inputs, Bundler, Pub, Go modules, npm, pnpm and
-Yarn locks, and Cargo locks whose crates are local or from crates.io. The entire tree must qualify. Python package names
-must start and end with a letter or digit
-and have no adjacent separators (`.`, `_`, `-`). Gradle and Maven group IDs must
-have no uppercase letters; artifact IDs can use mixed case. These limits
-avoid differences in how the two scanners normalize names. OSV checks
-Gradle test configurations as well as runtime ones.
-
-Go includes indirect requirements, not the root module or a standard-library
-version inferred from the minimum `go` directive. The npm reader checks
-every installation before merging:
-`resolved` must be empty, absent or the matching public npm tarball URL.
-A single other resolution, including Git, local and private registry sources,
-leaves OSV extraction for the whole tree to OSV-Scanner. An installed npm
-version alone does not establish where the package came from.
+OSV checks Gradle test configurations as well as runtime ones. For Go it
+includes indirect requirements, not the root module or a standard-library
+version inferred from the `go` directive.
 
 The [Cargo reader](engine/src/deps/cargo.rs) supports v3 and v4 `Cargo.lock`
 files in any directory. Without a `Cargo.toml` beside the lock, all entries
@@ -1820,8 +1804,7 @@ using `*`, inherited versions and dependencies, renamed crates, and Git or path
 dependencies resolved through the lock. Development and build dependencies are
 left out of the inventory, but OSV still checks the entire lock. Only crates.io
 registry entries qualify for [supplemental components](#dependency-ecosystem-coverage).
-A Git or private registry source, or a `Cargo.toml` outside every lock's
-workspace, leaves OSV extraction for the tree to OSV-Scanner. Ambiguous edges,
+Ambiguous edges,
 `[patch.unused]` entries and requirements that differ between platforms use
 the reference tools. Trivy identifies a workspace root without a package by a
 hash of its manifest; Paikata computes the same ID with a port of
@@ -1832,8 +1815,7 @@ The [Swift](engine/src/deps/swift.rs) and [Elixir](engine/src/deps/mix.rs)
 readers keep Trivy's package names and line ranges, without edges. A Swift pin
 to a branch stays on Trivy. Trivy reads the commit of a Git dependency with
 several options in `mix.lock` as its version; the reader does the same. Pub
-locks can include Git dependencies. OSV-Scanner always extracts these trees
-itself.
+locks can include Git dependencies.
 
 The [native encoder](engine/src/deps/cyclonedx.rs) emits CycloneDX 1.7
 with Paikata in `metadata.tools`. It preserves Trivy-compatible package
@@ -1899,10 +1881,10 @@ The [file rule](engine/src/scanners/providers.rs) is a superset of the
 pinned `trivy fs --scanners vuln,license` analyzers'
 `Required` checks: other lock files, SBOMs, other .NET inputs such as
 `*.deps.json`, OS package databases under `etc/`, `usr/`, `var/` and `root/`, Yarn caches and
-egg metadata. Files only OSV-Scanner reads, such as `*requirements*.txt`,
+egg metadata. Files only OSV reads, such as `*requirements*.txt`,
 `Directory.Build.props`, `npm-shrinkwrap.json` and `gems.locked`, don't need
-Trivy, but OSV-Scanner then extracts the tree itself. Any other file, including executables, is inert for both: Trivy
-disables binary analysis for `fs`, and OSV-Scanner's source presets read none.
+Trivy. Any other file, including executables, is inert for both: Trivy
+disables binary analysis for `fs`, and OSV extraction reads none.
 Under `node_modules` or `vendor`, a `package.json`, a Composer file or a
 JavaScript lock needs Trivy. So does a licence, notice or README file when the
 repository has a `go.mod` or `yarn.lock`, because Go and Yarn read licence
@@ -2229,7 +2211,7 @@ source directory or up to two levels below it, as Bundler searches.
 Bundler's `vendor/cache` beside a `Gemfile.lock` holds third-party gem
 sources and is not searched for manifests.
 
-.NET project files are read by OSV-Scanner. A NuGet version written as the
+Only OSV extraction reads .NET project files. A NuGet version written as the
 exact range `[1.2.3]` or `[1.2.3, 1.2.3]` counts as `1.2.3`; other ranges,
 floating versions and `$(Property)` expressions are unsupported unless the
 `packages.lock.json` beside the project file resolves that package. Its
@@ -2440,7 +2422,7 @@ The extra reader skips `.git`, `node_modules` and `.venv`, never follows
 links, and limits discovery to 500,000 entries and 8,192 candidate files.
 It reads at most 32 MiB, 1 MiB per declaration or installed metadata file, or 8 MiB per Deno lock,
 Carton snapshot or vcpkg status file, and accepts at most 16,384 package
-entries. These limits are separate from Trivy and OSV-Scanner's readers.
+entries. These limits are separate from the Trivy and OSV readers.
 
 Trivy still checks OS packages in registry images, image archives Rust
 declines and standalone image SBOMs.
@@ -2466,7 +2448,7 @@ When Trivy omits a language package or its manifest association, Paikata
 records its ecosystem, name, version and relative path in a
 `paikata:osv:package` metadata property for later rechecks. Other SBOM
 consumers may not read these properties, so packages from lockfiles that
-only OSV-Scanner reads (`renv.lock`, `stack.yaml.lock`,
+only OSV extraction reads (`renv.lock`, `stack.yaml.lock`,
 `cabal.project.freeze`, Julia `Manifest.toml`, `rebar.lock`,
 `*requirements*.txt` other than `requirements.txt`, `npm-shrinkwrap.json`,
 `pdm.lock` and .NET project files) are also written as standard CycloneDX

@@ -345,15 +345,12 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 &mut history,
             );
         });
-        let mut prepared = dependencies
+        let prepared = dependencies
             .then(|| ctx.cli.timed("deps", || deps::prepare(ctx)))
             .flatten();
-        let extracted = prepared.as_mut().and_then(|p| p.osv.take());
         let packages = dependencies.then(|| {
             scope.spawn(move || {
-                let result = ctx
-                    .cli
-                    .timed("osv_source", || scanners::osv::source(ctx, extracted));
+                let result = ctx.cli.timed("osv_source", || scanners::osv::source(ctx));
                 let _ = ready.send(());
                 result
             })

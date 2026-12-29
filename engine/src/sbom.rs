@@ -404,11 +404,8 @@ impl Analysis for Inventory {
     }
     fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
         let directory = matches!(ctx.cli.command, Mode::Sbom { .. });
-        let mut extracted = None;
         let source = if directory {
-            let mut prepared = deps::prepare(ctx);
-            extracted = prepared.as_mut().and_then(|p| p.osv.take());
-            deps::source(ctx, None, prepared).ok()
+            deps::source(ctx, None, deps::prepare(ctx)).ok()
         } else {
             self.source.take()
         };
@@ -441,11 +438,10 @@ impl Analysis for Inventory {
                 .as_array()
                 .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
             let issues = &mut self.issues.borrow_mut();
-            metadata =
-                crate::scanners::osv::inventory(ctx, &mut v, extracted, issues).and_then(|_| {
-                    ensure!(has_source || !needs_labels, crate::Reason::ExtractionFailed);
-                    Ok(())
-                });
+            metadata = crate::scanners::osv::inventory(ctx, &mut v, issues).and_then(|_| {
+                ensure!(has_source || !needs_labels, crate::Reason::ExtractionFailed);
+                Ok(())
+            });
         }
         validate(&v)?;
         v.sort_all_objects();

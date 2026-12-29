@@ -112,7 +112,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
     };
     let mut pkg = match kind {
         "poetry" | "uv" => super::python::package(&name, version, relation, vec![])?,
-        "bundler" => native::gem(&name, version, None, vec![])?.0,
+        "bundler" => native::package("gem", &name, version, None, vec![])?,
         _ => native::package(native::ecosystem(kind)?, &name, version, relation, vec![])?,
     };
     if kind == "nuget" && target.ends_with("packages.config") {
