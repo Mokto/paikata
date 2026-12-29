@@ -5778,6 +5778,46 @@ All four are development inputs chosen because Trivy is gone. They don't
 estimate a typical Helm repository: on 42 unseen ones, only one more scan
 stopped using Trivy, and scans that still do weren't timed.
 
+## Skipped chart and manifest review timings
+
+On the [42 unseen repositories](stateless.md#skipped-helm-charts-and-manifest-reviews),
+only one complete scan stopped starting Trivy. On `quickwit-oss/helm-charts`
+that saved 419 ms wall time, 527 ms CPU and 165 MiB peak process RSS by
+paired median. The next four scans dropped a manifest review but kept
+`config`. Their wall savings were less consistent, especially under load.
+No incomplete scan contributed a timing.
+
+The first column of numbers gives separate wall medians for `96f7771` and
+`14a8ef4`. Savings are medians of **within-pair differences**, not differences
+of those medians. Negative savings mean regressions.
+
+| Complete scan | Wall ms before → after | Wall saved ms | CPU saved ms | RSS saved MiB | Cgroup peak saved MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| quickwit-oss/helm-charts `4c00299777e8` | 432 → 14 | 418.6 | 527.1 | 164.9 | 125.1 | 10/10 |
+| ckotzbauer/helm-charts `8d729a4d098d` | 952 → 748 | 205.7 | 270.7 | 23.0 | 19.2 | 9/10 |
+| penpot/penpot-helm `3177ee0bd62e` | 668 → 619 | 51.5 | 85.0 | 3.5 | 1.5 | 8/10 |
+| stcox/gke-wordpress `c5aad63821ac` | 665 → 700 | 43.9 | 81.2 | 14.2 | 12.7 | 7/10 |
+| OpstimizeIcarus/cubejs-helm-charts-kubernetes `9c56d2ab254b` | 472 → 456 | 24.3 | 27.1 | −0.3 | −0.5 | 7/10 |
+| Earlier: dirsigler/uptime-kuma-helm `09928909cc30` | 476 → 18 | 461.4 | 589.7 | 165.5 | 127.5 | 10/10 |
+| Earlier: ricoberger/vault-secrets-operator `fe0806bf74ec` | 751 → 57 | 674.4 | 900.5 | 134.1 | 112.4 | 10/10 |
+| Earlier: dexidp/helm-charts `bafe9258e234` | 657 → 24 | 634.6 | 786.6 | 152.8 | 117.5 | 10/10 |
+| Earlier: agabani/tor-operator `2f49d96caecd` | 1,061 → 142 | 907.6 | 1,242.9 | 147.9 | 146.7 | 10/10 |
+| Earlier: fluent/helm-charts `58c8419a70ed` | 1,903 → 1,038 | 855.9 | 1,098.7 | 31.6 | 33.3 | 10/10 |
+| Express control `4d9352bb2213` | 61 → 63 | 0.6 | −11.9 | 0.6 | 0.6 | 6/10 |
+
+The first four earlier scans stopped starting Trivy. Fluent kept `config`.
+The host was busy (one-minute load averages of 72 and 71 at the start and
+end). On `stcox` seven pairs were faster but the separate wall median rose
+35 ms. The unchanged Express control used 12 ms more CPU by paired median.
+Don't extrapolate these selected, contended runs to other scans or workers.
+
+Build order alternated. Each scan used a fresh offline process in a fresh
+4 GiB Linux arm64 container with the same read-only databases. Timing began
+after the one-commit checkout, excluding Docker startup. CPU includes child
+processes. Peak RSS is the largest child process, not a sum; the cgroup
+peak includes setup and file cache. All 110 pairs matched on JSON, SARIF
+and normalized CycloneDX graphs.
+
 ## Independent chart timings
 
 On the [new 42-repository set](stateless.md#independent-charts-and-npm-installation-paths),
