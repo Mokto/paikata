@@ -210,7 +210,8 @@ for path, count, failed in [('/report.json', 3, []), ('/missing.json', 0, ['web:
     assert report['failed_scopes'] == run['properties']['failed_scopes'] == failed
     assert len(report['findings']) == len(run['results']) == count
 PY
-    ./tests/docker-test.sh --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
+    ./tests/docker-test.sh --network none --add-host endoflife.date:127.0.0.1 \
+        --add-host osv-vulnerabilities.storage.googleapis.com:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
         -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" "$image" /tests/feeds.py
     ./tests/docker-test.sh --network none --add-host git.example.org:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
         -v "$PWD/tests:/tests:ro" "$image" /tests/fetch.py

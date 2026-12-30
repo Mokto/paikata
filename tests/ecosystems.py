@@ -1470,11 +1470,16 @@ with tempfile.TemporaryDirectory() as working:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(body)
     if sys.argv[1:] == ["--warm"]:
-        result = subprocess.run(["osv-scanner", "scan", "source", "--offline", "--download-offline-databases",
-                                 "--config", "/dev/null", "--no-resolve", "--recursive", "--x-plugins",
-                                 "julia/manifesttoml,ocaml/opam,erlang/rebarlock", "--format", "json", repo],
-                                stdout=subprocess.DEVNULL)
-        sys.exit(0 if result.returncode in (0, 1) else result.returncode)
+        # An online scan downloads every archive it needs without OSV-Scanner.
+        calls = root / "osv-calls"
+        probe = root / "osv-scanner"
+        probe.write_text('#!/bin/sh\necho "$@" >> "$CALLS"\nexit 2\n')
+        probe.chmod(0o700)
+        subprocess.run(["paikata", "scan", repo, "--target", "warm", "--out", root / "warm"], check=True,
+                       env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "CALLS": str(calls)}, timeout=900)
+        failed = json.loads((root / "warm/findings.json").read_bytes())["failed_scopes"]
+        assert not calls.exists() and not {"deps:warm", "malware:warm"} & set(failed), failed
+        sys.exit()
     check_boundaries(root)
     check_osv_upgrades(root)
     check_cargo_supplements(root)

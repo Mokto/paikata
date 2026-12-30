@@ -61,6 +61,8 @@ struct Cli {
     #[arg(skip)]
     feeds: std::sync::OnceLock<Result<ureq::Agent, Reason>>,
     #[arg(skip)]
+    osv: scanners::osv::Archives,
+    #[arg(skip)]
     staged: Option<worker::Staged>,
     #[arg(long, global = true, conflicts_with = "offline")]
     enrich: bool,

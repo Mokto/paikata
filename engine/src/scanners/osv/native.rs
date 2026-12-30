@@ -342,19 +342,15 @@ fn apply(
 }
 
 pub(super) fn lookup(
-    root: &std::path::Path,
+    cli: &crate::Cli,
     keys: &BTreeSet<Package>,
     purpose: Purpose,
     deadline: Instant,
 ) -> Option<Matches> {
-    if keys.len() > 50_000
-        || std::env::var_os("OSV_SCANNER_BIN").is_some()
-        || !root.is_absolute()
-        || !root.symlink_metadata().ok()?.is_dir()
-        || !root.join("paikata-v1").symlink_metadata().ok()?.is_file()
-    {
+    if keys.len() > 50_000 || std::env::var_os("OSV_SCANNER_BIN").is_some() {
         return None;
     }
+    let snapshot = cli.cached_databases().then(index::root).flatten();
     let mut found = BTreeMap::new();
     let mut budget = 128usize << 20;
     let mut work = 512usize << 20;
@@ -363,9 +359,7 @@ pub(super) fn lookup(
     let ecosystems: BTreeSet<_> = queries.iter().map(|q| base(&q.pkg.ecosystem).0).collect();
     for eco in ecosystems {
         let ours = |p: &Package| base(&p.ecosystem).0 == eco;
-        if Instant::now() >= deadline
-            || !root.join(eco).symlink_metadata().is_ok_and(|m| m.is_dir())
-        {
+        if Instant::now() >= deadline {
             continue;
         }
         let mut batches = BTreeMap::<&str, Vec<_>>::new();
@@ -383,7 +377,7 @@ pub(super) fn lookup(
             .chain([[0; 8]])
             .collect();
         let mut seen = BTreeSet::new();
-        let ok = index::records(&root.join(eco), names, |_, data| -> Result<()> {
+        let mut visit = |data: &[u8]| -> Result<()> {
             ensure!(
                 data.len() <= budget && Instant::now() < deadline,
                 "OSV read limit"
@@ -437,7 +431,16 @@ pub(super) fn lookup(
                 }
             }
             Ok(())
-        });
+        };
+        let mut ok = match &snapshot {
+            Some(root) => index::records(&root.join(eco), &names, |_, data| visit(data)),
+            None => Ok(false),
+        };
+        if matches!(ok, Ok(false))
+            && let Some(archive) = cli.osv.open(cli, eco, deadline)
+        {
+            ok = archive.records(&names, &mut visit);
+        }
         if !matches!(ok, Ok(true)) || Instant::now() >= deadline {
             found.retain(|p, _| !ours(p));
         }

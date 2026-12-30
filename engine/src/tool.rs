@@ -230,7 +230,7 @@ pub(crate) fn tls_config(bundle: Option<&std::path::Path>) -> Result<ureq::tls::
     Ok(TlsConfig::default())
 }
 
-fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
+pub(crate) fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
     // ureq also considers HTTP_PROXY for HTTPS, unlike curl.
     let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
         .iter()
