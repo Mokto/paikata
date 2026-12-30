@@ -1,0 +1,124 @@
+--- a/pkg/types/report.go
++++ b/pkg/types/report.go
+@@ -16,8 +16,11 @@
+ 	Server  VersionInfo `json:",omitzero"`  // Server info (client/server mode only)
+ }
+
++type SkippedChartsKey struct{}
++
+ // Report represents a scan result
+ type Report struct {
++	SkippedCharts []string `json:",omitempty"`
+ 	SchemaVersion int       `json:",omitempty"`
+ 	Trivy         TrivyInfo `json:",omitzero"`
+ 	ReportID      string    `json:",omitempty"` // Unique identifier for this scan report
+--- a/pkg/scan/service.go
++++ b/pkg/scan/service.go
+@@ -122,6 +122,9 @@
+ 		BOM:     artifactInfo.BOM,
+ 	}
+
++	if skipped, ok := ctx.Value(types.SkippedChartsKey{}).(*[]string); ok {
++		r.SkippedCharts = *skipped
++	}
+ 	// Fill fingerprints for all findings
+ 	fingerprint.Fill(&r)
+
+--- a/pkg/iac/scanners/helm/parser/parser.go
++++ b/pkg/iac/scanners/helm/parser/parser.go
+@@ -2,7 +2,10 @@
+
+ import (
++	"archive/tar"
++	"compress/gzip"
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"io"
+ 	"io/fs"
+ 	"path"
+@@ -31,6 +34,7 @@
+ type Parser struct {
++	ArchiveChart bool
+ 	logger       *log.Logger
+ 	helmClient   *action.Install
+ 	valuesFiles  []string
+ 	values       []string
+ 	fileValues   []string
+@@ -139,11 +143,13 @@
+
+ 	files, err := archive.LoadArchiveFiles(f)
+ 	if err != nil {
++		p.ArchiveChart = archiveHasChart(ctx, fsys, archivePath)
+ 		return nil, fmt.Errorf("load archive files: %w", err)
+ 	}
+
+ 	for _, file := range files {
+ 		if file.Name == chartutilv2.ChartfileName {
++			p.ArchiveChart = true
+ 			p.applyChartName(file.Data, "")
+ 			break
+ 		}
+@@ -153,6 +159,32 @@
+ 	return p.render(ctx, files)
+ }
+
++// LoadArchiveFiles discards earlier entries when a later member is corrupt.
++func archiveHasChart(ctx context.Context, fsys fs.FS, name string) bool {
++	f, err := fsys.Open(name)
++	if err != nil {
++		return false
++	}
++	defer f.Close()
++	reader, err := gzip.NewReader(f)
++	if err != nil {
++		return false
++	}
++	defer reader.Close()
++	tr := tar.NewReader(io.LimitReader(reader, archive.MaxDecompressedChartSize))
++	for ctx.Err() == nil {
++		h, err := tr.Next()
++		if err != nil {
++			break
++		}
++		_, entry, ok := strings.Cut(strings.ReplaceAll(h.Name, "\\", "/"), "/")
++		if ok && !h.FileInfo().IsDir() && path.Clean(entry) == chartutilv2.ChartfileName {
++			return true
++		}
++	}
++	return false
++}
++
+ func (p *Parser) applyChartName(data []byte, fallback string) {
+ 	if name, err := parseChartName(data); err == nil {
+ 		p.helmClient.ReleaseName = name
+--- a/pkg/iac/scanners/helm/scanner.go
++++ b/pkg/iac/scanners/helm/scanner.go
+@@ -22,6 +22,7 @@
+ 	"github.com/aquasecurity/trivy/pkg/iac/types"
+ 	"github.com/aquasecurity/trivy/pkg/log"
+ 	"github.com/aquasecurity/trivy/pkg/mapfs"
++	report "github.com/aquasecurity/trivy/pkg/types"
+ )
+
+ var _ scanners.FSScanner = (*Scanner)(nil)
+@@ -184,6 +185,19 @@
+ 		return nil, err
+ 	}
+
++	if skipped, ok := ctx.Value(report.SkippedChartsKey{}).(*[]string); ok {
++		defer func() {
++			if err == nil || loc.isArchive && !helmParser.ArchiveChart {
++				return
++			}
++			file := loc.path
++			if !loc.isArchive {
++				file = path.Join(file, chartutilv2.ChartfileName)
++			}
++			*skipped = append(*skipped, file)
++		}()
++	}
++
+ 	var manifests []parser.Manifest
+ 	if loc.isArchive {
+ 		manifests, err = helmParser.ParseArchive(ctx, target, loc.path)

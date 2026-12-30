@@ -35,9 +35,16 @@ def check_config_reads():
                 source.write_text("fixture\n")
                 assert libc.inotify_add_watch(fd, os.fsencode(source), in_open) >= 0
             request = {"root": work, "skip": [str(native)]}
-            lines = subprocess.check_output(["paikata-trivy"], input=json.dumps(request) + "\n", text=True)
-            ready, report = map(json.loads, lines.splitlines())
-            assert ready == "ready"
+            chart = root / "Chart.yaml"
+            chart.write_text("apiVersion: v2\nname: broken\nversion: 1.0.0\n")
+            (root / "templates").mkdir()
+            (root / "templates/fail.yaml").write_text('{{ fail "SENTINEL-HELM" }}')
+            clean = {"root": work, "skip": [str(native), str(chart)]}
+            requests = "".join(json.dumps(r) + "\n" for r in (request, clean))
+            lines = subprocess.check_output(["paikata-trivy"], input=requests, text=True)
+            ready, report, second = map(json.loads, lines.splitlines())
+            assert ready == "ready" and "SENTINEL-HELM" not in lines
+            assert report["SkippedCharts"] == ["Chart.yaml"] and "SkippedCharts" not in second
             assert any(r["Target"] == "Dockerfile" and r.get("Misconfigurations") for r in report["Results"])
             assert not select.select([fd], [], [], 0)[0], "config helper opened a skipped file"
         finally:

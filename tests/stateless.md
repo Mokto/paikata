@@ -2378,6 +2378,76 @@ Scanning rendered files in place of the originals shifted two secret findings
 in Docker Compose by one line, so only the Kubernetes checks see the rendered
 text. See the [timings](small-jobs.md#helm-template-rendering).
 
+## Skipped Helm charts and manifest reviews
+
+On **42 unseen repositories**, 16 of the 31 scans that `96f7771` called
+complete had skipped at least one chart. The candidate reported 253 failed
+charts (20 archives) in 23 repositories. Five of those repositories already
+had an incomplete IaC scope. All 126 ordinary jobs matched forced Trivy,
+including the chart paths. The new signal changes coverage, not findings.
+
+| Ordinary source scans | Unseen 42, before → after | Earlier 210, before → after |
+| --- | ---: | ---: |
+| Complete | 31 → 15 | 152 → 81 |
+| Without Trivy, including incomplete scans | 11 → 12 | 48 → 52 |
+| Without Trivy, among scans complete on both builds | 6 → 7 | 22 → 26 |
+| Trivy invocations | 52 → 40 | 302 → 259 |
+| Of which `config` | 29 → 28 | 150 → 143 |
+| Of which `manifests` | 21 → 10 | 112 → 76 |
+
+Only `quickwit-oss/helm-charts` stopped starting Trivy on the unseen panel.
+Four more complete scans avoided a manifest review but still ran `config`.
+See [paired timings](small-jobs.md#skipped-chart-and-manifest-review-timings).
+On the five earlier Helm panels, 106 repositories had 501 failed charts
+(61 archives). Seven already had incomplete IaC coverage. The 71 newly
+incomplete scans include four with no findings and no Trivy invocation.
+Neither an empty report nor avoiding Trivy proves a chart was checked.
+
+The unseen set used pinned public GitHub repositories with the `helm-charts`
+topic, more than ten stars and a `Chart.yaml`, excluding forks, archived
+repositories and earlier panels. Each offline scan used one local commit
+of regular files, without symlinks or earlier history. Each repository had
+six jobs: source scan, source SBOM and recheck of the forced scan's inventory,
+each ordinary and forced. PATH wrappers recorded actual tool calls, not
+fallback reason counts. Against `96f7771`, 206/252 unseen and 1,048/1,260
+earlier JSON and SARIF pairs matched byte for byte. The other 46 and 212
+matched after removing only the new chart issues and, where newly needed,
+the IaC diagnostic and scope change. All 756 ordinary/forced pairs on the
+candidate matched without those removals.
+
+All 42 unseen normalized CycloneDX graphs matched, keeping component content,
+installation evidence, ownership, edge multiplicity and missing versus empty
+rows. The identity-based checker rejected duplicate packages in both builds
+of `pxkundu/DevSecOps-Bootcamp`. A separate rooted-tree comparison consumed
+each of the 218 nodes and rows once, including duplicate children, and
+compared the 30 unlinked components separately. On the earlier sets 209/210
+graphs matched. The remaining [two `chalk` graphs](#independent-charts-and-npm-installation-paths)
+recurred on both builds of `BigBitBusInc/kubernetes-automation-toolkit`:
+`ansi-styles` 4.2.1 versus 4.3.0 appeared 11/5 times before and 8/8 after
+in 16 further runs per build. There was no third graph.
+
+All 35 standard snapshots still avoided Trivy on ordinary scans. All 35
+graphs and 207/210 report pairs matched. Only `marked`'s forced scan and its
+two rechecks differed. Both builds reproduced both sets of hashes in 20
+forced replays each. Only dependency paths and remediation advice varied.
+
+The development probe traced discovery, rendering, raw checks and review.
+Configuration alone kept 131 of 210 scans on Trivy. Five repositories had
+CRDs over 1 MiB, each with another blocker. Raising the YAML budgets in the
+probe cleared the last blocker in just one repository, `agabani/tor-operator`,
+with a 3,148,940-byte YAML file. Raising only the YAML limit to 4 MiB was
+enough there. The aggregate byte and parser event limits are unchanged.
+The other three newly Trivy-free scans had declined rendered Deployments.
+
+On 102 synthetic workload manifests with nullable fields, including private
+user namespaces, ordinary and forced scans matched byte for byte (1,683
+findings). A second comparison covered 13 charts using `split`, `urlParse`,
+`fromYamlArray` and version constraints (221 findings). Neither ordinary
+scan used Trivy. Invalid constraints stayed with Helm. A missing dependency
+failed coverage even when disabled; a vendored, disabled dependency with
+a failing template didn't. These are compatibility tests, not independent
+accuracy measurements.
+
 ## Independent charts and npm installation paths
 
 On 42 **new repositories**, scans avoiding Trivy rose from 5 to 8. Of the 33

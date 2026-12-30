@@ -34,8 +34,12 @@ import (
 	"github.com/open-policy-agent/opa/v1/ast"
 )
 
+func configContext() context.Context {
+	return context.WithValue(context.Background(), types.SkippedChartsKey{}, new([]string))
+}
+
 func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, error) {
-	ctx := context.Background()
+	ctx := configContext()
 	c := cache.NewMemoryCache()
 	defer c.Close()
 	tree, err := fs.NewArtifact(path, c, walker.NewFS(), artifact.Option{
@@ -75,7 +79,7 @@ func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, 
 		}
 		report.Results[i] = types.Result{Target: row.Target, Misconfigurations: row.Misconfigurations}
 	}
-	return types.Report{SchemaVersion: report.SchemaVersion, Results: report.Results}, err
+	return types.Report{SchemaVersion: report.SchemaVersion, Results: report.Results, SkippedCharts: report.SkippedCharts}, err
 }
 
 func metadata() bool {
@@ -139,7 +143,7 @@ func main() {
 	}
 	disableBufferedLogging()
 	if len(os.Args) > 1 && os.Args[1] == "config" {
-		err := commands.Run(commands.NotifyContext(context.Background()))
+		err := commands.Run(commands.NotifyContext(configContext()))
 		commands.Cleanup()
 		if err != nil {
 			os.Exit(1)

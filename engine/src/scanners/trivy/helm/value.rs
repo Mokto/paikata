@@ -29,6 +29,8 @@ pub(super) enum V {
     Str(Rc<str>),
     List(Rc<Vec<V>>),
     Map(Map),
+    /// Sprig's split returns map[string]string, not a mutable template dictionary.
+    Split(Rc<BTreeMap<String, V>>),
     /// A list whose order differs between runs of Helm.
     Unordered(Rc<Vec<V>>),
     Generated(Generated),

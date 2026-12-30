@@ -1048,6 +1048,7 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `invalid_terraform_syntax` | Terraform/OpenTofu HCL, JSON or variable file could not be parsed. |
 | `kubernetes_containers_required` | A Pod or workload template lacks a nonempty list of container objects. |
 | `terraform_versioning_block_required` | A Google Storage bucket uses an HCL attribute instead of a `versioning { ... }` block. |
+| `skipped_helm_chart` | Helm could not load, render or finish checking a chart. The file is its `Chart.yaml` or the chart archive. |
 | `unevaluated_configuration_file` | Trivy crashed evaluating this IaC file. Paikata skipped it and kept the rest of the scan. |
 | `unlocked_dependencies` | A dependency file declares packages without a supported lockfile or exact registry pins. |
 | `unsupported_dependency_file` | A recognized dependency file or entry has no advisory source Paikata can check. |
@@ -1109,8 +1110,8 @@ It is used for:
   dependency files, when at least one package was read from another file.
 - `sast`: source files that couldn't be fully parsed or are too large,
   when it fully parsed another file.
-- `iac`: Kubernetes or Terraform files with invalid syntax. Unlike the other
-  scopes this doesn't require a valid file.
+- `iac`: Kubernetes or Terraform files with invalid syntax, isolated configuration
+  crashes or skipped Helm charts. This doesn't require another valid file.
 
 Other scopes, and SBOM rechecks, which no longer know the files, never list
 a scope as skipped.
@@ -1208,8 +1209,8 @@ The [Rust manifest decoder](engine/src/scanners/trivy/yaml.rs) reads supported
 Kubernetes manifests once for the IaC checks, including source locations,
 private user namespaces and non-root evidence. With the image's pinned rule
 metadata this needs no Kubernetes helper process. Other scanner families
-still run independently. Limits are 1 MiB per file, 8 MiB per batch, 8,192
-documents, 250,000 parser events and 64 nesting levels.
+still run independently. Limits are 4 MiB per YAML file, 1 MiB per JSON file,
+8 MiB per batch, 8,192 documents, 250,000 parser events and 64 nesting levels.
 
 The decoder checks JSON syntax even for a `.yaml` file starting with `{`.
 JSON locations refer to opening braces, not parent keys. Trivy reads an octal
@@ -1373,8 +1374,13 @@ mapping, a tagged node at its tag and a block scalar at its indicator. See
 
 Trivy renders each chart with Helm and checks the result. It also checks the
 raw YAML files as Kubernetes manifests. If Helm can't load or render a chart,
-Trivy skips it, logs a warning and keeps only the raw checks. The report then
-doesn't show that the chart itself wasn't checked, with or without Trivy.
+Paikata keeps the raw checks and other charts' results, marks the IaC scope
+incomplete and reports [`skipped_helm_chart`](#configuration-issues). The
+[Trivy helper](trivy/helm.patch) records failed attempts per scan, including
+errors checking rendered manifests. It reports an archive only after finding
+its chart metadata. An empty successful render, a disabled subchart or an
+archive skipped as a duplicate isn't a failure. No template error text is
+included in reports.
 
 The most common reason is a dependency that `Chart.yaml` declares but the
 repository doesn't include, because `helm dependency build` was never run.
@@ -1402,7 +1408,7 @@ three outcomes:
   lines from the `# Source:` header that Helm adds. Like Trivy, it leaves out
   hooks.
 - **Rejected by Helm:** for example a `required` value has no default. Trivy
-  skips the chart, so only the raw files count.
+  skips the chart. Rust reports the same gap and checks the raw files.
 - **Unsure:** Trivy gets the entire chart, including its raw files. Rust can
   still exclude other charts it checked in full. Nested charts, shared inputs
   or unsafe exclusions can keep the whole project with Trivy.
@@ -1432,8 +1438,8 @@ In mixed repositories, Rust handles supported files and Trivy scans the
 original tree excluding only those files. If any document or instruction
 needs Trivy, the entire file goes to Trivy. Helm charts, and Ansible projects
 that need Trivy, stay together. The native path is bounded to 8,192 YAML documents,
-Dockerfile instructions and Terraform resources combined, 1 MiB per file,
-8 MiB total and 64 containers per Pod. JSON up to 16 MiB per file and 64 MiB
+Dockerfile instructions and Terraform resources combined, 4 MiB per YAML
+file, 1 MiB per other file, 8 MiB total and 64 containers per Pod. JSON up to 16 MiB per file and 64 MiB
 total can still be shown inert, and larger JSON, up to 1 GiB, is searched for
 the detectors' keys in chunks. Unsafe exclusions, oversized
 skip lists and cached policy bundles can send the whole tree to Trivy.
@@ -1503,8 +1509,10 @@ towards 1 GiB of bytes read, so recorded test cassettes don't exhaust the
 review. A larger YAML or JSON file is searched for both markers in chunks;
 with both it stays unread and a gap.
 This second pass is skipped when there are no such files or Rust has already
-shown it would find nothing: Terraform passed the Rust review, and a declined
-YAML or JSON file lacks both markers, is a Helm template, or passes the
+shown it would find nothing. Terraform must pass the Rust review. A Kubernetes
+file checked in full by Rust needs no second pass unless the fallback needs
+private user namespace suppressions. A declined YAML or JSON file must lack
+at least one marker, be a Helm template, or pass the
 decoder's syntax checks without a kind whose pod spec the review inspects.
 Package metadata without both markers doesn't count. In mixed trees it uses the same Kubernetes review on
 YAML and JSON. A parse error, unread file, invalid bucket versioning assignment,

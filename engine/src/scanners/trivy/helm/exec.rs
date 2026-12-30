@@ -162,11 +162,18 @@ fn less(a: &V, b: &V) -> Run<bool> {
     })
 }
 
-/// Checks a version without a prerelease against `>=` and `<` constraints.
+/// Checks a release against a subset of Helm's Masterminds semver constraints.
 pub(super) fn compatible(constraint: &str, version: &str) -> Run<bool> {
     static PART: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"^[\s,]*(>=|<)\s*v?(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?(?:\.(0|[1-9][0-9]{0,5}))?(?:-([0-9A-Za-z][0-9A-Za-z.]*))?(?:[\s,]+|$)").unwrap()
+        regex::Regex::new(r"^[\s,]*(>=|<=|<|\^)\s*v?(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?(?:\.(0|[1-9][0-9]{0,5}))?(?:-([0-9A-Za-z][0-9A-Za-z.]*))?(?:[\s,]+|$)").unwrap()
     });
+    if constraint.len() > 512
+        || constraint.matches("||").count() >= 32
+        || !constraint.is_ascii()
+        || constraint.contains('\x0b')
+    {
+        return unsure();
+    }
     let version = semver::Version::parse(version.strip_prefix('v').unwrap_or(version))
         .map_err(|_| Stop::Unsure)?;
     if !version.pre.is_empty() || !version.build.is_empty() {
@@ -174,6 +181,9 @@ pub(super) fn compatible(constraint: &str, version: &str) -> Run<bool> {
     }
     let mut any = false;
     for group in constraint.split("||") {
+        if group.split(',').any(|s| s.trim().is_empty()) {
+            return unsure();
+        }
         let mut rest = group;
         let mut all = true;
         while !rest.trim().is_empty() {
@@ -184,11 +194,18 @@ pub(super) fn compatible(constraint: &str, version: &str) -> Run<bool> {
                 bound = format!("{bound}-{}", pre.as_str());
             }
             let bound = semver::Version::parse(&bound).map_err(|_| Stop::Unsure)?;
-            all &= (version < bound) == (&part[1] == "<");
+            all &= match &part[1] {
+                ">=" => version >= bound,
+                "<" => version < bound,
+                "<=" if part.get(3).is_none() => version.major <= bound.major,
+                "<=" if part.get(4).is_none() => {
+                    (version.major, version.minor) <= (bound.major, bound.minor)
+                }
+                "<=" => version <= bound,
+                "^" if bound.major > 0 => version >= bound && version.major == bound.major,
+                _ => return unsure(),
+            };
             rest = &rest[part[0].len()..];
-        }
-        if group.trim().is_empty() {
-            return unsure();
         }
         any |= all;
     }
@@ -579,6 +596,7 @@ impl Machine<'_> {
                 V::Str(s) => s.len(),
                 V::List(l) | V::Unordered(l) => l.len(),
                 V::Map(m) => m.borrow().len(),
+                V::Split(m) => m.len(),
                 V::None | V::Null | V::Bool(_) | V::Int(_) | V::Int64(_) | V::Float(_) => {
                     return fails();
                 }
@@ -592,6 +610,9 @@ impl Machine<'_> {
                 for index in rest {
                     value = match (&value, index) {
                         (V::Map(m), V::Str(k)) => m.borrow().get(&**k).cloned().unwrap_or(V::Null),
+                        (V::Split(m), V::Str(k)) => {
+                            m.get(&**k).cloned().unwrap_or_else(|| text(""))
+                        }
                         (V::List(l), V::Int(i) | V::Int64(i)) => {
                             let i = usize::try_from(*i).map_err(|_| Stop::Fails)?;
                             l.get(i).cloned().ok_or(Stop::Fails)?
@@ -923,13 +944,23 @@ impl Machine<'_> {
                 }
                 text(out.join(sep))
             }
-            ("splitList", [sep, s]) => {
+            ("split" | "splitList", [sep, s]) => {
                 let (sep, s) = (string(sep)?, string(s)?);
                 if sep.is_empty() {
                     return unsure();
                 }
                 self.spend(s.len() * 16)?;
-                V::List(Rc::new(s.split(&**sep).map(text).collect()))
+                if name == "split" {
+                    self.spend(s.len() * 48)?;
+                    V::Split(Rc::new(
+                        s.split(&**sep)
+                            .enumerate()
+                            .map(|(i, part)| (format!("_{i}"), text(part)))
+                            .collect(),
+                    ))
+                } else {
+                    V::List(Rc::new(s.split(&**sep).map(text).collect()))
+                }
             }
 
             ("dict", values) => {
@@ -1029,6 +1060,35 @@ impl Machine<'_> {
                 text(out)
             }
             ("toJson", [value]) => text(value::json(value, 0)?),
+            ("urlParse", [source]) => {
+                // net/url preserves the host's case, explicit default ports, dot segments and empty path.
+                static URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+                    regex::Regex::new(r"^([a-z][a-z0-9+.-]*)://(([A-Za-z0-9_.-]+)(?::[0-9]+)?)(/[A-Za-z0-9_./~-]*)?(?:\?([A-Za-z0-9_.=&+-]+))?(?:#([A-Za-z0-9_.-]+))?$").unwrap()
+                });
+                let source = string(source)?;
+                self.spend(source.len() * 2)?;
+                let parts = URL.captures(source).ok_or(Stop::Unsure)?;
+                map([
+                    "scheme", "host", "hostname", "path", "query", "fragment", "opaque", "userinfo",
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, key)| {
+                    (
+                        key.into(),
+                        text(parts.get(i + 1).map_or("", |v| v.as_str())),
+                    )
+                })
+                .collect())
+            }
+            ("fromYamlArray", [source]) => {
+                let source = string(source)?;
+                self.spend(source.len() * 16)?;
+                match value::read(source)? {
+                    value @ V::List(_) => value,
+                    _ => return unsure(),
+                }
+            }
             ("fromYaml", [source]) => match value::read(string(source)?)? {
                 V::None | V::Null => map(BTreeMap::new()),
                 value @ V::Map(_) => value,
@@ -1091,6 +1151,7 @@ fn fields(mut value: V, names: &[String]) -> Run<V> {
             V::Null => return fails(),
             V::Map(_) if VALUES_METHODS.contains(&name.as_str()) => return unsure(),
             V::Map(m) => m.borrow().get(name).cloned().unwrap_or(V::Null),
+            V::Split(m) => m.get(name).cloned().unwrap_or_else(|| text("")),
             V::Bool(_) | V::Int(_) | V::Int64(_) | V::Float(_) | V::Str(_) | V::List(_) => {
                 return fails();
             }
