@@ -390,18 +390,22 @@ only after all ecosystems are ready. Existing `paikata-v1` snapshots remain
 usable. Rebuild older snapshots once to enable indexed lookups.
 
 In hosted jobs and `--offline` scans, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
-reads indexed advisories directly for stable npm, Cargo, Go, PyPI, Maven,
-NuGet, RubyGems, Pub and Packagist coordinates. This covers saved inventories,
-package-only source lookups and
+reads indexed advisories directly for every ecosystem Paikata looks up in OSV.
+This covers saved inventories, package-only source lookups and
 [upgrade verification](#grouped-package-upgrades). The index intentionally
 overmatches names. Rust checks the actual ecosystem, package and version,
 groups matching advisories by shared IDs and aliases and combines severity
-and fixes. Only source scans collect affected symbols. `tool: "osv-scanner"`
+and fixes. It [orders versions](engine/src/scanners/osv/version.rs) and applies
+advisories as [OSV-Scalibr](https://github.com/google/osv-scalibr) does, so
+pre-releases, Maven qualifiers and Debian revisions match the same advisories.
+OSV-Scalibr can't order `opam` versions and stops there. Rust compares them by
+opam's own rules. Only source scans collect affected symbols. `tool: "osv-scanner"`
 identifies this independent feed in both JSON and SARIF, regardless of
 which matcher ran.
 
-Uncertain ranges, unsupported scores and ambiguous aliases leave the
-package to OSV-Scanner. Rust selects records in archive order into a
+A missing advisory archive leaves its packages to OSV-Scanner. So does an
+advisory range for a version its ecosystem doesn't accept, such as an R package
+version with letters. Rust selects records in archive order into a
 private temporary ZIP for that lookup. A missing or mismatched index
 falls back to the full database. A checksum failure on a selected record
 marks coverage incomplete. Independent matches survive a failed fallback.
@@ -2725,15 +2729,13 @@ severity or exit thresholds.
   An unsupported snapshot, incomplete lookup or custom `TRIVY_*` settings other
   than `TRIVY_CACHE_DIR` send the batch to Trivy. Reusing raw records
   does not reuse an installed verdict or replace OSV verification.
-- For npm, Cargo, Go, PyPI, Packagist, RubyGems, Pub and Maven, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
-  checks stable releases against the independent, indexed OSV snapshot in
-  hosted and offline jobs. It compares all requested versions of a package
+- The [Rust OSV matcher](engine/src/scanners/osv/native.rs) checks releases
+  against the independent, indexed OSV snapshot in hosted and offline jobs. It compares all requested versions of a package
   together, including explicit version lists, unfixed ranges and inclusive
-  `last_affected` bounds. It skips withdrawn records. Packages with only
-  informational notices need no fallback. When a notice could affect grouping
-  with other matches, OSV-Scanner handles that package. The planner needs only
-  the union of matching IDs, aliases and fixes, not severity or grouping.
-  Unsupported ranges send the whole package to OSV-Scanner. A failed index
+  `last_affected` bounds. It skips withdrawn records. It ignores
+  informational notices. The planner needs only the union of matching IDs,
+  aliases and fixes, not severity or grouping. A range Rust can't order sends
+  the whole package to OSV-Scanner. A failed index
   read or exceeded budget sends the affected ecosystem back to OSV-Scanner.
   Unindexed caches and `OSV_SCANNER_BIN` overrides use OSV-Scanner throughout.
 - With indexed snapshots, Rust checks simple npm and Cargo SemVer intervals

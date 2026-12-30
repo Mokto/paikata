@@ -179,7 +179,7 @@ def check_osv_upgrades(root):
     assert reports[0] == reports[1]
     path.write_text(json.dumps(inventory([("npm", "fixture-pre", "1.0.0-rc.1", None),
                                           ("npm", "fixture-pre", "1.0.0", None),
-                                          ("npm", "other", "1.0.0-01", None)])))
+                                          ("pypi", "missing-archive", "1.0.0", None)])))
     probe.write_text("#!/bin/sh\nexit 2\n")
     out = root / "mixed-failure"
     subprocess.run(["paikata", "sbom", path, "--target", "mixed", "--offline", "--out", out],
