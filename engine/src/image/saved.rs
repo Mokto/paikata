@@ -1,4 +1,5 @@
 use super::{
+    detect::{self, Applications, Library, Licenses},
     encode, licensing,
     os::{Inventory, Os, Package},
     relative, rpm, versions,
@@ -202,15 +203,6 @@ fn choices(c: &Value) -> Option<Vec<String>> {
     Some(names)
 }
 
-type Applications<'a> = BTreeMap<&'a str, Vec<Library<'a>>>;
-
-struct Library<'a> {
-    name: &'a str,
-    version: &'a str,
-    path: &'a str,
-    licenses: Vec<String>,
-}
-
 fn library_hash(c: &Value, source: &str, alg: &str, prefix: &str, len: usize) -> Option<()> {
     let [hash] = c["hashes"].as_array()?.as_slice() else {
         return None;
@@ -224,7 +216,7 @@ fn library_hash(c: &Value, source: &str, alg: &str, prefix: &str, len: usize) ->
     .then_some(())
 }
 
-fn installed(c: &Value) -> Option<(&'static str, Library<'_>)> {
+fn installed(c: &Value) -> Option<((&'static str, &'static str), Library<'_>)> {
     let mut props = properties(c)?;
     let path = props.remove("FilePath")?;
     let url = text(c, "purl")?;
@@ -238,7 +230,7 @@ fn installed(c: &Value) -> Option<(&'static str, Library<'_>)> {
     {
         return None;
     }
-    let (target, name, group) = match props.remove("PkgType")? {
+    let (app, name, group) = match props.remove("PkgType")? {
         "node-pkg" => {
             let (name, v) = props.remove("PkgID")?.rsplit_once('@')?;
             let (group, pkg) = name
@@ -253,7 +245,7 @@ fn installed(c: &Value) -> Option<(&'static str, Library<'_>)> {
             {
                 return None;
             }
-            ("Node.js", name, group)
+            (("node-pkg", "Node.js"), name, group)
         }
         "python-pkg" => {
             if !super::python::matches(path, base, version)
@@ -261,7 +253,7 @@ fn installed(c: &Value) -> Option<(&'static str, Library<'_>)> {
             {
                 return None;
             }
-            ("Python", base, None)
+            (("python-pkg", "Python"), base, None)
         }
         _ => return None,
     };
@@ -282,7 +274,7 @@ fn installed(c: &Value) -> Option<(&'static str, Library<'_>)> {
         return None;
     }
     Some((
-        target,
+        app,
         Library {
             name,
             version,
@@ -302,7 +294,7 @@ fn go_module(c: &Value) -> Option<Library<'_>> {
         || props.remove("PkgType")? != "gobinary"
         || !super::go::valid(name, version)
         || props.remove("PkgID")? != format!("{name}@{version}")
-        || url != format!("pkg:golang/{name}@{version}")
+        || url != format!("pkg:golang/{}@{version}", name.to_ascii_lowercase())
         || (id != url && !uuid_ref(id))
     {
         return None;
@@ -444,11 +436,11 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
                     return None;
                 }
             } else {
-                let (target, pkg) = installed(c)?;
+                let (app, pkg) = installed(c)?;
                 if !edges.remove(id)?.is_empty() || !paths.insert(pkg.path) {
                     return None;
                 }
-                apps.entry(target).or_default().push(pkg);
+                apps.entry(app).or_default().push(pkg);
             }
             continue;
         }
@@ -467,8 +459,6 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     if !direct.is_empty()
         || ids.is_empty()
         || ids.len() + direct_count + modules.len() + 1 != components.len()
-        || apps.len() > 1
-        || (!apps.is_empty() && !binaries.is_empty())
         || ids.contains_key(root_ref)
         || ids.contains_key(os_ref)
     {
@@ -483,14 +473,14 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
                 stack.push(child.as_str()?);
             }
         }
-        apps.insert(path, libs);
+        apps.insert(("gobinary", path), libs);
     }
     if !modules.is_empty() {
         return None;
     }
     // The combined Trivy check sorts each application's packages before collecting licences.
-    for libs in apps.values_mut() {
-        libs.sort_unstable_by_key(|pkg| (pkg.name, pkg.version, pkg.path));
+    detect::sort(&mut apps);
+    for libs in apps.values() {
         if libs
             .windows(2)
             .any(|p| p[0].path.is_empty() && p[0].name == p[1].name && p[0].version == p[1].version)
@@ -521,40 +511,28 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     (edges.is_empty() && !roots.contains(&true)).then_some((inventory, apps))
 }
 
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct SavedLicenses {
-    pub os: Vec<Value>,
-    pub applications: BTreeMap<String, Vec<Value>>,
-}
-
 pub(crate) fn check(
     ctx: &crate::Context,
     bom: &Value,
     bytes: &[u8],
     rows: &mut Option<Value>,
-) -> Option<SavedLicenses> {
-    let (licenses, inventory) = validated(bom, bytes)?;
-    if let Some(inventory) = inventory {
+) -> Option<Licenses> {
+    let (licenses, inventory, apps) = validated(bom, bytes)?;
+    if matchable(&bom["metadata"], &inventory).is_some() {
         let deadline =
             std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
         *rows = ctx.cli.timed("image_match", || {
             let path = std::path::Path::new(&ctx.input).canonicalize().ok()?;
-            let vulns = super::detect::vulnerabilities(
-                &inventory,
-                path.to_str()?,
-                ctx.cli.ignore_unfixed,
-                deadline,
-            )?;
-            Some(super::detect::with_licenses(vulns, licenses.os.clone()))
+            detect::rows(ctx, &inventory, &apps, &licenses, path.to_str()?, deadline)
         });
     }
     Some(licenses)
 }
 
 // Licence-only rechecks still let Trivy parse the envelope. Full rechecks must validate it here.
-fn rpm_metadata(meta: &Value, inventory: &Inventory) -> Option<()> {
+fn matchable(meta: &Value, inventory: &Inventory) -> Option<()> {
     let os = &inventory.os;
-    if !matches!(os.family.as_str(), "alma" | "rocky")
+    if os.family == "fedora"
         || os.name.len() > 32
         || !os
             .name
@@ -588,7 +566,7 @@ fn rpm_metadata(meta: &Value, inventory: &Inventory) -> Option<()> {
     Some(())
 }
 
-fn validated(bom: &Value, bytes: &[u8]) -> Option<(SavedLicenses, Option<Inventory>)> {
+fn validated<'a>(bom: &'a Value, bytes: &[u8]) -> Option<(Licenses, Inventory, Applications<'a>)> {
     let meta = &bom["metadata"];
     let root = &meta["component"];
     if bom.as_object()?.len() != 9
@@ -606,7 +584,6 @@ fn validated(bom: &Value, bytes: &[u8]) -> Option<(SavedLicenses, Option<Invento
         return None;
     }
     let (mut inventory, apps) = decode(bom)?;
-    let match_rpm = apps.is_empty() && rpm_metadata(meta, &inventory).is_some();
     inventory
         .packages
         .sort_unstable_by(|a, b| a.name.cmp(&b.name));
@@ -617,7 +594,7 @@ fn validated(bom: &Value, bytes: &[u8]) -> Option<(SavedLicenses, Option<Invento
     {
         return None;
     }
-    let mut results = SavedLicenses::default();
+    let mut results = Licenses::default();
     let mut remaining = 1usize << 20;
     let mut entries = 16_384usize;
     let mut target_bytes = 1usize << 20;
@@ -644,17 +621,17 @@ fn validated(bom: &Value, bytes: &[u8]) -> Option<(SavedLicenses, Option<Invento
         }
         classify(&mut results.os, &pkg.name, &pkg.licenses)?;
     }
-    for (target, libs) in apps {
+    for (&(_, target), libs) in &apps {
         let mut rows = Vec::new();
         for pkg in libs {
             classify(&mut rows, pkg.name, &pkg.licenses)?;
         }
         if !rows.is_empty() {
             target_bytes = target_bytes.checked_sub(rows.len().checked_mul(target.len())?)?;
-            results.applications.insert(target.to_owned(), rows);
+            results.applications.push((target.to_owned(), rows));
         }
     }
-    Some((results, match_rpm.then_some(inventory)))
+    Some((results, inventory, apps))
 }
 
 #[cfg(test)]
@@ -768,11 +745,11 @@ mod tests {
         b
     }
 
-    fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses> {
+    fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<Licenses> {
         Some(validated(bom, bytes)?.0)
     }
 
-    fn licenses(bom: &Value) -> Option<SavedLicenses> {
+    fn licenses(bom: &Value) -> Option<Licenses> {
         saved_licenses(bom, &serde_json::to_vec_pretty(bom).unwrap())
     }
 
@@ -824,10 +801,8 @@ mod tests {
         assert_eq!(rows[0]["Name"], "pubkey");
         assert_eq!(rows[1]["PkgName"], "lib++");
         let matched = |b: &Value| {
-            validated(b, &serde_json::to_vec(b).unwrap())
-                .unwrap()
-                .1
-                .is_some()
+            let (_, inv, _) = validated(b, &serde_json::to_vec(b).unwrap()).unwrap();
+            matchable(&b["metadata"], &inv).is_some()
         };
         assert!(matched(&b));
         let props = &mut b["metadata"]["component"]["properties"];
@@ -885,7 +860,10 @@ mod tests {
         }
         let rows = licenses(&b).unwrap();
         assert_eq!(rows.os, licenses(&os_bom()).unwrap().os);
-        let node = &rows.applications["Node.js"];
+        let [(target, node)] = rows.applications.as_slice() else {
+            panic!("one application");
+        };
+        assert_eq!(target, "Node.js");
         assert!(node.iter().all(|l| l["PkgName"] == "@demo/x"));
         assert_eq!(
             node.iter()
@@ -940,8 +918,9 @@ mod tests {
             edges.push(json!({"ref":url,"dependsOn":[]}));
         }
         let rows = licenses(&b).unwrap().applications;
-        assert_eq!(rows["bin/a"][0]["PkgName"], "example.org/tool1");
-        assert_eq!(rows["bin/z"][0]["PkgName"], "example.org/tool0");
+        assert_eq!(rows[0].0, "bin/a");
+        assert_eq!(rows[0].1[0]["PkgName"], "example.org/tool1");
+        assert_eq!(rows[1].1[0]["PkgName"], "example.org/tool0");
         let mut duplicate = b.clone();
         let apps = duplicate["components"].as_array_mut().unwrap();
         apps.iter_mut().find(|c| c["name"] == "bin/a").unwrap()["name"] = json!("bin/z");

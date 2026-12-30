@@ -244,9 +244,28 @@ CASES = {
         "bin/a": (go_binary('v1.2.4'), 0o755), "bin/.wh.old": "",
         "app/package.json": '{"name":"app","version":"1.0.0"}',
     }], True),
+    "libraries": ([DEBIAN, {
+        "srv/a/package.json": '{"name":"lodash","version":"4.17.0","license":"MIT"}',
+        "opt/b/package.json": '{"name":"lodash","version":"4.17.0","license":"ISC"}',
+        "opt/c/package.json": '{"name":"@babel/traverse","version":"7.9.0"}',
+        "opt/d/package.json": '{"name":"lodash","version":"99.0.0"}',
+        "lib/Jinja2-2.0.dist-info/METADATA": "Name: Jinja2\nVersion: 2.0\nLicense: BSD\n",
+        "bin/z": (go_binary(extra='dep\tgolang.org/x/net\tv0.1.0\t\n'), 0o755),
+        "bin/a": (go_binary(go='go1.20.1'), 0o755),
+    }], True),
+    "root-io": ([{**DEBIAN, "var/lib/dpkg/status": dpkg(
+        ("apt", "2.6.1.root.io.1", ""), ("openssl", "3.0.9-1", ""))}], True),
+    "root-io-alpine": ([{**ALPINE, "lib/apk/db/installed":
+                         ALPINE["lib/apk/db/installed"].replace("3.1.4-r1", "3.1.4-r10071")}], True),
+    "seal": ([{**DEBIAN, "var/lib/dpkg/status": dpkg(
+        ("apt", "2.6.1", ""), ("seal-openssl", "3.0.9-1", "Source: openssl\n"))}], True),
     "go-devel": ([ALPINE, {"bin/app": (go_binary('(devel)'), 0o755)}], False),
     "go-unmapped": ([ALPINE, {"bin/app": (go_binary().replace(b".go.buildinfo", b".xx.buildinfo"), 0o755)}], False),
 }
+
+
+# Trivy still checks these inventories: it has no Fedora driver and reads supplier builds from other feeds.
+RECHECKED = {'rpm', 'root-io', 'root-io-alpine', 'seal'}
 
 
 def bom(path):
@@ -273,9 +292,9 @@ def bom(path):
     return comps, root, deps, b['metadata']['component']['name']
 
 
-def scan(archive_path, out, forced):
+def scan(archive_path, out, forced, matched=False):
     env = dict(os.environ)
-    if not forced and archive_path.stem in ('rocky', 'alma'):
+    if matched:
         blocked = out.parent / 'trivy'
         blocked.write_text('#!/bin/sh\nexit 1\n')
         blocked.chmod(0o755)
@@ -328,7 +347,7 @@ def saved_python_and_go(tmp, inventory):
     def props(**fields):
         return [{'name': f'aquasecurity:trivy:{k}', 'value': v} for k, v in fields.items()]
 
-    def check(components, edges, native):
+    def check(components, edges, matched):
         data = json.loads(inventory.read_bytes())
         root = data['metadata']['component']['bom-ref']
         next(d for d in data['dependencies'] if d['ref'] == root)['dependsOn'].append(components[0]['bom-ref'])
@@ -336,7 +355,7 @@ def saved_python_and_go(tmp, inventory):
         data['dependencies'].extend({'ref': k, 'dependsOn': v} for k, v in edges.items())
         path = inventory.parent / 'mixed.json'
         path.write_text(json.dumps(data))
-        return saved_licenses(tmp, path, native)
+        return saved_licenses(tmp, path, matched, matched=matched)
 
     digest = 'ab' * 20
     purl = 'pkg:pypi/example-lib@1.2'
@@ -410,7 +429,8 @@ def main():
             layers, native = CASES[case]
             path = tmp / f"{name}.tar"
             archive(path, layers, {"maintainer": "fixture"}, **options)
-            ran = scan(path, tmp / f"{name}-native", False)
+            matched = native and case not in RECHECKED
+            ran = scan(path, tmp / f"{name}-native", False, matched)
             scan(path, tmp / f"{name}-trivy", True)
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
             report = json.loads((a / "findings.json").read_text())
@@ -443,14 +463,22 @@ def main():
                 vulns = [f for f in report['findings'] if f['scope'].startswith('image:')]
                 assert vulns and {f['package'] for f in vulns} == {'curl'}
                 assert all(f['installed_version'] == '1.2-3' and f['fixed_version'] for f in vulns)
-                saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=True)
-                saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=True)
+            if name == 'libraries':
+                vulns = {(f['package'], f.get('file')) for f in report['findings'] if f['scope'].startswith('image:')}
+                assert {('lodash', 'opt/b/package.json'), ('lodash', 'srv/a/package.json'),
+                        ('@babel/traverse', 'opt/c/package.json'), ('golang.org/x/net', 'bin/z'),
+                        ('Jinja2', 'lib/Jinja2-2.0.dist-info/METADATA'),
+                        ('stdlib', 'bin/a'), ('stdlib', 'bin/z')} <= vulns
+                assert not any(file == 'opt/d/package.json' for _, file in vulns)
+            if name in ('rocky', 'alma', 'go', 'libraries', 'root-io', 'seal'):
+                saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
+                saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=matched)
             if name in ('debian', 'alpine', 'node', 'rpm'):
-                licenses = saved_licenses(tmp, a / 'sbom.cdx.json', True)
+                licenses = saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
                 compact = b / 'compact.json'
                 data = json.loads((b / 'sbom.cdx.json').read_bytes())
                 compact.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
-                saved_licenses(tmp, compact, True)
+                saved_licenses(tmp, compact, True, matched=matched)
                 if name == 'rpm':
                     assert {f['package'] for f in licenses} == {'app', 'lib++'}
                     app = next(c for c in data['components'] if c['name'] == 'app')
@@ -473,7 +501,7 @@ def main():
                 "sarif": (a / "findings.sarif").read_bytes() == (b / "findings.sarif").read_bytes(),
                 "inventory": bom(a / "sbom.cdx.json") == bom(b / "sbom.cdx.json"),
                 "identity": json.loads((a / 'sbom.cdx.json').read_text())['metadata']['component']['name'] == str(path),
-                "findings": not native or any(f["scope"].startswith("license:" if case == 'rpm' else "image:")
+                "findings": not native or any(f["scope"].startswith("license:" if case in RECHECKED else "image:")
                                               for f in report["findings"]),
                 "complete": not any(s.split(":")[0] in ("image", "license", "sbom") for s in report["failed_scopes"]),
             }

@@ -1,4 +1,4 @@
-//! Docker and OCI inventories and OS advisory checks.
+//! Docker and OCI inventories and their advisory checks.
 mod archive;
 mod detect;
 mod encode;
@@ -14,7 +14,8 @@ mod saved;
 mod versions;
 
 use crate::Context;
-pub(crate) use saved::{SavedLicenses, check as check_saved};
+pub(crate) use detect::Licenses;
+pub(crate) use saved::check as check_saved;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -31,7 +32,7 @@ pub(crate) fn oci_layout(ctx: &Context) -> Option<tempfile::TempDir> {
 
 pub(crate) struct Native {
     pub bom: Value,
-    /// Rows in the `RECHECK` template's shape.
+    /// Rows in the `RECHECK` template's shape, or None to recheck the inventory with Trivy.
     pub rows: Option<Value>,
 }
 
@@ -77,21 +78,13 @@ fn inventory(
         return Err("limit");
     }
     let (choices, names) = encode::licenses(&inventory).ok_or("license")?;
-    let rows = if let Some(sbom) = sbom
-        && inventory.libraries.is_empty()
-        && inventory.os.family != "fedora"
-    {
-        let target = sbom.to_str().ok_or("inventory")?;
-        let rows = ctx.cli.timed("image_match", || {
-            detect::rows(&inventory, &names, target, ctx.cli.ignore_unfixed, deadline)
+    let rows = sbom
+        .filter(|_| inventory.os.family != "fedora")
+        .and_then(|sbom| {
+            ctx.cli.timed("image_match", || {
+                detect::archive(ctx, &inventory, &names, sbom.to_str()?, deadline)
+            })
         });
-        if rows.is_none() && !rpm::family(&inventory.os.family) {
-            return Err("advisories");
-        }
-        rows
-    } else {
-        None
-    };
     let bom = encode::bom(image, &inventory, &choices, &ctx.input).ok_or("inventory")?;
     if Instant::now() >= deadline {
         return Err("limit");
