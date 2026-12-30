@@ -2017,21 +2017,26 @@ binary name repeats, Trivy rechecks the inventory. Trivy 0.77.0 has no standard
 Fedora advisory driver. Fedora keeps its existing Trivy recheck; a licence
 result does not establish Fedora vulnerability coverage.
 
-The [Node.js reader](engine/src/image/node.rs) reads regular, non-executable
-`package.json` files directly from layers, including outside `node_modules`.
-It accepts lowercase npm names (including scopes), plain `X.Y.Z` versions
-and optional ASCII licence strings. A file containing only `type: module`
-or `type: commonjs` adds no package. It does not execute scripts, follow
-links, install packages or infer installed dependencies from declared ranges.
+The [Node.js reader](engine/src/image/node.rs) reads regular `package.json`
+files directly from layers, including outside `node_modules`. It follows Go's
+JSON decoding: a file without a name or version, or with a wrongly typed
+field, adds no package. Licences can be a string or npm's older object and
+array forms. The component name is lowercase, as in its package URL, and the
+package ID keeps the original spelling. Trailing data, repeated fields and
+versions with characters outside `0-9A-Za-z.+_-` require Trivy. The reader
+does not execute scripts, follow links, install packages or infer installed
+dependencies from declared ranges.
 
-The [Python reader](engine/src/image/python.rs) reads regular, non-executable
+The [Python reader](engine/src/image/python.rs) reads regular
 `*.dist-info/METADATA` files. It requires `Name` and a numeric, dot-separated
 `Version` that agree with the distribution directory. The component keeps
 the original name. Its PyPI URL uses lowercase letters and replaces underscores
 with hyphens. `Requires-Dist` is not evidence of installation.
 For licences, `License-Expression` takes precedence over licence classifiers,
-then `License`. If only `License-File` supplies evidence, Trivy reads the
-inventory instead. Folded headers, duplicate identity fields and unsupported
+then `License`. If only `License-File` supplies evidence, Trivy looks for that
+file name directly beside `METADATA`. Newer wheels keep it under `licenses/`,
+where Trivy doesn't find it, so the package has no licence. If the file is
+beside `METADATA`, Trivy reads the inventory instead. Folded headers, duplicate identity fields and unsupported
 versions also require Trivy.
 
 For both languages, each installation is a leaf under the image root with its path,
@@ -2043,15 +2048,22 @@ The [Go reader](engine/src/image/go.rs) accepts little-endian 64-bit x86 and
 Arm ELF executables with inline Go build information. It verifies that the
 `.go.buildinfo` section and its mapped address point to the same bytes. Each
 binary is an application named by its path. Its main module links to the
-standard library and all listed dependencies. Build information does not
+standard library and all listed dependencies, or the application links to
+them directly if the record names no main module. Replaced modules use the
+replacement's path and version. Build information does not
 establish which dependencies were direct. Module checksums come from `h1:`
 records, not the executable. Each module keeps its own layer of origin.
 
-Rust streams each executable, retaining the first 4 KiB for ELF headers and
-at most 8 MiB from the build marker through the section names and end of file.
-Unsupported layouts, unversioned or pseudo-version main modules, replacements,
-quoted build settings and ambiguous module identities require Trivy. Rust
-does not try to recover versions from linker flags or symbols.
+If the main module has no version or a pseudo-version, Rust looks for one in
+the recorded `-ldflags`, with Trivy's parsing and priorities. Trivy then
+tries the symbol table. Rust only checks that no symbol could supply a
+version, and leaves the image to Trivy if one could.
+
+Rust streams each executable once, retaining the first 4 KiB for ELF headers,
+the section names and build record, and up to 64 KiB before a section table at
+the end of the file. Section names elsewhere before that table, replacements
+with local paths, escaped linker flags and ambiguous module identities
+require Trivy.
 
 Each manifest or Go build information section is limited to 1 MiB. The
 language readers share a 16 MiB archive budget with the RPM database and
@@ -2192,12 +2204,12 @@ order: Go binaries by path, then Node.js, then Python.
 - Installed `node-pkg` and `python-pkg` libraries must be direct children of
   the image root with no outgoing edges. Each needs a matching package URL,
   file hash and distinct install path. Node.js requires a matching package ID,
-  plain `X.Y.Z` version and `package.json` path. Python requires a numeric
-  release and matching `.dist-info/METADATA` path. The report keeps the
-  original name and each installation, sorting by name, version string and
+  version and `package.json` path. Python requires a numeric release and
+  matching `.dist-info/METADATA` path. The report keeps the component's name
+  and each installation, sorting by name, version string and
   install path under `Node.js` or `Python` after `OS Packages`.
 - Each `gobinary` application must have a distinct relative binary path and
-  one main module. The saved graph assigns each module to its binary. Licence
+  at least one module. The saved graph assigns each module to its binary. Licence
   rows use that binary's path as the target and sort by module name and
   version string. Missing, cyclic, shared or unowned module references keep
   the whole check on Trivy. A module without a licence declaration contributes

@@ -65,7 +65,8 @@ def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False):
     return blobs
 
 
-def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', go='go1.24.6'):
+def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', go='go1.24.6', kind=2,
+              text=None, layout='', symbol=None):
     def string(data):
         n = len(data)
         return (bytes([n]) if n < 128 else bytes([n % 128 + 128, n >> 7])) + data
@@ -73,17 +74,46 @@ def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', g
     module = ('path\texample.org/tool/cmd\n'
               f'mod\texample.org/tool\t{version}\t\n'
               f'dep\texample.org/lib\t{dependency}\th1:' + 'A' * 43 + '=\n' + extra).encode()
+    if text is not None:
+        module = text.encode()
     record = (b'\xff Go buildinf:\x08\x02' + bytes(16) + string(go.encode()) +
               string(bytes.fromhex('3077af0c9274080241e1c107e6d618e6') + module +
                      bytes.fromhex('f932433186182072008242104116d8f2')))
-    names = b'\0.go.buildinfo\0.shstrtab\0'
-    offset = 4096
-    header = struct.pack('<16sHHIQQQIHHHHHH', b'\x7fELF\x02\x01\x01', 2, machine, 1, 0, 64, 120,
-                         0, 64, 56, 1, 64, 3, 2)
-    segment = struct.pack('<IIQQQQQQ', 1, 6, offset, offset, offset, len(record), len(record), 4096)
-    info = struct.pack('<IIQQQQIIQQ', 1, 1, 3, offset, offset, len(record), 0, 0, 16, 0)
-    strings = struct.pack('<IIQQQQIIQQ', 15, 3, 0, 0, offset + len(record), len(names), 0, 0, 1, 0)
-    return (header + segment + bytes(64) + info + strings).ljust(offset, b'\0') + record + names
+    names = b'\0.go.buildinfo\0.shstrtab\0.symtab\0.strtab\0.rodata\0'
+    # Internal Go linkers put the section table first, and older ones the names before the record.
+    # Other linkers put both last.
+    value = b'v9.8.7'
+    text_at, early, offset = 8192, 12288, 16384
+    after = offset + len(record)
+    symbols = b'\0' + (symbol or 'main.other').encode() + b'\0'
+    symtab = bytes(24) + struct.pack('<IBBHQQ', 1, 1, 0, 5, text_at, len(value))
+    parts = {offset: record, text_at: value}
+    if symbol:
+        parts[after] = symtab
+        parts[after + len(symtab)] = symbols
+        after += len(symtab) + len(symbols)
+    at = early if layout == 'early' else after + (3 << 20 if layout == 'late' else 0)
+    parts[at] = names
+    table = at + len(names) if layout in ('late', 'end') else 120
+    link = (after - len(symbols) - len(symtab), after - len(symbols)) if symbol else (0, 0)
+    section = lambda name, kind, addr, at, size, link=0, info=0, entry=0, flags=0: struct.pack(
+        '<IIQQQQIIQQ', name, kind, flags, addr, at, size, link, info, 1, entry)
+    sections = (bytes(64) + section(1, 1, offset, offset, len(record)) + section(15, 3, 0, at, len(names)) +
+                (section(25, 2, 0, link[0], len(symtab), 4, 1, 24) + section(33, 3, 0, link[1], len(symbols))
+                 if symbol else section(41, 1, 0, text_at, 32, flags=0x800) * 2) +
+                section(41, 1, text_at, text_at, len(value)))
+    parts[table] = sections
+    header = struct.pack('<16sHHIQQQIHHHHHH', b'\x7fELF\x02\x01\x01', kind, machine, 1, 0, 64, table,
+                         0, 64, 56, 1, 64, 6, 2)
+    parts[0] = header + struct.pack('<IIQQQQQQ', 1, 6, offset, offset, offset, len(record), len(record), 4096)
+    data = bytearray(max(k + len(v) for k, v in parts.items()))
+    for k, v in parts.items():
+        data[k:k + len(v)] = v
+    return bytes(data)
+
+
+def go_module(version, *lines):
+    return f'path\texample.org/tool\n\nmod\texample.org/tool\t{version}\t\n' + ''.join(f'{l}\n' for l in lines)
 
 
 def rpm_header(name, vendor, dependency=None, *, epoch=2):
@@ -191,6 +221,8 @@ CASES = {
     "debian": ([DEBIAN, UPPER], True),
     "ubuntu": ([UBUNTU], True),
     "alpine": ([ALPINE], True),
+    "alpine-virtual": ([{**ALPINE, "lib/apk/db/installed": ALPINE["lib/apk/db/installed"] +
+                         "P:devtools\nV:20230823.115957\nA:noarch\nD:musl\n\nP:openssl\nV:3.1.0-r0\nA:noarch\n\n"}], True),
     "node": ([DEBIAN, {
         "usr/lib/node_modules/@scope/x/package.json": '{"name":"@scope/x","version":"1.0.0","license":"MIT"}',
         "usr/lib/node_modules/y/package.json": '{"name":"y","version":"2.0.0"}',
@@ -232,6 +264,24 @@ CASES = {
         "lib/pkg-1.dist-info/METADATA": "Name: pkg\nVersion: 1\nLicense-File: COPYING\n",
         "lib/pkg-1.dist-info/COPYING": "unknown",
     }], False),
+    "python-moved-licence": ([DEBIAN, {
+        "lib/pkg-1.dist-info/METADATA": "Name: pkg\nVersion: 1\nLicense-File: LICENSE\n",
+        "lib/pkg-1.dist-info/licenses/LICENSE": "MIT License",
+        "lib/Jinja2-2.0.dist-info/METADATA": (b"Name: Jinja2\nVersion: 2.0\nLicense: BSD\n", 0o755),
+    }], True),
+    "node-shapes": ([DEBIAN, {
+        "a/package.json": '{"name":"JSONStream","version":"1.3.5","license":"(MIT OR Apache-2.0)","main":1,"main":2}',
+        "b/package.json": (b'{"name":"lodash","version":"4.17.0","license":{"type":"MIT","url":"x"}}', 0o755),
+        "c/package.json": '{"name":"lodash","version":"4.0.0-rc.1","license":[{"type":"MIT"},{"type":"ISC"}]}',
+        "d/package.json": '{"name":"@Scope/Pkg","version":"1.0.0-beta.2","license":["MIT"]}',
+        "e/package.json": '{"name":"x","version":"1.0.0","dependencies":["y"]}',
+        "f/package.json": '{"name":"not valid","version":"1.0.0"}',
+        "g/package.json": '{"typings":"../typings.d.ts"}',
+        "h/package.json": '{"name":"h","version":"1.0.0","workspaces":{"packages":["a"]},"license":7}',
+        "i/package.json": '{"name":"i","version":"","private":true}',
+        "package.json": '{"name":"root","version":"1.0.0"}',
+    }], True),
+    "node-build": ([DEBIAN, {"package.json": '{"name":"@Scope/Pkg","version":"1.0.0-beta.2+build.5"}'}], True),
     "node-ambiguous": ([DEBIAN, {
         "app/package.json": '{"name":"app","version":"1.0.0","Version":"2.0.0"}',
     }], False),
@@ -259,13 +309,33 @@ CASES = {
                          ALPINE["lib/apk/db/installed"].replace("3.1.4-r1", "3.1.4-r10071")}], True),
     "seal": ([{**DEBIAN, "var/lib/dpkg/status": dpkg(
         ("apt", "2.6.1", ""), ("seal-openssl", "3.0.9-1", "Source: openssl\n"))}], True),
-    "go-devel": ([ALPINE, {"bin/app": (go_binary('(devel)'), 0o755)}], False),
+    "go-shapes": ([DEBIAN, {
+        "bin/early": (go_binary(layout='early', symbol='main.version.str'), 0o755),
+        "bin/late": (go_binary('(devel)', layout='late', kind=3), 0o755),
+        "bin/end": (go_binary(layout='end'), 0o755),
+        "bin/plain": (go_binary(text=''), 0o755),
+        "bin/tests": (go_binary(text='path\tcommand-line-arguments\ndep\tgolang.org/x/net\tv0.1.0\t\n'
+                                     'dep\texample.org/tool\t(devel)\t\n'), 0o755),
+        "bin/devel": (go_binary('(devel)', symbol='main.build.str', go='go1.20.1 X:boringcrypto'), 0o755),
+        "bin/linked": (go_binary(text=go_module(
+            '(devel)', 'dep\tgolang.org/x/net\tv0.7.0', '=>\tgit.sr.ht/~demo/net\tv0.1.0\t',
+            'dep\tgithub.com/docker/docker\tv20.10.21+incompatible\t',
+            'build\t-ldflags="-s -w -X \\"main.Version=1.21.11\\" -extldflags \'-static -Wl,-z\'"')), 0o755),
+        "bin/pseudo": (go_binary(text=go_module(
+            'v0.0.0-20240101000000-abcdefabcdef', 'build\t-ldflags="-X example.org/tool/internal.Version=v2.0.0"')), 0o755),
+        "bin/unlinked": (go_binary(text=go_module(
+            'v0.0.0-20240101000000-abcdefabcdef', 'build\t-ldflags="-X main.a=1 -X main.version=dev"')), 0o755),
+    }], True),
+    "go-symbol": ([ALPINE, {"bin/app": (go_binary('(devel)', symbol='main.version.str'), 0o755)}], False),
+    "go-local": ([ALPINE, {"bin/app": (go_binary(text=go_module(
+        'v1.0.0', 'dep\texample.org/api\tv1.0.0', '=>\t./api\t(devel)\t')), 0o755)}], False),
     "go-unmapped": ([ALPINE, {"bin/app": (go_binary().replace(b".go.buildinfo", b".xx.buildinfo"), 0o755)}], False),
 }
 
 
-# Trivy still checks these inventories: it has no Fedora driver and reads supplier builds from other feeds.
-RECHECKED = {'rpm', 'root-io', 'root-io-alpine', 'seal'}
+# Trivy still checks these inventories: it has no Fedora driver, reads supplier builds from other feeds
+# and compares npm build metadata.
+RECHECKED = {'rpm', 'node-build', 'root-io', 'root-io-alpine', 'seal'}
 
 
 def bom(path):
@@ -423,7 +493,8 @@ def main():
             'oci-rpm': ('rpm', dict(oci=True, zstd=True)),
             'oci-go': ('go', dict(oci=True, zstd=True)),
             'oci-go-layers': ('go-layers', dict(oci=True)),
-            'oci-go-devel': ('go-devel', dict(oci=True)),
+            'oci-go-shapes': ('go-shapes', dict(oci=True)),
+            'oci-go-symbol': ('go-symbol', dict(oci=True)),
         })
         for name, (case, options) in cases.items():
             layers, native = CASES[case]
@@ -470,7 +541,16 @@ def main():
                         ('Jinja2', 'lib/Jinja2-2.0.dist-info/METADATA'),
                         ('stdlib', 'bin/a'), ('stdlib', 'bin/z')} <= vulns
                 assert not any(file == 'opt/d/package.json' for _, file in vulns)
-            if name in ('rocky', 'alma', 'go', 'libraries', 'root-io', 'seal'):
+            if name == 'go-shapes':
+                versions = {c['name']: c.get('version') for c in bom(a / 'sbom.cdx.json')[0]
+                            if c['bom-ref'].endswith((':bin/linked', ':bin/late'))}
+                assert versions['example.org/tool'] in (None, '1.21.11')
+                assert versions['git.sr.ht/~demo/net'] == 'v0.1.0'
+            if name == 'alpine-virtual':
+                vulns = [f for f in report['findings'] if f['scope'].startswith('image:') and f['package'] == 'openssl']
+                assert vulns and {f['installed_version'] for f in vulns} == {'3.1.0-r0'}
+            if name in ('rocky', 'alma', 'alpine-virtual', 'go', 'go-shapes', 'node-shapes', 'node-build', 'python-moved-licence',
+                        'libraries', 'root-io', 'seal'):
                 saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
                 saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=matched)
             if name in ('debian', 'alpine', 'node', 'rpm'):

@@ -9,13 +9,15 @@ use crate::upgrade::advisories::{self, Detail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    borrow::Cow,
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     time::Instant,
 };
 
 pub(super) struct Library<'a> {
-    pub name: &'a str,
+    pub name: Cow<'a, str>,
+    /// Empty when Trivy can't tell a Go main module's version.
     pub version: &'a str,
     /// Empty for Go modules, whose target is the binary.
     pub path: &'a str,
@@ -27,7 +29,9 @@ pub(super) type Applications<'a> = BTreeMap<(&'static str, &'a str), Vec<Library
 
 pub(super) fn sort(apps: &mut Applications) {
     for libs in apps.values_mut() {
-        libs.sort_unstable_by_key(|pkg| (pkg.name, pkg.version, pkg.path));
+        libs.sort_unstable_by(|a, b| {
+            (&a.name, a.version, a.path).cmp(&(&b.name, b.version, b.path))
+        });
     }
 }
 
@@ -36,7 +40,7 @@ fn applications<'a>(inventory: &'a Inventory, licenses: &[Vec<String>]) -> Appli
     let mut apps = Applications::new();
     let mut licenses = licenses.iter().skip(inventory.packages.len());
     for (path, group) in &inventory.libraries {
-        let kind = library_type(path, group);
+        let kind = library_type(path);
         let (target, path) = match kind {
             "python-pkg" => ("Python", path.as_str()),
             "node-pkg" => ("Node.js", path.as_str()),
@@ -49,7 +53,7 @@ fn applications<'a>(inventory: &'a Inventory, licenses: &[Vec<String>]) -> Appli
                     .iter()
                     .zip(licenses.by_ref())
                     .map(|(pkg, names)| Library {
-                        name: &pkg.name,
+                        name: Cow::Borrowed(&pkg.name),
                         version: &pkg.version,
                         path,
                         licenses: names.clone(),
@@ -397,7 +401,7 @@ pub(super) fn archive(
         applications: apps
             .iter()
             .map(|((_, target), libs)| {
-                let rows = classified(libs.iter().map(|l| (l.name, l.licenses.as_slice())))?;
+                let rows = classified(libs.iter().map(|l| (&*l.name, l.licenses.as_slice())))?;
                 Some((target.to_string(), rows))
             })
             .collect::<Option<_>>()?,
@@ -422,7 +426,8 @@ pub(super) fn rows(
     )?];
     if !apps.is_empty() {
         let apps = apps.iter().map(|(&(kind, target), libs)| {
-            let packages = libs.iter().map(|l| (l.name, l.version, l.path));
+            let versioned = libs.iter().filter(|l| !l.version.is_empty());
+            let packages = versioned.map(|l| (&*l.name, l.version, l.path));
             (kind, target, packages)
         });
         rows.extend(crate::deps::installed(ctx, apps, deadline)?);
