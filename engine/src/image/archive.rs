@@ -1,6 +1,6 @@
 //! Docker and OCI image archives as `trivy image --input` reads them through
 //! go-containerregistry, and layer tars as Trivy's `walker.LayerTar` walks them.
-mod oci;
+pub(super) mod oci;
 
 use crate::Hashed;
 pub(crate) use oci::layout;
@@ -233,7 +233,12 @@ pub(super) struct Image {
     pub tags: Vec<String>,
     pub diff_ids: Vec<String>,
     blobs: Vec<Blob>,
-    outer: Outer,
+    source: Source,
+}
+
+enum Source {
+    Archive(Outer),
+    Registry(std::path::PathBuf, Vec<u64>),
 }
 
 struct Blob {
@@ -351,7 +356,7 @@ impl Outer {
     }
 }
 
-fn sha256(data: &[u8]) -> String {
+pub(super) fn sha256(data: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(data))
 }
 
@@ -422,6 +427,16 @@ pub(super) fn open(path: &std::path::Path) -> Option<Image> {
         let layout = oci::parse(&mut outer)?;
         (layout.id, layout.config, layout.layers, Vec::new())
     };
+    image(id, config, blobs, tags, Source::Archive(outer))
+}
+
+fn image(
+    id: String,
+    config: serde_json::Value,
+    blobs: Vec<Blob>,
+    tags: Vec<String>,
+    source: Source,
+) -> Option<Image> {
     let diff_ids: Vec<String> = config["rootfs"]["diff_ids"]
         .as_array()?
         .iter()
@@ -441,18 +456,19 @@ pub(super) fn open(path: &std::path::Path) -> Option<Image> {
         tags,
         diff_ids,
         blobs,
-        outer,
+        source,
     })
 }
 
 impl Image {
     pub(super) fn read_order(&self) -> Vec<usize> {
         let mut order: Vec<_> = (1..self.blobs.len()).rev().collect();
-        order.sort_by_key(|&i| {
-            self.outer
+        order.sort_by_key(|&i| match &self.source {
+            Source::Archive(outer) => outer
                 .entries
                 .get(&self.blobs[i].name)
-                .map(|&(_, size)| size)
+                .map(|&(_, size)| size),
+            Source::Registry(_, sizes) => sizes.get(i).copied(),
         });
         order.push(0);
         order
@@ -466,7 +482,17 @@ impl Image {
         visit: impl FnOnce(&mut dyn BufRead) -> Option<R>,
     ) -> Result<(String, u64, R), &'static str> {
         let layer = self.blobs.get(index).ok_or("archive")?;
-        let &(at, size) = self.outer.entries.get(&layer.name).ok_or("archive")?;
+        let mut blob;
+        let (file, at, size) = match &mut self.source {
+            Source::Archive(outer) => {
+                let &(at, size) = outer.entries.get(&layer.name).ok_or("archive")?;
+                (&mut outer.file, at, size)
+            }
+            Source::Registry(root, sizes) => {
+                blob = crate::regular_file(&root.join(&layer.name)).map_err(|_| "archive")?;
+                (&mut blob, 0, sizes[index])
+            }
+        };
         let checked = |digest: String, total, result| {
             if layer.encoding.is_some() && !oci::matches(&layer.name, &digest) {
                 return Err("archive");
@@ -476,7 +502,6 @@ impl Image {
         if Instant::now() >= deadline {
             return Err("limit");
         }
-        let file = &mut self.outer.file;
         file.seek(SeekFrom::Start(at)).map_err(|_| "archive")?;
         let mut magic = [0u8; 4];
         file.take(size)
@@ -661,11 +686,14 @@ mod tests {
                     encoding: None,
                 })
                 .collect(),
-            outer: Outer { file, entries },
+            source: Source::Archive(Outer { file, entries }),
         };
         let deadline = Instant::now() + std::time::Duration::from_secs(30);
         let budget = tar.len() as u64;
-        let file = &mut image.outer.file;
+        let Source::Archive(outer) = &mut image.source else {
+            unreachable!()
+        };
+        let file = &mut outer.file;
         assert!(Image::whole(file, 0, single.len() as u64, budget).is_some());
         assert!(Image::whole(file, single.len() as u64, multi.len() as u64, budget).is_none());
         let read = |r: &mut dyn BufRead| {
@@ -695,18 +723,21 @@ mod tests {
                 "limit"
             );
         }
-        image.outer.entries.get_mut("4").unwrap().1 -= 1;
+        let Source::Archive(outer) = &mut image.source else {
+            unreachable!()
+        };
+        outer.entries.get_mut("4").unwrap().1 -= 1;
         assert!(image.layer(4, budget, deadline, read).is_err());
 
         // Produced by libzstd with a checksum and no declared content size.
         let mut frame = *b"\x28\xb5\x2f\xfd\x04\x58\x39\x00\x00archive\xed\x1d\xd8\x25";
         let mut decode = |bytes: &[u8]| {
-            image.outer.file.rewind().unwrap();
-            image.outer.file.write_all(bytes).unwrap();
-            image
-                .outer
-                .entries
-                .insert("3".into(), (0, bytes.len() as u64));
+            let Source::Archive(outer) = &mut image.source else {
+                unreachable!()
+            };
+            outer.file.rewind().unwrap();
+            outer.file.write_all(bytes).unwrap();
+            outer.entries.insert("3".into(), (0, bytes.len() as u64));
             image.layer(3, budget, deadline, |_| Some(()))
         };
         assert_eq!(decode(&frame), Ok((sha256(&frame), 7, ())));

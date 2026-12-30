@@ -600,8 +600,9 @@ paikata web http://127.0.0.1:8081 --zap-report fixtures/json/web.json --out impo
   incomplete, not clean.
 - `image` inventories the image once, then checks the inventory. Prefer
   `registry/repository@sha256:…` over mutable tags. Tags are accepted as given.
-  `--archive` reads an image tar instead of contacting a registry. With cached
-  databases, Rust handles supported Debian, Ubuntu and Alpine archives in one pass
+  Rust can [pull supported images over HTTPS](#registry-images). `--archive`
+  reads an image tar instead. With cached databases, Rust handles supported
+  Debian, Ubuntu and Alpine archives in one pass
   ([native image checks](#native-image-checks)).
 - `sbom` on a directory generates an inventory. On a CycloneDX JSON file it
   rechecks packages, licences and lifecycle **without source or image access**.
@@ -2048,7 +2049,7 @@ the original archive name in the inventory. This fallback uses a fresh in-memory
 Trivy layer cache unless `TRIVY_CACHE_BACKEND` is set: recompression can
 change the blob digest without changing Trivy's cache key.
 
-Registry and daemon images still use Trivy. For archives, the `image` fallback
+For archives and [native registry pulls](#registry-images), the `image` fallback
 metric records why Rust handed inventory generation to Trivy, not whether
 `trivy sbom` ran. Examples include duplicate outer file names, other
 distributions, files another analyzer would read (unsupported `package.json`
@@ -2072,6 +2073,48 @@ with a maximum 64 MiB decoder window. OCI layer blobs are also limited to
 2 GiB in total before expansion. See [archive measurements](tests/small-jobs.md#native-image-archives)
 and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives), including
 [streaming and fallback timings](tests/small-jobs.md#streaming-and-fallback).
+
+### Registry images
+
+`paikata image` can pull Docker schema 2 and OCI images [in Rust](engine/src/image/registry.rs).
+It uses HTTPS and the system trust roots, or `SSL_CERT_FILE` for a custom
+PEM bundle. An unqualified name uses Docker Hub and an omitted tag means
+`latest`. `--offline` never uses this client: a reference goes to the local
+Docker daemon through Trivy. Use `--archive` to avoid both.
+
+Paikata preserves the default search order. It leaves resolution to Trivy
+when it detects a local daemon socket or connection settings, a Docker or
+Podman credential store, a proxy, a cloud credential provider or custom
+Trivy settings. `TRIVY_IMAGE_SRC=remote` explicitly bypasses local daemons.
+Other source orders, custom platforms and registries such as Quay, GitLab.com
+and registry.k8s.io that use other issuers or redirects stay with Trivy.
+
+Use credentials only with trusted references. The client supports anonymous
+pulls, one `TRIVY_USERNAME`/`TRIVY_PASSWORD` pair and `TRIVY_REGISTRY_TOKEN`.
+It responds to Basic or Bearer challenges and requests only `pull` for the
+named repository. The token issuer must be on the registry origin, or
+`auth.docker.io` for Docker Hub. Blob downloads allow one HTTPS redirect on
+the same origin or to specific Docker Hub and GHCR download hosts, without
+forwarding authorization. The client never follows arbitrary token realms,
+manifest redirects or external descriptor URLs.
+
+The pull follows up to four indexes, selecting the first Linux amd64 entry
+(or an entry without a platform) like pinned Trivy. The inventory keeps the
+**top-level** digest, even when the selected manifest has a different one.
+A supplied digest pins the response bytes; a tag only records what the
+registry served. Neither is signature verification. Indexes and manifests
+are capped at 1 MiB each, the config at 8 MiB and the 256 layers at 2 GiB
+combined before expansion. The pull and inventory share a deadline of at
+most 600 seconds. Descriptor sizes and SHA-256 digests are checked before
+using downloaded blobs. A TLS, authentication, integrity or unsupported
+response error leaves the inventory incomplete, without retrying the tag.
+
+The same package reader handles archives and registry layers. If it declines
+an image, Trivy reads the verified, temporary OCI directory, not the remote
+reference. Each scan gets fresh storage. The scanner never executes files
+from the image. Online scans still check the inventory with `trivy sbom`
+and OSV; skipping `trivy image` does not skip advisory updates. See the
+[loopback comparisons](tests/small-jobs.md#registry-image-pulls).
 
 ### Saved image inventories
 

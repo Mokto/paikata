@@ -85,6 +85,9 @@ fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value>
         .current_dir(root)
         .args(args)
         .args(["--out", name, "--target", "fixture"]);
+    if args.first() == Some(&"image") {
+        cmd.env("TRIVY_BIN", root.join("trivy"));
+    }
     let output = cmd.output().unwrap();
     assert_eq!(
         output.status.code(),

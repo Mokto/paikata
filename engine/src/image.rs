@@ -8,6 +8,7 @@ pub(crate) mod licensing;
 mod node;
 mod os;
 mod python;
+mod registry;
 mod rpm;
 mod saved;
 mod versions;
@@ -48,9 +49,23 @@ pub(crate) fn check(ctx: &Context, sbom: &std::path::Path) -> Result<Native, &'s
             archive::open(std::path::Path::new(&ctx.input))
         })
         .ok_or("archive")?;
+    inventory(ctx, &mut image, Some(sbom), deadline)
+}
+
+pub(crate) fn remote(ctx: &Context) -> anyhow::Result<Option<Value>> {
+    let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+    registry::pull(ctx, deadline)
+}
+
+fn inventory(
+    ctx: &Context,
+    image: &mut archive::Image,
+    sbom: Option<&std::path::Path>,
+    deadline: Instant,
+) -> Result<Native, &'static str> {
     let inventory = ctx
         .cli
-        .timed("image_packages", || os::inventory(&mut image, deadline))
+        .timed("image_packages", || os::inventory(image, deadline))
         .map_err(|r| {
             if Instant::now() >= deadline {
                 "limit"
@@ -62,7 +77,10 @@ pub(crate) fn check(ctx: &Context, sbom: &std::path::Path) -> Result<Native, &'s
         return Err("limit");
     }
     let (choices, names) = encode::licenses(&inventory).ok_or("license")?;
-    let rows = if inventory.libraries.is_empty() && !rpm::family(&inventory.os.family) {
+    let rows = if let Some(sbom) = sbom
+        && inventory.libraries.is_empty()
+        && !rpm::family(&inventory.os.family)
+    {
         let target = sbom.to_str().ok_or("inventory")?;
         let rows = ctx
             .cli
@@ -74,7 +92,7 @@ pub(crate) fn check(ctx: &Context, sbom: &std::path::Path) -> Result<Native, &'s
     } else {
         None
     };
-    let bom = encode::bom(&image, &inventory, &choices, &ctx.input).ok_or("inventory")?;
+    let bom = encode::bom(image, &inventory, &choices, &ctx.input).ok_or("inventory")?;
     if Instant::now() >= deadline {
         return Err("limit");
     }
