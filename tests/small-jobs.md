@@ -6242,6 +6242,55 @@ The 27 variants and outline's Dockerfile each gave identical JSON and SARIF
 natively and with forced Trivy, as did full scans of outline, jasmine and
 brakeman, which no longer report a configuration fallback.
 
+## Registry image pulls
+
+The [registry test](registry.py) serves synthetic blobs over loopback HTTPS.
+It compares against pinned Trivy, not a second copy of the Rust parser. A tag,
+an index digest, a manifest digest, Docker schema 2 with gzip and a repeated
+layer agree on root identity, properties, package components and dependency
+edges. The index puts other platforms before Linux amd64. The repeated-layer
+case checks that Trivy reads the temporary directory and never resolves the
+tag again. Failed TLS, corrupt manifests and blobs, an untrusted token issuer
+and a plaintext redirect must not produce an inventory. `--offline` makes
+no registry request. No public registry or real credentials were used.
+
+In a separate loopback comparison, all four image scans stopped launching
+`trivy image` and still launched `trivy sbom`. The three OS-only fixtures
+saved 6–43 ms of wall time by paired median. The Node.js fixture **cost
+299 ms more**. Negative savings mean regressions.
+
+| Synthetic image | Findings | Wall ms before → after | Wall saved ms | CPU saved ms | Peak RSS saved MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Alpine 3.19 | 17 | 200 → 168 | 43.4 | 100.8 | 4.8 | 9/10 |
+| Debian 12 | 66 | 165 → 152 | 6.4 | 56.9 | 5.3 | 8/10 |
+| Ubuntu 22.04 | 164 | 150 → 137 | 12.8 | 49.0 | 3.2 | 10/10 |
+| Alpine plus an installed Node.js package | 18 | 6,271 → 6,553 | −299.3 | −341.8 | −1.2 | 2/10 |
+
+Each pair alternated `c6c3c03` and `97df4fc` in one 4 GiB Linux arm64
+container. The registry served the same gzip layer over TLS after a Bearer
+exchange. Fresh CLI processes used the same mounted advisory snapshots,
+with wrappers disabling downloads, an in-memory Trivy cache and fixed
+lifecycle replies. Timing included the scan and its children, not registry
+or container startup. RSS is the largest process peak from `wait4`, not
+cgroup memory. The two wall medians are separate; savings are medians of
+paired differences. Host load averages were 26 and 24 at the endpoints.
+All 40 pairs had complete scopes, byte-identical JSON and SARIF and matching
+normalized inventories. These small fixtures don't estimate performance
+on real networks, large layers or warm workers.
+
+Six further Node.js pairs with `--metrics` did not reproduce a consistent
+slowdown: three were faster, three slower. The `sbom` stage (pull and
+inventory) saved 79 ms by paired median. The dominant `osv_inventory` stage
+had separate medians of 9,135 and 8,465 ms, compared with 185 and 101 ms for
+`sbom`. That run can't explain the earlier uninstrumented regression or
+establish an end-to-end speedup for language packages.
+
+The 35 standard source snapshots still avoided Trivy on all ordinary scans.
+All 35 normalized CycloneDX graphs and 207/210 JSON and SARIF pairs matched
+`c6c3c03`. The remaining pairs were `marked`'s forced scan and both rechecks
+of that forced inventory. Both builds reproduced both original variants in
+20 further forced scans each. Only dependency paths and remediation varied.
+
 ## Native image archives
 
 `paikata image --archive` now inventories and checks Debian, Ubuntu and
