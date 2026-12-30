@@ -7,7 +7,8 @@ mod other;
 mod python;
 mod sbom;
 
-use super::{Entry, Extracted, Output, Package, Source};
+use super::{Entry, Output, Package, Source};
+use crate::Reason;
 use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -196,43 +197,60 @@ fn reader(path: &Path, name: &str) -> Option<Reader> {
     })
 }
 
-/// Every package in the tree and the files that couldn't be read completely, or `None` when only
-/// OSV-Scanner can read it.
-pub(super) fn source(root: &Path, deadline: Instant) -> Option<(Output, BTreeSet<String>)> {
-    // OSV-Scanner matches system package databases by their path from the filesystem root.
-    if root.canonicalize().ok()? == Path::new("/") {
-        return None;
+/// Every package in the tree, the files and folders that couldn't be read completely, and any other
+/// reason that the list is incomplete.
+pub(super) fn source(
+    root: &Path,
+    deadline: Instant,
+) -> (Output, BTreeSet<String>, BTreeSet<Reason>) {
+    let mut unread = BTreeSet::new();
+    let mut problems = BTreeSet::new();
+    // The package databases of an installed system aren't read.
+    if root.canonicalize().is_ok_and(|root| root == Path::new("/")) {
+        problems.insert(Reason::UnsupportedInput);
     }
     let mut files = Vec::new();
     let mut dirs = vec![root.to_owned()];
     while let Some(dir) = dirs.pop() {
-        for entry in std::fs::read_dir(dir).ok()? {
-            if Instant::now() >= deadline {
-                return None;
-            }
-            let entry = entry.ok()?;
-            let kind = entry.file_type().ok()?;
-            if kind.is_dir() {
-                dirs.push(entry.path());
-            } else if kind.is_file()
-                && let Some(name) = entry.file_name().to_str()
-            {
+        if Instant::now() >= deadline {
+            problems.insert(Reason::Timeout);
+            break;
+        }
+        let mut list = || -> std::io::Result<()> {
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                let kind = entry.file_type()?;
                 let path = entry.path();
-                let rel = path.strip_prefix(root).ok()?;
-                if let Some(read) = reader(rel, name) {
-                    rel.to_str()?;
+                if kind.is_dir() {
+                    dirs.push(path);
+                } else if kind.is_file()
+                    && let Some(name) = entry.file_name().to_str()
+                    && let Ok(rel) = path.strip_prefix(root)
+                    && let Some(read) = reader(rel, name)
+                {
                     files.push((rel.to_owned(), read));
                 }
             }
+            Ok(())
+        };
+        if list().is_err() {
+            match dir.strip_prefix(root).ok().and_then(Path::to_str) {
+                Some(dir) if !dir.is_empty() => unread.insert(dir.to_owned()),
+                _ => problems.insert(Reason::ExtractionFailed),
+            };
         }
     }
     files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let mut sources = BTreeMap::<PathBuf, Vec<Entry>>::new();
-    let mut unread = BTreeSet::new();
+    let mut sources = BTreeMap::<String, Vec<Entry>>::new();
     for (path, reader) in files {
         if Instant::now() >= deadline {
-            return None;
+            problems.insert(Reason::Timeout);
+            break;
         }
+        let Some(name) = path.to_str() else {
+            problems.insert(Reason::ExtractionFailed);
+            continue;
+        };
         let rows = read(root, &path).and_then(|text| {
             let path = &path;
             reader(&Input { root, path, text })
@@ -242,21 +260,26 @@ pub(super) fn source(root: &Path, deadline: Instant) -> Option<(Output, BTreeSet
             incomplete: true,
         });
         if rows.incomplete {
-            unread.insert(path.to_str()?.to_owned());
+            unread.insert(name.to_owned());
         }
         for found in rows.packages {
-            let file = found.file.clone().unwrap_or_else(|| path.clone());
-            sources.entry(file).or_default().push(found.into());
+            let file = found.file.as_ref().map_or(Some(name), |file| file.to_str());
+            match file {
+                Some(file) => sources
+                    .entry(file.to_owned())
+                    .or_default()
+                    .push(found.into()),
+                None => {
+                    problems.insert(Reason::ExtractionFailed);
+                }
+            }
         }
     }
     let results = sources
         .into_iter()
-        .map(|(path, packages)| Source {
-            source: json!({"path": path.to_str()}),
-            packages,
-        })
+        .map(|(path, packages)| Source { path, packages })
         .collect();
-    Some((Output { results }, unread))
+    (Output { results }, unread, problems)
 }
 
 impl From<Found> for Entry {
@@ -271,10 +294,8 @@ impl From<Found> for Entry {
             crates_io,
             ..
         } = found;
-        let mut purl = None;
         if ecosystem == "PyPI" {
             name = PYPI.replace_all(&name, "-").to_lowercase();
-            purl = Some(format!("pkg:pypi/{name}"));
         }
         // OSV-Scanner prepends a mixed-case Maven group in lower case.
         if ecosystem == "Maven"
@@ -286,22 +307,13 @@ impl From<Found> for Entry {
         Self {
             // OSV-Scanner doesn't look up a package pinned to a short commit.
             pending: !local && !(1..40).contains(&commit.len()),
-            package: Extracted {
-                key: Package {
-                    ecosystem,
-                    name,
-                    version,
-                },
-                purl,
-                commit: (!commit.is_empty()).then_some(commit),
+            key: Package {
+                ecosystem,
+                name,
+                version,
             },
-            dependency_groups: if crates_io {
-                vec!["paikata:crates.io".into()]
-            } else {
-                Vec::new()
-            },
-            groups: Vec::new(),
-            vulnerabilities: Vec::new(),
+            commit: (!commit.is_empty()).then_some(commit),
+            crates_io,
         }
     }
 }
@@ -390,22 +402,45 @@ mod tests {
             std::fs::write(root.join(path), text).unwrap();
         }
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        let (output, unread) = source(&root, deadline).unwrap();
+        let (output, unread, problems) = source(&root, deadline);
+        assert!(problems.is_empty(), "{problems:?}");
         let mut rows = Vec::new();
         for source in output.results {
-            let path = source.source["path"].as_str().unwrap();
+            let path = source.path;
             for entry in source.packages {
                 let Package {
                     ecosystem,
                     name,
                     version,
-                } = entry.package.key;
+                } = entry.key;
                 let pending = if entry.pending { "" } else { " local" };
                 rows.push(format!("{path} {ecosystem} {name} {version}{pending}"));
             }
         }
         rows.sort();
         (rows, unread.into_iter().collect())
+    }
+
+    #[test]
+    fn unlisted_folders_and_lost_time_are_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let lock = r#"{"packages":{"node_modules/a":{"version":"1.0.0"}}}"#;
+        std::fs::write(dir.path().join("package-lock.json"), lock).unwrap();
+        let closed = dir.path().join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        let mode = |mode| std::fs::set_permissions(&closed, PermissionsExt::from_mode(mode));
+        mode(0o000).unwrap();
+        // Root lists every folder.
+        let listed = std::fs::read_dir(&closed).is_ok();
+        let now = Instant::now();
+        let (output, unread, problems) =
+            source(dir.path(), now + std::time::Duration::from_secs(60));
+        mode(0o700).unwrap();
+        assert_eq!(output.results.len(), 1);
+        assert!(listed || unread == BTreeSet::from(["closed".to_owned()]));
+        assert!(problems.is_empty());
+        assert_eq!(source(dir.path(), now).2, BTreeSet::from([Reason::Timeout]));
     }
 
     #[test]
@@ -587,29 +622,17 @@ mod tests {
     fn matches_the_reference_inventory() {
         let dir = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
         let (trees, reference) = (dir("OSV_TREES"), dir("OSV_REFERENCE"));
-        let rows = |output: Output| {
-            let mut rows = BTreeSet::new();
-            for source in output.results {
-                let path = source.source["path"].as_str().unwrap().to_owned();
-                for entry in source.packages {
-                    let mut key = entry.package.key;
-                    // Only the commit matters: no advisory lists a Git repository.
-                    if key.ecosystem == "GIT" {
-                        key.name.clear();
-                    }
-                    rows.insert(format!(
-                        "{path} {} {} {} {} {}",
-                        key.ecosystem,
-                        key.name,
-                        key.version,
-                        entry.package.commit.unwrap_or_default(),
-                        entry
-                            .dependency_groups
-                            .contains(&"paikata:crates.io".into())
-                    ));
-                }
-            }
-            rows
+        // Only the commit matters for Git: no advisory lists a repository.
+        let row = |path: &str, key: &Package, commit: &str, crates_io: bool| {
+            let name = if key.ecosystem == "GIT" {
+                ""
+            } else {
+                &key.name
+            };
+            let Package {
+                ecosystem, version, ..
+            } = key;
+            format!("{path} {ecosystem} {name} {version} {commit} {crates_io}")
         };
         let mut different = 0;
         for tree in std::fs::read_dir(&trees).unwrap() {
@@ -619,16 +642,32 @@ mod tests {
                 continue;
             };
             let json = json.replace("\"/repo/", "\"");
-            let expected = rows(serde_json::from_str(&json).unwrap());
+            let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let mut expected = BTreeSet::new();
+            for source in json["results"].as_array().unwrap() {
+                for entry in source["packages"].as_array().unwrap() {
+                    let package = &entry["package"];
+                    let groups = entry["dependency_groups"].as_array();
+                    expected.insert(row(
+                        source["source"]["path"].as_str().unwrap(),
+                        &serde_json::from_value(package.clone()).unwrap(),
+                        package["commit"].as_str().unwrap_or_default(),
+                        groups.is_some_and(|g| g.contains(&"paikata:crates.io".into())),
+                    ));
+                }
+            }
             let errors = std::fs::read_to_string(saved.join("osv.err")).unwrap();
             let start = Instant::now();
             let deadline = start + std::time::Duration::from_secs(600);
-            let Some((output, unread)) = source(&trees.join(&name), deadline) else {
-                println!("{name}: left to OSV-Scanner");
-                different += 1;
-                continue;
-            };
-            let actual = rows(output);
+            let (output, unread, problems) = source(&trees.join(&name), deadline);
+            assert!(problems.is_empty(), "{name}: {problems:?}");
+            let mut actual = BTreeSet::new();
+            for source in &output.results {
+                for entry in &source.packages {
+                    let commit = entry.commit.as_deref().unwrap_or_default();
+                    actual.insert(row(&source.path, &entry.key, commit, entry.crates_io));
+                }
+            }
             let time = start.elapsed().as_millis();
             let lost: Vec<_> = expected.difference(&actual).collect();
             let extra: Vec<_> = actual.difference(&expected).collect();

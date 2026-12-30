@@ -150,20 +150,15 @@ def check_osv_upgrades(root):
         advisory("OSV-9", {"Fixturé.Library": interval("0", "1.0.2")}, "NuGet")
     cache = root / "indexed"
     subprocess.run(["paikata", "prepare-osv-cache", root / "raw", cache], check=True)
-    probe = root / "osv-scanner"
-    probe.write_text('#!/bin/sh\necho checked >> "$CALLS"\nexec /usr/local/bin/osv-scanner "$@"\n')
-    probe.chmod(0o700)
     reports = []
-    calls = root / "osv-calls"
-    env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "CALLS": str(calls),
-           "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache)}
+    env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache)}
     cases = [("npm", name, "1.0.0", None) for name in [*names, "fixture-notice"]]
     cases.append(("nuget", "fixture.library", "1.0.0", None))
     path.write_text(json.dumps(inventory(cases)))
-    for native in (True, False):
-        out = root / f"upgrades-{native}"
+    for store in (cache, root / "raw"):
+        out = root / f"upgrades-{store.name}"
         subprocess.run(["paikata", "sbom", path, "--target", "upgrades", "--offline", "--ignore-unfixed", "--out", out],
-                       check=True, env=env if native else {**env, "OSV_SCANNER_BIN": str(probe)}, timeout=90)
+                       check=True, env={**env, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(store)}, timeout=90)
         rows = json.loads((out / "findings.json").read_bytes())
         assert not rows["failed_scopes"]
         assert {f["package"]: f.get("upgrade", {}).get("version") for f in rows["findings"]} == {
@@ -171,23 +166,18 @@ def check_osv_upgrades(root):
         first, = [f for f in rows["findings"] if f["package"] == names[0]]
         assert first["severity"] == "CRITICAL"
         assert first["ids"] == ["OSV-1", "OSV-5", "GHSA-bridge", "CVE-2025-12345", "CVE-2025-12346"]
-        if native:
-            assert not calls.exists()
-        else:
-            assert len(calls.read_text().splitlines()) > 1
         reports.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
     assert reports[0] == reports[1]
     path.write_text(json.dumps(inventory([("npm", "fixture-pre", "1.0.0-rc.1", None),
                                           ("npm", "fixture-pre", "1.0.0", None),
                                           ("pypi", "missing-archive", "1.0.0", None)])))
-    probe.write_text("#!/bin/sh\nexit 2\n")
     out = root / "mixed-failure"
     subprocess.run(["paikata", "sbom", path, "--target", "mixed", "--offline", "--out", out],
                    check=True, env=env, timeout=90)
     partial = json.loads((out / "findings.json").read_bytes())
-    assert "deps:mixed" in partial["failed_scopes"]
+    assert partial["failed_scopes"] == ["deps:mixed"]
+    assert {d["code"] for d in partial["diagnostics"]} == {"missing_advisory_data"}
     assert [(f["rule_id"], f["installed_version"]) for f in partial["findings"]] == [("OSV-6", "1.0.0-rc.1")]
-    probe.unlink()
 
 
 def check_boundaries(root):
@@ -354,10 +344,6 @@ def check_recheck_gaps(root):
     shims.mkdir()
     (shims / "trivy").write_text('#!/bin/sh\necho "$1" >> "$CALLS"\nexec /usr/local/bin/trivy "$@"\n')
     (shims / "trivy").chmod(0o700)
-    (shims / "osv-scanner").write_text(
-        '#!/bin/sh\ncase " $* " in *" --recursive "*) echo extract >> "$CALLS";; esac\n'
-        'exec /usr/local/bin/osv-scanner "$@"\n')
-    (shims / "osv-scanner").chmod(0o700)
     for name, files in [
         ("gaps", {"api/requirements.txt": "flask==2.2.2\ngunicorn\n"}),
         ("unpaired", {
@@ -462,7 +448,7 @@ snapshots:
                 subprocess.run(["paikata", mode, repo, "--offline", "--target", name, "--out", out],
                                env=env, check=True, timeout=120)
                 calls = trace.read_text().splitlines() if trace.exists() else []
-                assert "extract" not in calls and ("fs" in calls) == forced, (name, calls)
+                assert ("fs" in calls) == forced, (name, calls)
                 if name == "bun-deno" and not forced:
                     assert "sbom" not in calls, calls
                 bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/", "pkg:maven/"))
@@ -636,9 +622,6 @@ def check_uppercase_npm(root):
         "node_modules/lodash": {"version": "4.17.10"}}}, indent=2))
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     commit(repo)
-    full_osv = root / "uppercase-osv"
-    full_osv.write_text('#!/bin/sh\nunset PAIKATA_OSV_OUTPUT\nexec osv-scanner "$@"\n')
-    full_osv.chmod(0o700)
     pattern = r'paikata_job_reference_fallbacks\{check="([a-z]+)",reason="([a-z_]+)"\}'
     for mode in ("scan", "sbom"):
         outputs = []
@@ -646,7 +629,7 @@ def check_uppercase_npm(root):
             out = root / f"uppercase-{mode}-{forced}"
             env = {**os.environ}
             if forced:
-                env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN=str(full_osv))
+                env["TRIVY_BIN"] = "/usr/local/bin/trivy"
             subprocess.run(["paikata", mode, repo, "--offline", "--metrics", "--out", out],
                            env=env, check=True, timeout=120)
             reasons = re.findall(pattern, (out / "metrics.prom").read_text())
@@ -676,7 +659,7 @@ def check_uppercase_npm(root):
 
 
 def check_unpinned_requirement(root, extras=False):
-    """An unpinned requirement leaves the same gap as with the reference tools."""
+    """An unpinned requirement leaves the same gap as with Trivy."""
     repo = root / "unpinned"
     repo.mkdir()
     flask = "Flask[async,dotenv]" if extras else "Flask"
@@ -685,12 +668,8 @@ def check_unpinned_requirement(root, extras=False):
     commit(repo)
     shims = root / "unpinned-bin"
     shims.mkdir()
-    for tool in ("trivy", "osv-scanner"):
-        (shims / tool).write_text(f'#!/bin/sh\necho "$1 $*" >> "$CALLS"\nexec /usr/local/bin/{tool} "$@"\n')
-        (shims / tool).chmod(0o700)
-    full_osv = root / "unpinned-osv"
-    full_osv.write_text('#!/bin/sh\nunset PAIKATA_OSV_OUTPUT\nexec /usr/local/bin/osv-scanner "$@"\n')
-    full_osv.chmod(0o700)
+    (shims / "trivy").write_text('#!/bin/sh\necho "$1 $*" >> "$CALLS"\nexec /usr/local/bin/trivy "$@"\n')
+    (shims / "trivy").chmod(0o700)
     for mode in ("scan", "sbom"):
         outputs = []
         for forced in (False, True):
@@ -698,7 +677,7 @@ def check_unpinned_requirement(root, extras=False):
             calls = root / f"unpinned-{mode}-{forced}.calls"
             env = {**os.environ, "PATH": f"{shims}:{os.environ['PATH']}", "CALLS": str(calls)}
             if forced:
-                env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN=str(full_osv))
+                env["TRIVY_BIN"] = "/usr/local/bin/trivy"
             subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, timeout=120)
             report = json.loads((out / "findings.json").read_bytes())
             assert set(report["failed_scopes"]) == (
@@ -706,12 +685,12 @@ def check_unpinned_requirement(root, extras=False):
             assert {d["code"] for d in report["diagnostics"]} == {"unresolved_python_version"}
             if not forced:
                 used = calls.read_text() if calls.exists() else ""
-                assert "fs " not in used and "--recursive" not in used, used
+                assert "fs " not in used, used
             bom = json.loads((out / "sbom.cdx.json").read_bytes())
             assert {"type": "library", "name": "gunicorn", "purl": "pkg:pypi/gunicorn"} in bom["components"]
             outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
                             (out / "findings.sarif").read_bytes()))
-        assert outputs[0] == outputs[1], f"native {mode} differs from the reference tools"
+        assert outputs[0] == outputs[1], f"native {mode} differs from Trivy"
 
 
 def check_native_source(root, probe):
@@ -959,9 +938,6 @@ source = {{ registry = "https://pypi.org/simple" }}
         "node_modules/private": {"version": "1.0.0", "license": "UNLICENSED"},
         "node_modules/lodash": {"version": "4.17.10", "license": "Apache-2.0"}}}, indent=2))
     commit(repo)
-    full_osv = root / "full-osv"
-    full_osv.write_text('#!/bin/sh\nunset PAIKATA_OSV_OUTPUT\nexec osv-scanner "$@"\n')
-    full_osv.chmod(0o700)
     for i, args in enumerate([("scan",), ("scan", "--ignore-unfixed"), ("sbom",)]):
         outputs = []
         for fallback in (False, True):
@@ -971,7 +947,6 @@ source = {{ registry = "https://pypi.org/simple" }}
             env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
             if fallback:
                 env["TRIVY_BIN"] = str(probe)
-                env["OSV_SCANNER_BIN"] = str(full_osv)
             subprocess.run(["paikata", *args, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
             assert (markers / "fs").exists() == fallback, (i, fallback)
             assert (markers / "convert").exists() == fallback, (i, fallback)
@@ -1047,7 +1022,6 @@ source = {{ registry = "https://pypi.org/simple" }}
             env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
             if mode == "forced":
                 env["TRIVY_BIN"] = str(probe)
-                env["OSV_SCANNER_BIN"] = str(full_osv)
             else:
                 env["PAIKATA_TRIVY_BIN"] = "/bin/false"
             subprocess.run(["paikata", "sbom", source, "--target", "pins", "--offline", "--out", out],
@@ -1074,37 +1048,23 @@ source = {{ registry = "https://pypi.org/simple" }}
     lodash["resolved"] = "https://registry.npmjs.org/lodash/-/lodash-4.17.10.tgz"
     lock.write_text(json.dumps(data))
     commit(repo)
-    extractor = root / "osv-scanner"
-    extractor.write_text("""#!/bin/sh
-case " $* " in *" --recursive "*) touch "$MARKERS/extract";; esac
-exec /usr/local/bin/osv-scanner "$@"
-""")
-    extractor.chmod(0o700)
     for mode in ("scan", "sbom"):
-        outputs = []
-        for forced in (False, True):
-            out = root / f"locked-{mode}-{forced}"
-            markers = root / (out.name + "-markers")
-            markers.mkdir()
-            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
-            if forced:
-                env["OSV_SCANNER_BIN"] = str(full_osv)
-            subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
-            assert (markers / "extract").exists() == forced
-            assert not (markers / "fs").exists()
-            report = json.loads((out / "findings.json").read_bytes())
-            assert not report["failed_scopes"]
-            if mode == "scan":
-                files = {f.get("file") for f in report["findings"] if f["scope"].startswith("deps:")}
-                assert {"go.mod", "legacy/go.mod", "package-lock.json", "sub/package-lock.json",
-                        "legacy/package-lock.json", "requirements.txt", "sub/requirements.txt",
-                        "gradle.lockfile", "sub/gradle.lockfile", "buildscript-gradle.lockfile",
-                        "classic/yarn.lock", "berry/yarn.lock",
-                        "berry4/yarn.lock", "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
-                        "php/composer.lock", "pom.xml", "Gemfile.lock", "pubspec.lock"} <= files
-            outputs.append((normalized_inventory(out, False), (out / "findings.json").read_bytes(),
-                            (out / "findings.sarif").read_bytes()))
-        assert outputs[0] == outputs[1], mode
+        out = root / f"locked-{mode}"
+        markers = root / (out.name + "-markers")
+        markers.mkdir()
+        env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+        subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
+        assert not (markers / "fs").exists()
+        report = json.loads((out / "findings.json").read_bytes())
+        assert not report["failed_scopes"]
+        if mode == "scan":
+            files = {f.get("file") for f in report["findings"] if f["scope"].startswith("deps:")}
+            assert {"go.mod", "legacy/go.mod", "package-lock.json", "sub/package-lock.json",
+                    "legacy/package-lock.json", "requirements.txt", "sub/requirements.txt",
+                    "gradle.lockfile", "sub/gradle.lockfile", "buildscript-gradle.lockfile",
+                    "classic/yarn.lock", "berry/yarn.lock",
+                    "berry4/yarn.lock", "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
+                    "php/composer.lock", "pom.xml", "Gemfile.lock", "pubspec.lock"} <= files
 
     lodash["resolved"] = "git+https://example.invalid/repo.git#" + "a" * 40
     lock.write_text(json.dumps(data))
@@ -1113,7 +1073,7 @@ exec /usr/local/bin/osv-scanner "$@"
     markers.mkdir()
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert not (markers / "extract").exists() and not (markers / "fs").exists()
+    assert not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "go.mod" for f in report["findings"])
@@ -1127,7 +1087,7 @@ exec /usr/local/bin/osv-scanner "$@"
         subprocess.run(["paikata", "sbom", repo, "--offline", "--out", root / (path.name + "-fallback")],
                        check=True, timeout=90,
                        env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-        assert not (markers / "extract").exists() and not (markers / "fs").exists()
+        assert not (markers / "fs").exists()
         path.write_bytes(previous)
 
     for name in ("Gemfile.lock", "pubspec.lock"):
@@ -1137,7 +1097,7 @@ exec /usr/local/bin/osv-scanner "$@"
         out = root / ("broken-" + name)
         subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                        env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-        assert not (markers / "extract").exists() and (markers / "fs").exists()
+        assert (markers / "fs").exists()
         report = json.loads((out / "findings.json").read_bytes())
         assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
         assert any(f.get("file") == "go.mod" for f in report["findings"])
@@ -1149,7 +1109,7 @@ exec /usr/local/bin/osv-scanner "$@"
     out = root / "invalid-poetry"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert not (markers / "extract").exists() and (markers / "fs").exists()
+    assert (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "virtual/uv.lock" for f in report["findings"])
@@ -1161,7 +1121,7 @@ exec /usr/local/bin/osv-scanner "$@"
     out = root / "unresolved-project"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert not (markers / "extract").exists() and not (markers / "fs").exists()
+    assert not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "dotnet/packages.lock.json" for f in report["findings"])
@@ -1171,7 +1131,7 @@ exec /usr/local/bin/osv-scanner "$@"
     out = root / "unresolved-pom"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert not (markers / "extract").exists() and not (markers / "fs").exists()
+    assert not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "gradle.lockfile" for f in report["findings"])
@@ -1181,13 +1141,12 @@ exec /usr/local/bin/osv-scanner "$@"
     out = root / "invalid-composer"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert not (markers / "extract").exists() and (markers / "fs").exists()
+    assert (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "php/composer.lock" for f in report["findings"])
     composer.write_text(previous)
     (markers / "fs").unlink()
-    extractor.unlink()
 
     lodash["license"] = "Licença própria"
     lock.write_text(json.dumps(data))
@@ -1221,10 +1180,8 @@ def check_native_cargo(root):
     commit(repo)
     guards = root / "guards"
     guards.mkdir()
-    for name in ("trivy", "osv-scanner"):
-        tool = guards / name
-        tool.write_text('#!/bin/sh\ntouch "$MARKER"\nexit 2\n')
-        tool.chmod(0o700)
+    (guards / "trivy").write_text('#!/bin/sh\ntouch "$MARKER"\nexit 2\n')
+    (guards / "trivy").chmod(0o700)
     marker = guards / "called"
     for mode in ("scan", "sbom", "recheck"):
         outputs = []
@@ -1232,7 +1189,7 @@ def check_native_cargo(root):
             out = root / f"workspace-{mode}-{forced}"
             env = {**os.environ, "MARKER": str(marker), "PATH": f"{guards}:{os.environ['PATH']}"}
             if forced:
-                env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN="/usr/local/bin/osv-scanner")
+                env["TRIVY_BIN"] = "/usr/local/bin/trivy"
             path = root / "workspace-scan-True/sbom.cdx.json" if mode == "recheck" else repo
             subprocess.run(["paikata", "scan" if mode == "scan" else "sbom", path, "--target", "workspace",
                             "--offline", "--out", out], env=env, check=True, timeout=90)
@@ -1255,7 +1212,7 @@ def check_native_cargo(root):
         out = root / f"changed-{forced}"
         env = {**os.environ, "MARKER": str(marker), "PATH": f"{guards}:{os.environ['PATH']}"}
         if forced:
-            env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN="/usr/local/bin/osv-scanner")
+            env["TRIVY_BIN"] = "/usr/local/bin/trivy"
         subprocess.run(["paikata", "sbom", path, "--target", "workspace", "--offline", "--out", out],
                        env=env, check=True, timeout=90)
         outputs.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
@@ -1380,7 +1337,7 @@ def compare_locks(root, files, expected):
             report = json.loads((out / "findings.json").read_bytes())
             assert not report["failed_scopes"] and not marker.exists(), (mode, forced)
             if mode != "sbom":
-                # OSV-Scanner reports these too, which would hide a missing native match.
+                # OSV reports these too, which would hide a missing native match.
                 matched = {f["package"] for f in report["findings"]
                            for source in f.get("sources") or [f] if source["tool"] == "trivy"}
                 assert expected <= matched, matched
@@ -1423,7 +1380,7 @@ def check_cargo_supplements(root):
             assert [f["file"] for f in expected if "RUSTSEC-2023-0018" in f["ids"]] == [
                 "a/Cargo.lock", "b/Cargo.lock"]
     for missing in (False, True):
-        env = {**os.environ, "OSV_SCANNER_BIN": str(root / "absent")} if missing else os.environ
+        env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(root / "absent")} if missing else os.environ
         out = root / "cargo-recheck"
         subprocess.run(["paikata", "sbom", path, "--offline", "--target", "cargo", "--out", out],
                        check=True, env=env)
@@ -1470,15 +1427,11 @@ with tempfile.TemporaryDirectory() as working:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(body)
     if sys.argv[1:] == ["--warm"]:
-        # An online scan downloads every archive it needs without OSV-Scanner.
-        calls = root / "osv-calls"
-        probe = root / "osv-scanner"
-        probe.write_text('#!/bin/sh\necho "$@" >> "$CALLS"\nexit 2\n')
-        probe.chmod(0o700)
+        # An online scan downloads every archive it needs.
         subprocess.run(["paikata", "scan", repo, "--target", "warm", "--out", root / "warm"], check=True,
-                       env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "CALLS": str(calls)}, timeout=900)
+                       timeout=900)
         failed = json.loads((root / "warm/findings.json").read_bytes())["failed_scopes"]
-        assert not calls.exists() and not {"deps:warm", "malware:warm"} & set(failed), failed
+        assert not {"deps:warm", "malware:warm"} & set(failed), failed
         sys.exit()
     check_boundaries(root)
     check_osv_upgrades(root)

@@ -345,7 +345,7 @@ remediation scopes were incomplete.
 The Go database adapter in the previous experiments was temporary. Compared
 its saved-inventory build with [Rust bbolt reads](../engine/src/upgrade/advisories/bolt.rs),
 streaming comparison of the saved JSON representation instead of allocating
-another serialized inventory, and [smaller OSV responses](../osv-output.patch).
+another serialized inventory, and [smaller OSV responses](https://github.com/Mokto/paikata/blob/343b3ed/osv-output.patch).
 No new snapshot files or shared worker state. The same pinned OSV matcher
 still sees every version, including every installed and proposed release.
 
@@ -2901,7 +2901,7 @@ Dockerfile uses `FROM --platform`, `RUN --mount` and the word `ignore`.
 ## Keyword and advisory matching
 
 Compared `e741174` with the same image build plus the Gitleaks
-and [Scalibr](../osv.patch) patches. Warm median job latency fell **6–9%**
+and [Scalibr](https://github.com/Mokto/paikata/blob/343b3ed/osv.patch) patches. Warm median job latency fell **6–9%**
 on the full synthetic history, **11–18%** on the Query snapshot and **68–69%**
 on its inventory. Tiny jobs got slower. No history was omitted, and the
 inventory still has no source evidence.

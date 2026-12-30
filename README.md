@@ -302,13 +302,13 @@ as a job artifact; do not combine multiple snapshots into one scrape target.
 IDs, repositories, paths, commits and advisory names are not labels.
 Stage times include overlapping work; don't sum them to estimate job latency.
 
-`reference_fallbacks` counts checks handed to Trivy, OSV-Scanner or the
+`reference_fallbacks` counts checks handed to Trivy or the
 configuration helper, with fixed reason names:
 
 | `check` | `reason` |
 | --- | --- |
 | `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `installed` (packages or licences under `node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (an unsupported licence name or expression), `advisories` (native matching failed) |
-| `recheck` | `online`, `advisories`, `supplemental` (packages only OSV-Scanner found, with an ecosystem or version native matching doesn't cover); for a saved inventory also `inventory` (another generator's or an edited file), `manifest` (a lock type native matching doesn't read), `package` (a version, licence or property it doesn't cover) and `graph` (missing or shared references) |
+| `recheck` | `online`, `advisories`, `supplemental` (packages only the OSV inventory lists, with an ecosystem or version native matching doesn't cover); for a saved inventory also `inventory` (another generator's or an edited file), `manifest` (a lock type native matching doesn't read), `package` (a version, licence or property it doesn't cover) and `graph` (missing or shared references) |
 | `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
@@ -325,27 +325,6 @@ sum by (check, reason) (increase(paikata_worker_reference_fallbacks_total[1d]))
 ```
 
 ### Offline worker snapshots
-
-The Docker image builds its OSV scanner from two pinned, **unreleased**
-upstream revisions:
-[OSV-Scanner](https://github.com/google/osv-scanner/commit/430e768dd0f01b7e6be839b95a4299d7ecd07ebd)
-and [OSV-Scalibr](https://github.com/google/osv-scalibr/commit/bc492623171600b28ce223c6a7a34d054d214e0c).
-Scalibr streams archives and checks package names before decoding full
-advisories. The image [indexes decoded records by normalized package name](osv.patch)
-in memory for the lifetime of the OSV process. Scalibr still checks versions,
-ecosystems and aliases in archive order. Git queries use the full list because
-a repository can match independently of the package name. The same patch
-marks crates.io registry entries in OSV's dependency groups while parsing
-`Cargo.lock`. An unpatched OSV build lacks this source distinction. On
-[supported Cargo trees](#native-package-checks) the native reader records the
-same distinction.
-
-Paikata requests [compact JSON](osv-output.patch) from the bundled
-OSV-Scanner. After matching, the writer omits unused advisory fields such
-as descriptions, reference lists and enumerated versions. It preserves
-packages, groups, aliases, withdrawals, severity metadata, affected ranges
-and ecosystem-specific evidence. Standalone OSV output is unchanged.
-Paikata also accepts full JSON from other OSV executables.
 
 Hosted `run` jobs never refresh the Trivy or OSV databases, even when Git
 fetch needs network access. Refresh them separately and mount the snapshots
@@ -407,24 +386,29 @@ opam's own rules. Only source scans collect affected symbols. `tool: "osv-scanne
 identifies this independent feed in both JSON and SARIF, regardless of
 which matcher ran.
 
-A missing archive or a failed download leaves its packages to OSV-Scanner. So does an
-advisory range for a version its ecosystem doesn't accept, such as an R package
-version with letters. Rust selects records in archive order into a
-private temporary ZIP for that lookup. Without a matching index, Rust reads
-the full archive. A checksum failure on a selected record
-marks coverage incomplete. Independent matches survive a failed fallback.
+Rust applies the selected records in archive order. Without a matching index,
+it reads the full archive. These gaps make the scope incomplete, and the other
+matches are still reported:
+
+- A missing or damaged archive, or a failed download, is `missing_advisory_data`.
+  So is a selected record that fails its checksum or can't be read.
+- An advisory range for a version its ecosystem doesn't accept, such as an R
+  package version with letters, is `unsupported_input`.
+- Running out of time is `timeout`, and more than 128 MiB of matches is
+  `resource_limit`.
+
 The hashes check consistency, not authenticity.
 
 [Rust](engine/src/scanners/osv/extract.rs) lists the packages in the tree for
-OSV itself, independently of the Trivy inventory. It selects the same files as
-the pinned OSV-Scanner, by name in any folder, and reads the same coordinates
-from them, following [OSV-Scalibr](https://github.com/google/osv-scalibr) and
+OSV itself, independently of the Trivy inventory. It selects files by name in any folder and reads coordinates
+from them as [OSV-Scanner](https://github.com/google/osv-scanner/commit/430e768dd0f01b7e6be839b95a4299d7ecd07ebd)
+does, following [OSV-Scalibr](https://github.com/google/osv-scalibr/commit/bc492623171600b28ce223c6a7a34d054d214e0c) and
 [deps.dev's Maven library](https://github.com/google/deps.dev/tree/main/util/maven)
 ([Apache-2.0](engine/src/scanners/osv/extract/scalibr.LICENSE)). Paikata then
-checks each coordinate once and maps the results back to every manifest. A file it can't read is [named as a gap](#configuration-issues)
-while the others are still checked. OSV-Scanner only extracts a tree itself when
-the scanned directory is `/`, a folder can't be listed, the scan runs out of time
-or `OSV_SCANNER_BIN` is set. No customer data is cached across jobs.
+checks each coordinate once and maps the results back to every manifest. A file or folder it can't read is [named as a gap](#configuration-issues)
+while the others are still checked. Scanning `/` is always incomplete, because
+Rust doesn't read an installed system's package databases there: scan an
+[image](#native-image-checks) instead. No customer data is cached across jobs.
 
 These differences from OSV-Scanner's own extraction are intended:
 
@@ -566,8 +550,9 @@ or newer, then
 `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below for the checks you use. Secret and history checks
 need none: they run in Rust, and `GITLEAKS_BIN` no longer has any effect.
-Static analysis needs none either, and `OPENGREP_BIN` has no effect.
-Absolute paths in `TRIVY_BIN`, `OSV_SCANNER_BIN`,
+Static analysis and OSV advisories need none either, and `OPENGREP_BIN` and
+`OSV_SCANNER_BIN` have no effect.
+Absolute paths in `TRIVY_BIN`,
 `GIT_BIN` (external checkout and history reference),
 `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
 `PAIKATA_TRIVY_BIN` and `PAIKATA_TYPESCRIPT_BIN` override PATH for
@@ -1070,8 +1055,8 @@ Syntax failures also mark `iac` incomplete. The four dependency codes name
 the files behind a `deps` scope gap, and behind an `sbom` gap when `sbom` inventories a
 directory: manifests Paikata reads itself,
 lockfile entries without a checkable version, registry coordinate or
-advisory source (such as CocoaPods and conda), and lockfiles OSV-Scanner
-reports it could not extract. The
+advisory source (such as CocoaPods and conda), and lockfiles or folders it
+can't read. The
 two source codes name the files behind a `sast` or `reachability` scope gap,
 one entry per file and code. Valid files that the parser rejects are listed too, so the
 list shows where coverage is missing, not only invalid input. A file that
@@ -1864,7 +1849,7 @@ The same applies to the [other ecosystems matched in
 Rust](tests/stateless.md#installed-prerelease-advisories) and any file Trivy doesn't read, such as
 `libs.versions.toml`, `build.gradle`, `.csproj` or `requirements-dev.txt`.
 
-Flat packages, those OSV-Scanner found outside Trivy's graph, are read from
+Flat packages, those the OSV inventory lists outside Trivy's graph, are read from
 their own component. Trivy ignores the inventory's OSV properties, which OSV's
 lookup uses to restore each file. Trivy skips packages without a version, so flat npm and PyPI components for
 unresolved `package.json` ranges and unpinned requirements add no Trivy
@@ -2215,7 +2200,7 @@ matching rules are [unchanged](#deployed-image-inventory).
 
 ### Dependency ecosystem coverage
 
-Paikata checks package vulnerabilities with Trivy and OSV-Scanner. An OSV
+Paikata checks package vulnerabilities against Trivy's and OSV's advisories. An OSV
 advisory matching an existing ID or alias for the same ecosystem, package,
 version and manifest adds aliases without changing the Trivy fingerprint.
 Additional advisories use `tool: "osv-scanner"` in `deps` or `image`. OSV group
@@ -2766,10 +2751,8 @@ severity or exit thresholds.
   together, including explicit version lists, unfixed ranges and inclusive
   `last_affected` bounds. It skips withdrawn records. It ignores
   informational notices. The planner needs only the union of matching IDs,
-  aliases and fixes, not severity or grouping. A range Rust can't order sends
-  the whole package to OSV-Scanner. A failed index
-  read or exceeded budget sends the affected ecosystem back to OSV-Scanner.
-  `OSV_SCANNER_BIN` overrides use OSV-Scanner throughout.
+  aliases and fixes, not severity or grouping. A range Rust can't order, a failed
+  read or an exceeded limit fails the batch.
 - With indexed snapshots, Rust checks simple npm and Cargo SemVer intervals
   to batch likely follow-up fixes into the first verification call. Predictions
   never approve upgrades. Only complete package-only OSV checks are reused
@@ -3013,7 +2996,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | provenance | Paikata and [AWS-LC](https://github.com/aws/aws-lc) · [ISC, Apache-2.0 and others](engine/src/aws-lc.LICENSE) | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
-| deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
+| deps, image, malware | [Native matching](#offline-worker-snapshots) following [OSV-Scanner](https://github.com/google/osv-scanner) and [OSV-Scalibr](https://github.com/google/osv-scalibr) · Apache-2.0, with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
 | iac | Trivy config, native Kubernetes, Dockerfile, Terraform and CloudFormation checks, [Helm chart rendering](#helm-charts) following [Helm 4.3.2](https://github.com/helm/helm/tree/v4.3.2) · Apache-2.0, [Sprig 3.3.0](https://github.com/Masterminds/sprig/tree/v3.3.0) · MIT and [go-yaml 2.4.4](engine/src/scanners/trivy/helm/go-yaml.LICENSE) · Apache-2.0/MIT, and Ansible discovery following [Trivy 0.77.0](https://github.com/aquasecurity/trivy/tree/v0.77.0/pkg/iac/scanners/ansible) · Apache-2.0; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Native CycloneDX reader and writer, [native image checks](#native-image-checks) with licence data from Trivy · Apache-2.0, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |

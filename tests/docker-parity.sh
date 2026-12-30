@@ -18,7 +18,7 @@ fi
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
-for tool in curl git openssl python python3 java javac zap.sh opengrep; do
+for tool in curl git openssl python python3 java javac zap.sh opengrep osv-scanner; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
 for dir in /usr/lib/jvm /zap; do
@@ -59,12 +59,7 @@ paikata run acme/demo "$commit" --bundle source.bundle --target fixture --offlin
 python3 /tests/bundles.py acme --repo demo "$commit" "$PWD/source.bundle" --repeat 2
 rm source.bundle
 python3 /tests/bundles.py acme --sbom demo "$PWD/hosted/sbom.cdx.json" --repeat 2
-printf '%s\n' '#!/bin/sh' 'set -eu' \
-    'test "$(wc -c < "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scalibr/npm/all.zip")" -lt 1000000' \
-    'test "$PAIKATA_OSV_OUTPUT" = advisories-v1' \
-    'exec osv-scanner "$@"' > check-subset
-chmod +x check-subset
-OSV_SCANNER_BIN="$PWD/check-subset" paikata sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
+paikata sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
 mkdir -p stale/osv-scalibr/npm
 touch stale/osv-scalibr/paikata-v1
 ln -s "$PWD/offline/osv-scalibr/npm/all.zip" stale/osv-scalibr/npm/all.zip

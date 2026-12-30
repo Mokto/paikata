@@ -127,7 +127,7 @@ with tempfile.TemporaryDirectory() as working:
     elapsed = time.monotonic() - start
     report = json.loads((root / "out/findings.json").read_text())
     subprocess.run(["paikata", "sbom", inventory, "--offline", "--out", root / "partial"],
-                   env={**os.environ, "OSV_SCANNER_BIN": str(root / "missing")}, check=True)
+                   env={**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(root / "missing")}, check=True)
     partial = json.loads((root / "partial/findings.json").read_text())
     def trivy_fingerprints(data):
         return sorted(source["fingerprint"] for row in data["findings"]
@@ -137,7 +137,7 @@ with tempfile.TemporaryDirectory() as working:
     if (partial["failed_scopes"] != [f"deps:{inventory.name}", f"remediation:{inventory.name}"]
             or any("upgrade" in f for f in partial["findings"])
             or trivy_fingerprints(partial) != expected
-            or {d["code"] for d in partial["diagnostics"]} != {"tool_unavailable"}):
+            or {d["code"] for d in partial["diagnostics"]} != {"missing_advisory_data"}):
         sys.exit("An unavailable OSV check must flag detection and withhold upgrades without dropping Trivy findings")
 
 if report["failed_scopes"]:

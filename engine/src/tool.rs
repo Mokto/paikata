@@ -115,15 +115,8 @@ pub fn diagnose(mut errors: std::fs::File) -> Result<Option<Reason>> {
     Ok(diagnose_text(&String::from_utf8_lossy(&bytes)))
 }
 
-pub fn diagnose_text(text: &str) -> Option<Reason> {
+fn diagnose_text(text: &str) -> Option<Reason> {
     let text = text.to_ascii_lowercase();
-    // OSV publishes no offline database for Git commits. The caller reports each Git-sourced
-    // package as a gap, so the missing database alone is not missing advisory data.
-    let text: String = text
-        .lines()
-        .filter(|line| !line.contains("could not load db for git ecosystem"))
-        .flat_map(|line| [line, "\n"])
-        .collect();
     if text.trim().is_empty() {
         return None;
     }
@@ -138,9 +131,6 @@ pub fn diagnose_text(text: &str) -> Option<Reason> {
     ]) {
         Reason::ResourceLimit
     } else if mentions(&[
-        "could not load db for",
-        "no offline version of the osv database",
-        "unable to fetch osv database",
         "failed to download vulnerability db",
         "cannot skip downloading db",
         "--skip-db-update cannot be specified on the first run",
@@ -156,7 +146,6 @@ pub fn diagnose_text(text: &str) -> Option<Reason> {
     ]) {
         Reason::UnsupportedInput
     } else if mentions(&[
-        "extractor",
         "failed to extract",
         "failed to parse",
         "error parsing",

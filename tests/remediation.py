@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.request import urlopen
+from zipfile import ZipFile
 
 GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
 
@@ -146,6 +148,54 @@ def native(command, codes):
     return json.loads(p.stdout)
 
 
+def order(version):
+    """A key that sorts npm versions."""
+    release, _, pre = version.split("+")[0].partition("-")
+    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")]
+    return tuple(map(int, release.split("."))), not pre, parts
+
+
+def advisories(requested):
+    """The advisories for npm releases, read from OSV's archive without Paikata's matcher."""
+    hits = {release: set() for release in requested}
+    names = {name for name, _ in requested}
+    quoted = [json.dumps(name).encode() for name in names]
+    archive = Path(os.environ["OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY"], "osv-scalibr/npm/all.zip")
+    with ZipFile(archive) as records:
+        for entry in records.namelist():
+            data = records.read(entry)
+            if not any(name in data for name in quoted):
+                continue
+            record = json.loads(data)
+            if record.get("withdrawn"):
+                continue
+            for affected in record["affected"]:
+                name = affected["package"]["name"]
+                if affected["package"]["ecosystem"] != "npm" or name not in names:
+                    continue
+                for release in hits:
+                    if release[0] != name:
+                        continue
+                    hit = release[1] in affected.get("versions", [])
+                    for span in affected.get("ranges", []):
+                        if span["type"] != "SEMVER":
+                            continue
+                        inside = False
+                        for event in span["events"]:
+                            (kind, bound), = event.items()
+                            at = bound == "0" or order(release[1]) >= order(bound)
+                            if kind == "introduced":
+                                inside |= at
+                            elif kind == "fixed":
+                                inside &= not at
+                            elif kind == "last_affected":
+                                inside &= not at or release[1] == bound
+                        hit |= inside
+                    if hit:
+                        hits[release].update([record["id"], *record.get("aliases", [])])
+    return hits
+
+
 def verify(folder, proposals, installed):
     folder.mkdir()
     targets = {(name, target) for (name, _), target in proposals.items()}
@@ -155,24 +205,13 @@ def verify(folder, proposals, installed):
     trivy = native(["trivy", "fs", "--quiet", "--disable-telemetry", "--skip-version-check", "--ignorefile",
                     "/dev/null", "--offline-scan", "--skip-db-update", "--skip-java-db-update", "--scanners",
                     "vuln", "--format", "json", "--list-all-pkgs=true", folder], [0])
-    osv = native(["osv-scanner", "scan", "source", "--offline", "--no-resolve", "--no-ignore", "--all-packages",
-                  "--config", "/dev/null", "--verbosity", "error", "--format", "json", "--recursive", folder], [0, 1])
-    trivy_hits, osv_hits = {}, {}
+    trivy_hits, osv_hits = {}, advisories(requested)
     for row in trivy["Results"]:
         assert row["Type"] == "npm"
         pkg, = row["Packages"]
         key = pkg["Name"], pkg["Version"]
         assert key not in trivy_hits
         trivy_hits[key] = {v["VulnerabilityID"] for v in row.get("Vulnerabilities", [])}
-    for row in osv["results"]:
-        entry, = row["packages"]
-        pkg = entry["package"]
-        key = pkg["name"], pkg["version"]
-        assert pkg["ecosystem"] == "npm" and key not in osv_hits
-        osv_hits[key] = set()
-        for vuln in entry.get("vulnerabilities", []):
-            osv_hits[key].add(vuln["id"])
-            osv_hits[key].update(vuln.get("aliases", []))
     for hits in (trivy_hits, osv_hits):
         assert hits.keys() == requested and any(hits.values()), "Missing native inventory or positive control"
         assert not any(hits[key] for key in targets), "Candidate still has advisory matches"

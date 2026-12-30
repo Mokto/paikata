@@ -48,11 +48,11 @@ for host in ("endoflife.date", OSV):
 with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 443), Feed) as site:
     root = Path(work)
     env = dict(PATH=os.environ["PATH"], HOME=work, FIXTURES="/fixtures/json")
-    for binary in ("trivy", "osv-scanner", "curl"):
+    for binary in ("trivy", "curl"):
         path = root / binary
         shutil.copyfile("/tests/replay.sh", path)
         path.chmod(0o700)
-    env.update(TRIVY_BIN=str(root / "trivy"), OSV_SCANNER_BIN=str(root / "osv-scanner"))
+    env.update(TRIVY_BIN=str(root / "trivy"))
     subprocess.run([shutil.which("openssl") or "/test-python/bin/openssl", "req", "-x509",
                     "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                     "-nodes", "-days", "1", "-subj", "/CN=fixture", "-addext", f"subjectAltName=DNS:endoflife.date,DNS:{OSV}",
@@ -88,11 +88,6 @@ with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 44
         assert len({peer for _, peer in requests}) == 1, "expected one TLS connection for both feed requests"
 
     # Paikata downloads advisory archives itself: once per scan, and only when they have changed.
-    calls = root / "calls"
-    (root / "bin").mkdir()
-    probe = root / "bin/osv-scanner"
-    probe.write_text('#!/bin/sh\necho "$@" >> "$CALLS"\nexit 2\n')
-    probe.chmod(0o700)
     archive = "/npm/all.zip"
 
     def publish(fixed):
@@ -106,28 +101,27 @@ with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 44
 
     def check(cache="cache", *args):
         requests.clear()
-        calls.unlink(missing_ok=True)
         out = root / "osv-report"
         subprocess.run(["paikata", "sbom", root / "npm.cdx.json", "--target", "fixture", "--out", out, *args],
                        cwd=root, check=True, timeout=30, env={
-                           **{k: v for k, v in env.items() if k != "OSV_SCANNER_BIN"},
-                           "PATH": f"{root}/bin:{env['PATH']}", "CALLS": str(calls), "TRIVY_BIN": "/bin/false",
+                           **env, "TRIVY_BIN": "/bin/false",
                            "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(root / cache),
                            "CURL_CA_BUNDLE": str(root / "cert")})
-        rows = json.loads((out / "findings.json").read_bytes())["findings"]
-        return ([(f["rule_id"], f["fixed_version"]) for f in rows if f["tool"] == "osv-scanner"],
-                len([path for path, _ in requests if path == archive]), calls.exists())
+        report = json.loads((out / "findings.json").read_bytes())
+        assert ("missing_advisory_data" in {d["code"] for d in report["diagnostics"]}) == cut
+        return ([(f["rule_id"], f["fixed_version"]) for f in report["findings"] if f["tool"] == "osv-scanner"],
+                len([path for path, _ in requests if path == archive]))
 
     (root / "npm.cdx.json").write_text(json.dumps(dict(
         bomFormat="CycloneDX", specVersion="1.5", version=1, components=[
             {"type": "library", "name": "demo", "version": "1.0.0", "purl": "pkg:npm/demo@1.0.0"}])))
     publish("1.0.1")
-    assert check() == ([("OSV-1", "1.0.1")], 1, False)
-    assert check() == ([("OSV-1", "1.0.1")], 1, False), "an unchanged archive is only checked"
+    assert check() == ([("OSV-1", "1.0.1")], 1)
+    assert check() == ([("OSV-1", "1.0.1")], 1), "an unchanged archive is only checked"
     publish("1.0.2")
-    assert check() == ([("OSV-1", "1.0.2")], 2, False), "a changed archive is replaced"
-    assert check("cache", "--offline") == ([("OSV-1", "1.0.2")], 0, False)
+    assert check() == ([("OSV-1", "1.0.2")], 2), "a changed archive is replaced"
+    assert check("cache", "--offline") == ([("OSV-1", "1.0.2")], 0)
     cut = True
-    assert check("damaged") == ([], 1, True), "a damaged download is never matched or kept"
+    assert check("damaged") == ([], 1), "a damaged download is never matched or kept"
     assert not [path for path in (root / "damaged").rglob("*") if path.is_file()]
     site.shutdown()

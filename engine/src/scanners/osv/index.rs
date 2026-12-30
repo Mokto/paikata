@@ -1,4 +1,3 @@
-use super::Package;
 use crate::upgrade::Release;
 use anyhow::{Result, ensure};
 use sha2::{Digest, Sha256};
@@ -146,38 +145,6 @@ pub fn root() -> Option<PathBuf> {
     dir.join("paikata-v1").is_file().then_some(dir)
 }
 
-pub fn select<'a>(
-    root: &Path,
-    packages: impl Iterator<Item = &'a Package>,
-) -> Result<Option<tempfile::TempDir>> {
-    let mut keys = BTreeMap::<_, BTreeSet<[u8; 8]>>::new();
-    for pkg in packages {
-        if !pkg.valid() {
-            return Ok(None);
-        }
-        let archive = if pkg.debian().is_some() {
-            "Debian"
-        } else {
-            &pkg.ecosystem
-        };
-        let names = keys.entry(archive).or_default();
-        names.insert(key(&pkg.name));
-        if pkg.ecosystem == "Go" && pkg.name == "go" {
-            names.insert(key("stdlib"));
-        }
-    }
-    let dir = tempfile::tempdir()?;
-    for (eco, mut names) in keys {
-        names.insert([0; 8]);
-        let out = dir.path().join("osv-scalibr").join(eco);
-        fs::create_dir_all(&out)?;
-        if !subset(&root.join(eco), &out, names)? {
-            return Ok(None);
-        }
-    }
-    Ok(Some(dir))
-}
-
 // Broader than OSV's name equivalence: collisions only add candidates to the real matcher.
 pub(super) fn key(name: &str) -> [u8; 8] {
     let normalized = name.to_ascii_lowercase().replace(['-', '_', '.'], "");
@@ -233,18 +200,6 @@ pub(super) fn records(
         visit(offset, &data)?;
     }
     Ok(true)
-}
-
-fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
-    let file = File::create(dest.join("all.zip"))?;
-    let mut out = ZipWriter::new_stream(BufWriter::new(file));
-    let usable = records(src, &names, |offset, data| {
-        out.start_file(format!("{offset}.json"), stored())?;
-        out.write_all(data)?;
-        Ok(())
-    })?;
-    out.finish()?.flush()?;
-    Ok(usable)
 }
 
 // Hints affect batching only. Never suppress a finding or approve a release from this matcher.
@@ -370,20 +325,17 @@ fn shared_entries_are_selected_once_in_archive_order_and_verified() {
     data.extend(format!("paikata-v1:{:x}", Sha256::digest(&index)).as_bytes());
     fs::write(src.join("all.idx"), index).unwrap();
     fs::write(src.join("all.zip"), &data).unwrap();
-    let packages =
-        ["Some-Crate", "other"].map(|name| Package::new("cargo", name, "1.0.0").unwrap());
-    let selected = select(dir.path(), packages.iter()).unwrap().unwrap();
-    let mut zip = zip::ZipArchive::new(
-        File::open(selected.path().join("osv-scalibr/crates.io/all.zip")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(zip.len(), 2);
+    let names = BTreeSet::from(["Some-Crate", "other"].map(key));
     let mut text = String::new();
-    for i in 0..zip.len() {
-        zip.by_index(i).unwrap().read_to_string(&mut text).unwrap();
-    }
-    assert_eq!(text, "firstthird");
+    let mut read = || {
+        records(&src, &names, |_, data| {
+            text.push_str(str::from_utf8(data)?);
+            Ok(())
+        })
+    };
+    assert!(read().unwrap());
     data[0] ^= 1;
     fs::write(src.join("all.zip"), data).unwrap();
-    assert!(select(dir.path(), packages.iter()).is_err());
+    assert!(read().is_err());
+    assert_eq!(text, "firstthird");
 }

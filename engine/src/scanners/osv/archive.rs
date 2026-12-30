@@ -30,6 +30,8 @@ impl Archives {
             if !cli.cached_databases() {
                 refresh(&path, &format!("{HOST}/{eco}/all.zip"), deadline).ok()?;
             }
+            // The operator's cache may link to an archive kept elsewhere.
+            let path = path.canonicalize().ok()?;
             Archive::read(&path, deadline).ok().map(Arc::new)
         };
         known.entry(eco.to_owned()).or_insert_with(load).clone()

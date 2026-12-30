@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0)
 
     env = dict(HOME=work, PATH=os.environ['PATH'], SSL_CERT_FILE=str(tmp / 'cert.pem'),
                TRIVY_CACHE_DIR=os.environ['TRIVY_CACHE_DIR'])
-    for tool in ('trivy', 'osv-scanner', 'curl'):
+    for tool in ('trivy', 'curl'):
         shim = tmp / tool
         shim.write_text('''#!/bin/sh
 case "${0##*/}:$1" in
@@ -157,7 +157,6 @@ case "${0##*/}:$1" in
         case " $* " in *' --input '*) exec /usr/local/bin/trivy "$@" --skip-db-update --skip-java-db-update ;; esac
         exit 1 ;;
     trivy:sbom) echo '[]' ;;
-    osv-scanner:scan) echo '{"results":[]}' ;;
     *) exit 1 ;;
 esac
 ''')

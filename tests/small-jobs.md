@@ -8164,7 +8164,7 @@ Three direct comparisons with the pinned Go code found no difference:
 - The severity of all 6,439 distinct score lists in the snapshot.
 
 Rust compares `opam` versions by opam's own rules. R and Haskell versions that
-don't parse still go to OSV-Scanner when an advisory gives a range for them.
+don't parse still went to OSV-Scanner when an advisory gave a range for them.
 
 ## Downloading advisories without OSV-Scanner
 
@@ -8185,3 +8185,30 @@ All 11 reports were identical. The memory peak includes cached files and was
 lower in every repository. Times are single runs on a busy shared host, always
 the old version first, so read them as a direction. Hosted jobs use an indexed
 snapshot and don't change.
+
+## Removing OSV-Scanner from the image
+
+Rust now does all OSV work, so the image no longer contains OSV-Scanner. On
+arm64, compared with `main` at `5d0cc50`:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Image, uncompressed | 526 MB | 448 MB |
+| `docker save` through `gzip -1` | 116.0 MB | 95.3 MB |
+
+Reports for 100 public repositories were compared with a build that still had
+OSV-Scanner. 91 were identical. Six listed skipped Helm charts, which `main` does
+too, and one hit the time limit on a busy host; all seven were identical when
+`main` scanned them again. The other two differ between runs of one version.
+
+Two source trees held inventories built from OSV's own archives, one version per
+package name. Both versions reported the same findings. These are far larger than
+real projects, and each was run on a shared host:
+
+| | Findings | Before | After |
+| --- | ---: | ---: | ---: |
+| 15 ecosystems, 27,000 packages | 42,218 | 7 s, 1,123 MiB | 3 s, 274 MiB |
+| Debian, 15,900 packages | 286,419 | 166 s, 5,370 MiB | 6 s, 1,821 MiB |
+
+Memory is the container's peak and includes cached files. The limit on matches
+per lookup rose from 32 to 128 MiB for the second case.

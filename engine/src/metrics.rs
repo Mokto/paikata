@@ -326,7 +326,7 @@ impl Stats {
             file,
             &name,
             kind,
-            "Checks handed to Trivy or OSV-Scanner, by check and reason.",
+            "Checks handed to Trivy, by check and reason.",
         )?;
         for (check, reasons) in &self.fallbacks {
             for (reason, count) in reasons {

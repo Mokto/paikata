@@ -145,7 +145,6 @@ sys.exit(1)
 ''')
     scanner.chmod(0o700)
     env = dict(PATH='/usr/local/bin', HOME=work, TMPDIR=str(scratch), TRIVY_BIN=str(scanner),
-               OSV_SCANNER_BIN='/missing',
                HTTPS_PROXY='http://127.0.0.1:1', GIT_SSL_NO_VERIFY='true')
     requests, wants = [], []
 
