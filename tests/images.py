@@ -86,7 +86,7 @@ def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', g
     return (header + segment + bytes(64) + info + strings).ljust(offset, b'\0') + record + names
 
 
-def rpm_header(name, vendor, dependency=None):
+def rpm_header(name, vendor, dependency=None, *, epoch=2):
     body, tags = bytearray(), []
 
     def field(tag, kind, value, count=1):
@@ -101,7 +101,7 @@ def rpm_header(name, vendor, dependency=None):
     field(1000, 6, name)
     field(1001, 6, '1.2')
     field(1002, 6, '3')
-    field(1003, 4, 2)
+    field(1003, 4, epoch)
     field(1011, 6, vendor)
     field(1014, 6, 'MIT OR Apache-2.0')
     field(1022, 6, 'aarch64')
@@ -125,6 +125,14 @@ def rpm_layer(vendor='Fedora Project', *, truncated=False):
     try:
         db.execute('PRAGMA page_size=4096')
         db.execute("CREATE TABLE 'Packages' (hnum INTEGER PRIMARY KEY AUTOINCREMENT,blob BLOB NOT NULL)")
+        if vendor in ('Rocky Enterprise Software Foundation', 'AlmaLinux'):
+            distro, label = ('almalinux', 'AlmaLinux') if vendor == 'AlmaLinux' else ('rocky', 'Rocky Linux')
+            db.executemany('INSERT INTO Packages(blob) VALUES (?)', [
+                (rpm_header('curl', vendor, epoch=0),), (rpm_header('openssl-libs', vendor),)])
+            db.commit()
+            return {'usr/lib/sysimage/rpm/rpmdb.sqlite': db.serialize(),
+                    f'etc/{distro}-release': f'{label} release 9.9 (Fixture)\n',
+                    'etc/os-release': f'ID={distro}\nVERSION_ID="9.9"\n'}
         db.executemany('INSERT INTO Packages(blob) VALUES (?)', [
             (rpm_header('lib++', vendor),), (rpm_header('app', vendor, 'lib++'),)])
         db.commit()
@@ -174,6 +182,8 @@ ALPINE = {
 }
 CASES = {
     'rpm': ([rpm_layer()], True),
+    'rocky': ([rpm_layer('Rocky Enterprise Software Foundation')], True),
+    'alma': ([rpm_layer('AlmaLinux')], True),
     'rpm-third-party': ([rpm_layer('Example')], False),
     'rpm-truncated': ([rpm_layer(truncated=True)], False),
     'rpm-unowned': ([rpm_layer(), {'lib/demo.egg-info': 'Name: demo\nVersion: 1.1\n'}], False),
@@ -265,6 +275,11 @@ def bom(path):
 
 def scan(archive_path, out, forced):
     env = dict(os.environ)
+    if not forced and archive_path.stem in ('rocky', 'alma'):
+        blocked = out.parent / 'trivy'
+        blocked.write_text('#!/bin/sh\nexit 1\n')
+        blocked.chmod(0o755)
+        env['PATH'] = f"{blocked.parent}:{env['PATH']}"
     if forced:
         # Trivy caches by uncompressed diff ID, even when recompression changes the blob digest.
         env.update(TRIVY_BIN="/usr/local/bin/trivy", TRIVY_CACHE_BACKEND="memory")
@@ -275,7 +290,7 @@ def scan(archive_path, out, forced):
     return 'check="image"' not in metrics
 
 
-def saved_licenses(tmp, inventory, native):
+def saved_licenses(tmp, inventory, native, *, matched=False):
     wrapper = tmp / 'trivy'
     wrapper.write_text('''#!/bin/sh
 if [ "$1" = sbom ] && [ ! -f "$0.args" ]; then
@@ -298,7 +313,10 @@ exec /usr/local/bin/trivy "$@"
         args.unlink(missing_ok=True)
         subprocess.run(['paikata', 'sbom', str(inventory), '--offline', '--out', str(out)],
                        env=env, check=True, capture_output=True, timeout=120)
-        assert args.read_text().strip() == ('vuln,license' if forced or not native else 'vuln')
+        if matched and not forced:
+            assert not args.exists()
+        else:
+            assert args.read_text().strip() == ('vuln,license' if forced or not native else 'vuln')
         results.append([(out / f'findings.{ext}').read_bytes() for ext in ('json', 'sarif')])
     assert results[0] == results[1]
     licenses = [f for f in json.loads(results[0][0])['findings'] if f['scope'].startswith('license:')]
@@ -421,6 +439,12 @@ def main():
                 components = bom(a / 'sbom.cdx.json')[0]
                 assert sorted((c['name'], c['version']) for c in components if c.get('purl', '').startswith('pkg:npm/')) == [
                     ('app', '1.0.0'), ('app', '1.0.0'), ('other', '2.0.0')]
+            if name in ('rocky', 'alma'):
+                vulns = [f for f in report['findings'] if f['scope'].startswith('image:')]
+                assert vulns and {f['package'] for f in vulns} == {'curl'}
+                assert all(f['installed_version'] == '1.2-3' and f['fixed_version'] for f in vulns)
+                saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=True)
+                saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=True)
             if name in ('debian', 'alpine', 'node', 'rpm'):
                 licenses = saved_licenses(tmp, a / 'sbom.cdx.json', True)
                 compact = b / 'compact.json'

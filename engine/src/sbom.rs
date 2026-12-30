@@ -183,6 +183,7 @@ fn parse_saved(bytes: &[u8], mode: Read<'_>) -> Result<Value> {
 fn read_saved(
     ctx: &Context,
     links: &mut Vec<dependency::Link>,
+    image_rows: &mut Option<Value>,
 ) -> Result<(Value, Recheck, Result<deps::Saved, &'static str>)> {
     let path = path(ctx);
     let deployed = matches!(ctx.cli.command, Mode::Deployed { .. });
@@ -224,7 +225,7 @@ fn read_saved(
         (parse_saved(&fs::read(&path)?, mode)?, None)
     };
     if deployed || matches!(Recheck::from_bom(&bom), Recheck::Image(_)) {
-        let licenses = bytes.and_then(|b| crate::image::saved_licenses(&bom, &b));
+        let licenses = bytes.and_then(|b| crate::image::check_saved(ctx, &bom, &b, image_rows));
         Ok((bom, Recheck::Image(licenses), Err("inventory")))
     } else {
         let native = bytes
@@ -263,13 +264,13 @@ pub fn packages(
     start: usize,
     source: Option<osv::Scan>,
     mut snapshot: Option<crate::upgrade::advisories::Snapshot>,
-    generated: Generated,
+    mut generated: Generated,
 ) -> Result<Option<Value>> {
     let saved = existing(ctx);
     let mut links = Vec::new();
     let (mut inventory, recheck, native) =
         if saved || matches!(ctx.cli.command, Mode::Deployed { .. }) {
-            match read_saved(ctx, &mut links) {
+            match read_saved(ctx, &mut links, &mut generated.image_rows) {
                 Ok((bom, recheck, native)) => (Some(bom), recheck, native),
                 Err(_) if saved => anyhow::bail!("invalid CycloneDX input"),
                 Err(_) => (None, Recheck::Image(None), Err("inventory")),
@@ -647,7 +648,7 @@ fn standalone_and_staged_rechecks_preserve_input_and_reject_trailing_data() -> R
             ..crate::fixture()
         };
         let mut links = Vec::new();
-        let result = read_saved(&ctx, &mut links);
+        let result = read_saved(&ctx, &mut links, &mut None);
         assert_eq!(fs::read(&ctx.input)?, bytes);
         let mut bom = result?.0;
         let mut expected = expected.clone();

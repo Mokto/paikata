@@ -1,5 +1,6 @@
 //! Installed RPM v4 headers from the SQLite Packages table. No SQL or package scripts run.
 mod sqlite;
+mod version;
 
 use super::os::{Os, Package};
 use sqlite::word;
@@ -7,6 +8,61 @@ use std::{
     collections::{HashMap, HashSet},
     time::Instant,
 };
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+struct Advisory<'a> {
+    #[serde(default)]
+    fixed_version: &'a str,
+    #[serde(default, borrow)]
+    entries: Vec<Entry<'a>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+struct Entry<'a> {
+    fixed_version: &'a str,
+    arches: Vec<&'a str>,
+    #[serde(rename = "VendorIDs")]
+    _vendor_ids: Option<Vec<&'a str>>,
+}
+
+pub(super) fn fixed(
+    raw: &str,
+    family: &str,
+    arch: &str,
+    installed: &str,
+) -> Option<Option<String>> {
+    let advisory: Advisory = serde_json::from_str(raw).ok()?;
+    let installed = version::Version::parse(installed);
+    let affected = |fixed: &str| {
+        let version = version::Version::parse(fixed);
+        installed
+            .cmp(&version)
+            .is_lt()
+            .then(|| version.normalized())
+    };
+    if advisory.entries.is_empty() {
+        return (!advisory.fixed_version.is_empty()).then(|| affected(advisory.fixed_version));
+    }
+    if family != "rocky"
+        || advisory
+            .entries
+            .iter()
+            .any(|entry| entry.fixed_version.is_empty())
+    {
+        return None;
+    }
+    // Trivy's result filter resolves duplicate fixes lexically, not in RPM order.
+    Some(
+        advisory
+            .entries
+            .iter()
+            .filter(|entry| entry.arches.contains(&arch))
+            .filter_map(|entry| affected(entry.fixed_version))
+            .max(),
+    )
+}
 
 pub(super) fn family(name: &str) -> bool {
     matches!(name, "fedora" | "rocky" | "alma")
@@ -318,6 +374,40 @@ pub(super) fn packages(
         pkg.depends_on = deps.into_iter().cloned().collect();
     }
     (!packages.is_empty()).then_some(packages)
+}
+
+#[test]
+fn rocky_filters_before_selecting_the_fix() {
+    let row = r#"{"FixedVersion":"5","Entries":[
+        {"Arches":["x86_64"],"FixedVersion":"4"},
+        {"Arches":["aarch64"],"FixedVersion":"0:3-2"},
+        {"Arches":["aarch64"],"FixedVersion":"3-11"}]}"#;
+    let check = |arch, installed| fixed(row, "rocky", arch, installed).unwrap();
+    assert_eq!(check("aarch64", "3-1").as_deref(), Some("3-2"));
+    assert_eq!(check("aarch64", "3-2").as_deref(), Some("3-11"));
+    assert_eq!(check("x86_64", "3-2").as_deref(), Some("4"));
+    assert_eq!(check("aarch64", "3-11"), None);
+    assert_eq!(check("noarch", "1"), None);
+    assert_eq!(check("x86_64", "1:1"), None);
+    assert!(fixed(row, "alma", "aarch64", "1").is_none());
+    assert!(fixed("{}", "rocky", "x86_64", "1").is_none());
+    assert!(
+        fixed(
+            r#"{"FixedVersion":"2","Other":true}"#,
+            "alma",
+            "x86_64",
+            "1"
+        )
+        .is_none()
+    );
+    for family in ["alma", "rocky"] {
+        assert_eq!(
+            fixed(r#"{"FixedVersion":"1:2-3"}"#, family, "noarch", "9")
+                .unwrap()
+                .as_deref(),
+            Some("1:2-3")
+        );
+    }
 }
 
 #[test]

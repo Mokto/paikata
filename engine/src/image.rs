@@ -1,4 +1,4 @@
-//! Docker and OCI inventories. RPM and language packages keep the external SBOM recheck.
+//! Docker and OCI inventories and OS advisory checks.
 mod archive;
 mod detect;
 mod encode;
@@ -14,7 +14,7 @@ mod saved;
 mod versions;
 
 use crate::Context;
-pub(crate) use saved::{SavedLicenses, saved_licenses};
+pub(crate) use saved::{SavedLicenses, check as check_saved};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -79,16 +79,16 @@ fn inventory(
     let (choices, names) = encode::licenses(&inventory).ok_or("license")?;
     let rows = if let Some(sbom) = sbom
         && inventory.libraries.is_empty()
-        && !rpm::family(&inventory.os.family)
+        && inventory.os.family != "fedora"
     {
         let target = sbom.to_str().ok_or("inventory")?;
-        let rows = ctx
-            .cli
-            .timed("image_match", || {
-                detect::rows(&inventory, &names, target, ctx.cli.ignore_unfixed, deadline)
-            })
-            .ok_or("advisories")?;
-        Some(rows)
+        let rows = ctx.cli.timed("image_match", || {
+            detect::rows(&inventory, &names, target, ctx.cli.ignore_unfixed, deadline)
+        });
+        if rows.is_none() && !rpm::family(&inventory.os.family) {
+            return Err("advisories");
+        }
+        rows
     } else {
         None
     };

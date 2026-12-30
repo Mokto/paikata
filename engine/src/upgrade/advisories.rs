@@ -155,7 +155,7 @@ fn open(deadline: Instant) -> Option<bolt::Database> {
 pub(crate) struct OsAdvisories {
     /// `DataSource.ID` for the bucket, empty when the bucket has none.
     pub source: String,
-    /// Source package name to vulnerability ID and raw advisory.
+    /// Package lookup key to vulnerability ID and raw advisory.
     pub rows: BTreeMap<String, Records>,
     /// Vulnerability details. A missing ID has no record, as `GetVulnerability` fails.
     pub details: BTreeMap<String, Detail>,
@@ -199,6 +199,7 @@ pub(crate) fn os_advisories(
         details: BTreeMap::new(),
     };
     let Some(header) = root.get(bucket) else {
+        out.source.clear();
         return Some(out);
     };
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
