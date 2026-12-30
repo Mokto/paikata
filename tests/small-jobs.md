@@ -7978,3 +7978,23 @@ Three direct comparisons with the pinned Go code found no difference:
 
 Rust compares `opam` versions by opam's own rules. R and Haskell versions that
 don't parse still go to OSV-Scanner when an advisory gives a range for them.
+
+## Downloading advisories without OSV-Scanner
+
+Online scans now download OSV's archives and match against them in Rust. The
+same code reads a cache that `prepare-osv-cache` hasn't indexed. Before, both
+cases started OSV-Scanner, up to several times per scan.
+
+Eleven public repositories, scanned offline against the archives as downloaded,
+with four CPUs:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Total `osv_source` stage, seconds | 178.1 | 55.2 |
+| Total `osv_inventory` stage, seconds | 61.5 | 1.5 |
+| Median container memory peak, MiB | 852 | 732 |
+
+All 11 reports were identical. The memory peak includes cached files and was
+lower in every repository. Times are single runs on a busy shared host, always
+the old version first, so read them as a direction. Hosted jobs use an indexed
+snapshot and don't change.

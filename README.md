@@ -389,8 +389,12 @@ the same package-name index beside each archive. It publishes a new destination
 only after all ecosystems are ready. Existing `paikata-v1` snapshots remain
 usable. Rebuild older snapshots once to enable indexed lookups.
 
-In hosted jobs and `--offline` scans, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
-reads indexed advisories directly for every ecosystem Paikata looks up in OSV.
+The [Rust OSV matcher](engine/src/scanners/osv/native.rs) reads advisories
+directly for every ecosystem Paikata looks up in OSV. Hosted jobs and `--offline`
+scans use the indexed snapshot. Other scans [download OSV's archive](engine/src/scanners/osv/archive.rs)
+for each ecosystem they need into the cache directory, over HTTPS, and check its
+CRC-32C. They replace a cached archive only when OSV has published a new one.
+Without an index, Rust reads the whole archive once per scan and keeps the names in memory.
 This covers saved inventories, package-only source lookups and
 [upgrade verification](#grouped-package-upgrades). The index intentionally
 overmatches names. Rust checks the actual ecosystem, package and version,
@@ -403,11 +407,11 @@ opam's own rules. Only source scans collect affected symbols. `tool: "osv-scanne
 identifies this independent feed in both JSON and SARIF, regardless of
 which matcher ran.
 
-A missing advisory archive leaves its packages to OSV-Scanner. So does an
+A missing archive or a failed download leaves its packages to OSV-Scanner. So does an
 advisory range for a version its ecosystem doesn't accept, such as an R package
 version with letters. Rust selects records in archive order into a
-private temporary ZIP for that lookup. A missing or mismatched index
-falls back to the full database. A checksum failure on a selected record
+private temporary ZIP for that lookup. Without a matching index, Rust reads
+the full archive. A checksum failure on a selected record
 marks coverage incomplete. Independent matches survive a failed fallback.
 The hashes check consistency, not authenticity.
 
@@ -2737,7 +2741,7 @@ severity or exit thresholds.
   aliases and fixes, not severity or grouping. A range Rust can't order sends
   the whole package to OSV-Scanner. A failed index
   read or exceeded budget sends the affected ecosystem back to OSV-Scanner.
-  Unindexed caches and `OSV_SCANNER_BIN` overrides use OSV-Scanner throughout.
+  `OSV_SCANNER_BIN` overrides use OSV-Scanner throughout.
 - With indexed snapshots, Rust checks simple npm and Cargo SemVer intervals
   to batch likely follow-up fixes into the first verification call. Predictions
   never approve upgrades. Only complete package-only OSV checks are reused
@@ -3424,6 +3428,9 @@ sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
 references may contact registries; cluster and live web checks contact their
 supplied targets. Only provide trusted tools and scanner settings.
 
+OSV archive downloads use the same proxy and certificate settings as the feeds
+below, and `--timeout` up to 10 minutes.
+
 Lifecycle and enrichment feeds share a Rust `ureq` client within each job.
 Requests require HTTPS and HTTP 200, do not follow redirects, and stream
 at most 16 MiB of JSON. Each request uses the shorter of `--timeout` and
@@ -3540,7 +3547,8 @@ It exports the Dockerfile's `test-python` stage and mounts it read-only at
 ```sh
 ./tests/docker-test.sh --network none --cap-drop ALL \
   -v "$PWD/tests:/tests:ro" -v "$PWD/fixtures:/fixtures:ro" \
-  --add-host endoflife.date:127.0.0.1 paikata:local /tests/feeds.py
+  --add-host endoflife.date:127.0.0.1 \
+  --add-host osv-vulnerabilities.storage.googleapis.com:127.0.0.1 paikata:local /tests/feeds.py
 ```
 
 Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.

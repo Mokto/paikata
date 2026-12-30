@@ -12,7 +12,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub const CACHE: &str = "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY";
 
-const ENTRY_LIMIT: u64 = 16 << 20;
+pub(super) const ENTRY_LIMIT: u64 = 16 << 20;
 const INDEX_LIMIT: u64 = 64 << 20;
 
 fn stored() -> SimpleFileOptions {
@@ -53,7 +53,8 @@ pub(crate) fn prepare(source: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn repack(source: &Path, target: &Path) -> Result<()> {
+/// The keys of every package name an advisory mentions. Zero stands for a name without one.
+pub(super) fn keys(advisory: &[u8]) -> Result<BTreeSet<[u8; 8]>> {
     #[derive(serde::Deserialize)]
     struct Record {
         #[serde(default)]
@@ -67,7 +68,19 @@ fn repack(source: &Path, target: &Path) -> Result<()> {
     struct PackageName {
         name: Option<String>,
     }
+    let record: Record = serde_json::from_slice(advisory)?;
+    let names = record.affected.into_iter().map(|affected| {
+        let name = affected.package.and_then(|p| p.name).unwrap_or_default();
+        if name.is_empty() || !name.is_ascii() {
+            [0; 8]
+        } else {
+            key(&name)
+        }
+    });
+    Ok(names.collect())
+}
 
+fn repack(source: &Path, target: &Path) -> Result<()> {
     let (input, size) = crate::file_size(source)?;
     ensure!(size <= 8 << 30, "OSV archive too large");
     let mut archive = ZipArchive::new(BufReader::new(input))?;
@@ -105,16 +118,7 @@ fn repack(source: &Path, target: &Path) -> Result<()> {
             continue;
         }
         found = true;
-        let record: Record = serde_json::from_slice(&data)?;
-        let mut keys = BTreeSet::new();
-        for affected in record.affected {
-            let name = affected.package.and_then(|p| p.name).unwrap_or_default();
-            keys.insert(if name.is_empty() || !name.is_ascii() {
-                [0; 8]
-            } else {
-                key(&name)
-            });
-        }
+        let keys = keys(&data)?;
         ensure!(
             rows.len() + keys.len() <= INDEX_LIMIT as usize / 32,
             "OSV index too large"
@@ -182,7 +186,7 @@ pub(super) fn key(name: &str) -> [u8; 8] {
 
 pub(super) fn records(
     src: &Path,
-    names: BTreeSet<[u8; 8]>,
+    names: &BTreeSet<[u8; 8]>,
     mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
 ) -> Result<bool> {
     let Ok(index) = crate::evidence(&src.join("all.idx"), INDEX_LIMIT) else {
@@ -207,7 +211,11 @@ pub(super) fn records(
     let mut selected = BTreeMap::new();
     for name in names {
         let start = rows.partition_point(|r| r[..8] < name[..]);
-        for row in rows[start..].iter().take_while(|r| r[..8] == name) {
+        for row in rows[start..].iter().take_while(|r| r[..8] == name[..]) {
+            let length = u32::from_le_bytes(row[16..20].try_into().unwrap());
+            if u64::from(length) > ENTRY_LIMIT {
+                return Ok(false);
+            }
             let offset = u64::from_le_bytes(row[8..16].try_into().unwrap());
             selected.insert(offset, row);
         }
@@ -215,9 +223,6 @@ pub(super) fn records(
     let mut data = Vec::new();
     for (offset, row) in selected {
         let length = u32::from_le_bytes(row[16..20].try_into().unwrap());
-        if u64::from(length) > ENTRY_LIMIT {
-            return Ok(false);
-        }
         archive.seek(SeekFrom::Start(offset))?;
         data.resize(length as usize, 0);
         archive.read_exact(&mut data)?;
@@ -233,7 +238,7 @@ pub(super) fn records(
 fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
     let file = File::create(dest.join("all.zip"))?;
     let mut out = ZipWriter::new_stream(BufWriter::new(file));
-    let usable = records(src, names, |offset, data| {
+    let usable = records(src, &names, |offset, data| {
         out.start_file(format!("{offset}.json"), stored())?;
         out.write_all(data)?;
         Ok(())
@@ -260,7 +265,7 @@ pub(crate) fn forecast(batch: &BTreeSet<Release>) -> BTreeSet<Release> {
             continue;
         }
         let names = versions.keys().map(|name| key(name)).collect();
-        let ok = records(&root.join(eco), names, |_, data| {
+        let ok = records(&root.join(eco), &names, |_, data| {
             let advisory: serde_json::Value = serde_json::from_slice(data)?;
             for a in super::list(&advisory, "affected")? {
                 if a["package"]["ecosystem"] != eco {
@@ -329,7 +334,7 @@ fn snapshot_publishes_only_complete_archives_and_never_replaces_one() -> Result<
     }
     for name in [key("one"), [0; 8]] {
         let mut count = 0;
-        assert!(records(&snapshot, BTreeSet::from([name]), |_, bytes| {
+        assert!(records(&snapshot, &BTreeSet::from([name]), |_, bytes| {
             assert_eq!(bytes, data);
             count += 1;
             Ok(())

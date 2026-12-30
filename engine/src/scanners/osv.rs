@@ -1,3 +1,4 @@
+mod archive;
 mod cpan;
 mod extract;
 mod index;
@@ -8,6 +9,7 @@ mod native;
 pub mod pom;
 mod setup_py;
 mod version;
+pub(crate) use archive::Archives;
 pub(crate) use index::{forecast, prepare};
 pub(crate) use lockfiles::yaml;
 pub(crate) use manifests::project;
@@ -735,12 +737,9 @@ enum Purpose {
 }
 
 fn packages(ctx: &Context, keys: &BTreeSet<Package>, purpose: Purpose) -> Result<Scan> {
-    let Some(root) = ctx.cli.cached_databases().then(index::root).flatten() else {
-        return run(ctx, Input::Packages(keys), Ok(None));
-    };
     let deadline =
         std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
-    let matched = native::lookup(&root, keys, purpose, deadline).unwrap_or_default();
+    let matched = native::lookup(ctx.cli, keys, purpose, deadline).unwrap_or_default();
     if matched.len() == keys.len() {
         return Ok(Scan {
             alerts: matched,
@@ -753,7 +752,10 @@ fn packages(ctx: &Context, keys: &BTreeSet<Package>, purpose: Purpose) -> Result
         .filter(|k| !matched.contains_key(*k))
         .cloned()
         .collect();
-    let view = index::select(&root, pending.iter());
+    let view = match ctx.cli.cached_databases().then(index::root).flatten() {
+        Some(root) => index::select(&root, pending.iter()),
+        None => Ok(None),
+    };
     let mut scan = match run(ctx, Input::Packages(&pending), view) {
         Ok(scan) => scan,
         Err(error) if !matched.is_empty() => Scan {
