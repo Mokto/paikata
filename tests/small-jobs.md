@@ -7201,6 +7201,108 @@ Trivy's extraction from that stage. The Python control took 2.5 ms longer
 by median wall time and its cgroup peak rose by 0.2 MiB. Peak RSS rose by
 0.1 MiB for Alpine and 2.2 MiB for PostgreSQL.
 
+## RPM advisory matching
+
+The [RPM version comparator](../engine/src/image/rpm/version.rs) matched
+`knqyf263/go-rpm-version` at `1815e1f1b790` on 264,099 pairs. The inputs were
+14,009 distinct fixes from 617,920 records in the Rocky Linux and AlmaLinux
+8, 9 and 10 buckets of a local Trivy DB v2 snapshot, plus 10,000 generated
+strings. Each input was paired with itself, the next input, an input chosen
+by a seeded generator and eight variants of epoch, punctuation, suffix and
+case. We compared the ordering and both normalized strings byte for byte.
+This tests compatibility with Trivy's comparer, not vendor advisory accuracy.
+
+The matcher uses binary package names. Rocky filters entries by architecture
+before comparing fixes. When several fixes still match the same package and
+advisory, Trivy's result filter keeps the lexically largest normalized fix,
+not the latest by RPM order. The [regression checks](../engine/src/image/rpm.rs)
+cover that distinction, older records without architecture entries, nonmatching
+architectures, equal versions and higher installed epochs.
+
+A separate synthetic sweep selected 64 distinct binary names per bucket by
+a fixed hash order (327 names across six buckets). Each fixture used a
+different source name. We tried an old version, one recorded fix, an unknown
+architecture, the recorded version plus ten epochs and an unlabelled
+`.module_el` release. One advisory's fix is not a guarantee against other
+advisories. For example, two Rocky 10 findings remained after raising epochs.
+All 30 archive and 30 saved-inventory checks matched `9de5861` and forced
+Trivy 0.77.0 on JSON and SARIF, with matching normalized CycloneDX graphs
+for the archives. The candidate made no Trivy calls. Four checks still lacked
+offline `eol` results. A missing database, an oversized or conflicting image
+size and malformed tool metadata kept both image and licence scopes incomplete
+on both distributions.
+
+We also replayed the [three pinned arm64 images](#sqlite-rpm-image-inventories)
+as Docker and OCI archives with gzip and Zstandard. Each archive ran with
+and without `--ignore-unfixed`. Both producers' original and compact SBOMs
+ran through `sbom` and `deployed` with a matching image ID. All 120 checks
+matched main and forced Trivy on exit status, JSON, SARIF and incomplete
+scopes, with matching normalized graphs for archive scans. An executable
+wrapper recorded zero `trivy` calls in the 80 Rocky Linux and AlmaLinux
+checks, down from one `trivy sbom` each on main. Fedora kept that call.
+
+| Development image | OS advisories | Licences | Missing offline scopes |
+| --- | ---: | ---: | --- |
+| Rocky Linux 9.9 | 103 | 147 | `eol` |
+| AlmaLinux 9.9 | 104 | 159 | `eol` |
+| Fedora 43 | No standard Trivy driver | 142 | None reported |
+
+All 35 standard source snapshots kept their normalized graphs and ordinary
+scan reports. Across six modes, 207 of 210 JSON and SARIF pairs matched
+exactly. Only `marked`'s forced scan and the two rechecks of that inventory
+differed. Both builds reproduced both original variants in 20 forced replays
+each, with only dependency paths and remediation changing. No RPM comparison
+used that source-lock exception.
+
+### RPM scan costs
+
+We timed fresh CLI processes in one Linux arm64 container with a 4 GiB
+limit, the same offline advisory snapshots and alternating order within
+pairs. Wall time excludes container startup. CPU includes child processes.
+RSS is the largest process peak from `wait4`, not aggregate or cgroup memory.
+Each pair checked exit status and byte-identical JSON and SARIF. No warm
+worker, customer workloads or registry traffic were measured.
+
+The first run used the default CPU allocation, with the old scanner mounted
+and the new one in the image. Host load averages rose from 44 to 69 and the
+run overlapped native parity. Across ten pairs per command on each two-RPM
+fixture, median paired wall savings ranged from 131 to 293 ms and peak RSS
+fell by 80–81 MiB. The pinned images had five pairs per command. Fedora
+still ran Trivy and cost 50 ms more for `image` and 26 ms more for `sbom`.
+The Rocky archive cost 135 ms more wall time and 97 ms more CPU despite
+using 81 MiB less peak RSS. Neither Rocky nor AlmaLinux had complete `eol`
+coverage, so their timings are diagnostics only.
+
+We repeated with both binaries on the same tmpfs, a two-CPU quota and ten
+pairs per command. Host load averages were 78 and 45 at the endpoints. The
+following are medians of **paired differences** (`9de5861` minus `f333358`),
+not differences between the two separate wall medians. Negative savings
+mean regressions. Only the two synthetic fixtures and the Fedora control
+reported complete scopes.
+
+| Image | Command | Wall ms before → after | Wall saved ms | CPU saved ms | Peak RSS saved MiB | Faster pairs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Rocky fixture | `image` | 423 → 28 | 395 | 329 | 83.8 | 10/10 |
+| Rocky fixture | `sbom` | 311 → 16 | 291 | 271 | 82.9 | 10/10 |
+| Rocky fixture | `deployed` | 271 → 35 | 230 | 211 | 83.0 | 10/10 |
+| Alma fixture | `image` | 251 → 13 | 221 | 206 | 83.4 | 10/10 |
+| Alma fixture | `sbom` | 280 → 15 | 250 | 219 | 82.3 | 10/10 |
+| Alma fixture | `deployed` | 297 → 11 | 286 | 259 | 83.1 | 10/10 |
+| Rocky 9.9 | `image` | 1,780 → 1,337 | 237 | 250 | 88.4 | 7/10 |
+| Rocky 9.9 | `sbom` | 258 → 34 | 227 | 217 | 87.4 | 10/10 |
+| Rocky 9.9 | `deployed` | 441 → 53 | 388 | 382 | 88.0 | 10/10 |
+| AlmaLinux 9.9 | `image` | 1,881 → 2,048 | −385 | −322 | 87.8 | 4/10 |
+| AlmaLinux 9.9 | `sbom` | 244 → 49 | 199 | 217 | 88.6 | 10/10 |
+| AlmaLinux 9.9 | `deployed` | 383 → 51 | 321 | 352 | 86.6 | 10/10 |
+| Fedora 43 | `image` | 1,258 → 1,381 | 113 | 127 | 0.6 | 6/10 |
+| Fedora 43 | `sbom` | 387 → 419 | 110 | 82 | 0.0 | 7/10 |
+| Fedora 43 | `deployed` | 265 → 171 | 66 | 52 | 0.5 | 9/10 |
+
+Both pinned RPM archive wall-time differences changed sign between runs.
+Even the unchanged Fedora control varied substantially. These runs show a
+lower largest-process RSS for the native checks, not a reliable latency
+improvement on full distribution archives.
+
 ## Saved RPM licence rechecks
 
 The [three pinned RPM images](#sqlite-rpm-image-inventories) supplied 48
