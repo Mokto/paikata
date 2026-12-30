@@ -3,7 +3,7 @@
 use super::{
     archive::Image,
     licensing,
-    os::{Inventory, Package, format_version},
+    os::{Inventory, Package, format_version, library_type},
 };
 use crate::deps::{property, uuid};
 use serde_json::{Value, json};
@@ -183,30 +183,18 @@ pub(super) fn graph(
         })
         .collect();
     for (path, group) in &inventory.libraries {
-        if let [pkg] = group.as_slice() {
-            let (kind, url) = if path.ends_with("/METADATA") {
-                ("python-pkg", super::python::purl(&pkg.name, &pkg.version))
-            } else {
-                (
-                    "node-pkg",
-                    format!("pkg:npm/{}@{}", pkg.name.replace('@', "%40"), pkg.version),
-                )
+        let kind = library_type(path, group);
+        for pkg in group {
+            let url = match kind {
+                "python-pkg" => super::python::purl(&pkg.name, &pkg.version),
+                "node-pkg" => format!("pkg:npm/{}@{}", pkg.name.replace('@', "%40"), pkg.version),
+                _ => format!(
+                    "pkg:golang/{}@{}",
+                    pkg.name.to_ascii_lowercase(),
+                    pkg.version
+                ),
             };
             packages.push((pkg, Some(path), kind, url));
-        } else {
-            // A Go binary always has at least the main module and stdlib.
-            for pkg in group {
-                packages.push((
-                    pkg,
-                    Some(path),
-                    "gobinary",
-                    format!(
-                        "pkg:golang/{}@{}",
-                        pkg.name.to_ascii_lowercase(),
-                        pkg.version
-                    ),
-                ));
-            }
         }
     }
     if packages.len() != licenses.len() {

@@ -1494,6 +1494,9 @@ pub(super) fn detect(
                 }
                 let mut v = v.clone();
                 v.installed_version = pkg.metadata.get("Version")?.as_str()?.into();
+                if let Some(path) = pkg.metadata.get("FilePath") {
+                    v.pkg_path = Some(path.as_str()?.into());
+                }
                 found.push(v);
             }
         }
@@ -1503,6 +1506,7 @@ pub(super) fn detect(
                 .then_with(|| a.installed_version.cmp(&b.installed_version))
                 .then_with(|| Severity::parse(&b.severity).cmp(&Severity::parse(&a.severity)))
                 .then_with(|| a.id.cmp(&b.id))
+                .then_with(|| a.pkg_path.cmp(&b.pkg_path))
         });
     }
     // Trivy preserves application order (type, then path) for licences, not the path order of package results.

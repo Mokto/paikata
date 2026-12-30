@@ -34,8 +34,8 @@ pub fn create(ctx: &Context, report: &mut Report, source: Option<deps::Source>) 
 }
 
 enum Recheck {
-    Source(Option<crate::image::SavedLicenses>),
-    Image(Option<crate::image::SavedLicenses>),
+    Source(Option<crate::image::Licenses>),
+    Image(Option<crate::image::Licenses>),
 }
 impl Recheck {
     fn from_bom(bom: &Value) -> Self {
@@ -234,7 +234,7 @@ fn read_saved(
         let licenses = native
             .as_ref()
             .is_ok_and(deps::Saved::bundler_without_license_evidence)
-            .then(crate::image::SavedLicenses::default);
+            .then(crate::image::Licenses::default);
         Ok((bom, Recheck::Source(licenses), native))
     }
 }

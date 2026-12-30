@@ -851,6 +851,16 @@ pub(super) struct Inventory {
     pub size: u64,
 }
 
+/// Trivy's package type for the libraries one path contributed.
+pub(super) fn library_type(path: &str, group: &[Package]) -> &'static str {
+    // A Go binary always has at least the main module and stdlib.
+    match group {
+        [_] if path.ends_with("/METADATA") => "python-pkg",
+        [_] => "node-pkg",
+        _ => "gobinary",
+    }
+}
+
 fn deleted(key: &str, path: &str) -> bool {
     key == path || key.starts_with(&format!("{path}/"))
 }

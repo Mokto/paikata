@@ -1,13 +1,85 @@
 //! Trivy's OS drivers and `vulnerability.FillInfo`, as `trivy sbom`
 //! applies them to the inventory this module writes.
 use super::{
-    os::{Inventory, Package},
+    os::{Inventory, Package, library_type},
     rpm, versions,
 };
+use crate::Context;
 use crate::upgrade::advisories::{self, Detail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{cmp::Ordering, collections::BTreeSet, time::Instant};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+    time::Instant,
+};
+
+pub(super) struct Library<'a> {
+    pub name: &'a str,
+    pub version: &'a str,
+    /// Empty for Go modules, whose target is the binary.
+    pub path: &'a str,
+    pub licenses: Vec<String>,
+}
+
+/// Libraries by Trivy's application type and result target, the order it reports licences in.
+pub(super) type Applications<'a> = BTreeMap<(&'static str, &'a str), Vec<Library<'a>>>;
+
+pub(super) fn sort(apps: &mut Applications) {
+    for libs in apps.values_mut() {
+        libs.sort_unstable_by_key(|pkg| (pkg.name, pkg.version, pkg.path));
+    }
+}
+
+/// `licenses` lists the OS packages first, as `encode::licenses` does.
+fn applications<'a>(inventory: &'a Inventory, licenses: &[Vec<String>]) -> Applications<'a> {
+    let mut apps = Applications::new();
+    let mut licenses = licenses.iter().skip(inventory.packages.len());
+    for (path, group) in &inventory.libraries {
+        let kind = library_type(path, group);
+        let (target, path) = match kind {
+            "python-pkg" => ("Python", path.as_str()),
+            "node-pkg" => ("Node.js", path.as_str()),
+            _ => (path.as_str(), ""),
+        };
+        apps.entry((kind, target))
+            .or_default()
+            .extend(
+                group
+                    .iter()
+                    .zip(licenses.by_ref())
+                    .map(|(pkg, names)| Library {
+                        name: &pkg.name,
+                        version: &pkg.version,
+                        path,
+                        licenses: names.clone(),
+                    }),
+            );
+    }
+    sort(&mut apps);
+    apps
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Licenses {
+    pub os: Vec<Value>,
+    /// Result target and rows.
+    pub applications: Vec<(String, Vec<Value>)>,
+}
+
+/// Trivy reads the advisories of these builds from the supplier's own feed.
+fn supplied(alpine: bool, pkg: &Package) -> bool {
+    [&pkg.name, &pkg.src_name]
+        .iter()
+        .any(|n| n.to_lowercase().starts_with("seal-"))
+        || if alpine {
+            pkg.version.split("-r").skip(1).any(|r| {
+                matches!(r.as_bytes(), [a, b'0', b'0', b'7', b, ..] if a.is_ascii_digit() && b.is_ascii_digit())
+            })
+        } else {
+            pkg.full_version().contains(".root.io")
+        }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
@@ -244,7 +316,7 @@ fn source_matches(
     Some(found)
 }
 
-pub(super) fn vulnerabilities(
+fn vulnerabilities(
     inventory: &Inventory,
     target: &str,
     ignore_unfixed: bool,
@@ -252,6 +324,14 @@ pub(super) fn vulnerabilities(
 ) -> Option<Value> {
     let family = inventory.os.family.as_str();
     let bucket = bucket(inventory)?;
+    if !rpm::family(family)
+        && inventory
+            .packages
+            .iter()
+            .any(|p| supplied(family == "alpine", p))
+    {
+        return None;
+    }
     let packages: Vec<&Package> = inventory
         .packages
         .iter()
@@ -294,33 +374,67 @@ pub(super) fn vulnerabilities(
     }))
 }
 
-/// Rows in the shape of `deps::RECHECK` for the OS result and its licences.
-pub(super) fn rows(
+fn classified<'a>(packages: impl Iterator<Item = (&'a str, &'a [String])>) -> Option<Vec<Value>> {
+    packages
+        .flat_map(|(pkg, names)| names.iter().map(move |name| (pkg, name)))
+        .filter(|(_, name)| !name.trim().is_empty())
+        .map(|(pkg, name)| super::licensing::result(pkg, name))
+        .collect()
+}
+
+/// Rows in the shape of `deps::RECHECK` for an archive's inventory.
+pub(super) fn archive(
+    ctx: &Context,
     inventory: &Inventory,
     licenses: &[Vec<String>],
     target: &str,
-    ignore_unfixed: bool,
     deadline: Instant,
 ) -> Option<Value> {
-    let row = vulnerabilities(inventory, target, ignore_unfixed, deadline)?;
-    let mut detected = Vec::new();
-    for (pkg, names) in inventory.packages.iter().zip(licenses) {
-        for name in names {
-            if name.trim().is_empty() {
-                continue;
-            }
-            detected.push(super::licensing::result(&pkg.name, name)?);
-        }
-    }
-    Some(with_licenses(row, detected))
+    let apps = applications(inventory, licenses);
+    let packages = inventory.packages.iter().zip(licenses);
+    let licenses = Licenses {
+        os: classified(packages.map(|(p, l)| (p.name.as_str(), l.as_slice())))?,
+        applications: apps
+            .iter()
+            .map(|((_, target), libs)| {
+                let rows = classified(libs.iter().map(|l| (l.name, l.licenses.as_slice())))?;
+                Some((target.to_string(), rows))
+            })
+            .collect::<Option<_>>()?,
+    };
+    rows(ctx, inventory, &apps, &licenses, target, deadline)
 }
 
-pub(super) fn with_licenses(row: Value, detected: Vec<Value>) -> Value {
-    let mut rows = vec![row];
-    if !detected.is_empty() {
-        rows.push(
-            json!({"Target":"OS Packages","Type":null,"Licenses":detected,"Vulnerabilities":[]}),
-        );
+/// Rows in the shape of `deps::RECHECK`, in the order of `trivy sbom`.
+pub(super) fn rows(
+    ctx: &Context,
+    inventory: &Inventory,
+    apps: &Applications,
+    licenses: &Licenses,
+    target: &str,
+    deadline: Instant,
+) -> Option<Value> {
+    let mut rows = vec![vulnerabilities(
+        inventory,
+        target,
+        ctx.cli.ignore_unfixed,
+        deadline,
+    )?];
+    if !apps.is_empty() {
+        let apps = apps.iter().map(|(&(kind, target), libs)| {
+            let packages = libs.iter().map(|l| (l.name, l.version, l.path));
+            (kind, target, packages)
+        });
+        rows.extend(crate::deps::installed(ctx, apps, deadline)?);
     }
-    Value::Array(rows)
+    let os = [("OS Packages", &licenses.os)];
+    let apps = licenses.applications.iter().map(|(t, l)| (t.as_str(), l));
+    for (target, detected) in os.into_iter().chain(apps) {
+        if !detected.is_empty() {
+            rows.push(
+                json!({"Target":target,"Type":null,"Licenses":detected,"Vulnerabilities":[]}),
+            );
+        }
+    }
+    Some(Value::Array(rows))
 }

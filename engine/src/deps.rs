@@ -120,7 +120,7 @@ pub fn recheck(
     ctx: &Context,
     path: &str,
     kind: &str,
-    licenses: Option<&crate::image::SavedLicenses>,
+    licenses: Option<&crate::image::Licenses>,
 ) -> Result<Vec<Finding>> {
     let scanners = if licenses.is_some() {
         "vuln"
@@ -145,6 +145,45 @@ pub fn recheck(
         }
     }
     Ok(findings)
+}
+
+/// Advisories of installed packages, as rows in the `RECHECK` template's shape and Trivy's target
+/// order. An application is its type, target and packages by name, version and path.
+pub(crate) fn installed<'a, P>(
+    ctx: &Context,
+    apps: impl Iterator<Item = (&'static str, &'a str, P)>,
+    deadline: std::time::Instant,
+) -> Option<Vec<Value>>
+where
+    P: Iterator<Item = (&'a str, &'a str, &'a str)>,
+{
+    let mut rows = Vec::new();
+    for (kind, target, packages) in apps {
+        let eco = native::ecosystem(kind)?;
+        let packages = packages.map(|(name, version, path)| {
+            let mut pkg = native::package(eco, name, version, None, vec![])?;
+            if !path.is_empty() {
+                pkg.metadata.insert("FilePath".into(), path.into());
+            }
+            Some(pkg)
+        });
+        rows.push(Row {
+            target: target.into(),
+            package_type: Some(kind.into()),
+            class: Some("lang-pkgs".into()),
+            packages: Some(packages.collect::<Option<_>>()?),
+            vulnerabilities: None,
+            licenses: None,
+        });
+    }
+    native::detect(ctx, &mut rows, deadline)?;
+    rows.sort_by(|a, b| a.target.cmp(&b.target));
+    rows.into_iter()
+        .map(|row| {
+            let vulns = serde_json::to_value(row.vulnerabilities?).ok()?;
+            Some(serde_json::json!({"Target":row.target,"Type":row.package_type,"Licenses":null,"Vulnerabilities":vulns}))
+        })
+        .collect()
 }
 
 /// Packages without a lock, grouped as Trivy groups a saved inventory's unreferenced components.
@@ -827,7 +866,7 @@ struct Package {
     metadata: BTreeMap<String, Value>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Vulnerability {
     #[serde(rename = "VulnerabilityID")]

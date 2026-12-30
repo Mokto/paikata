@@ -1949,12 +1949,12 @@ having no advisories. See the
 
 With cached databases, `paikata image --archive` reads supported single-image
 Docker and OCI tar archives [in Rust](engine/src/image.rs). For supported
-Debian, Ubuntu, Alpine, Rocky Linux and AlmaLinux images with only OS packages,
-Rust builds the CycloneDX inventory and checks package records without running
-`trivy image` or `trivy sbom`. For Fedora images or images with Node.js
-packages, Python distributions or Go binaries, Rust builds the inventory
-without `trivy image` and keeps the `trivy sbom` recheck for advisories and
-licences. Rust reads smaller upper layers first and the base layer last, so a
+Debian, Ubuntu, Alpine, Rocky Linux and AlmaLinux images, including installed
+Node.js packages, Python distributions and Go binaries, Rust builds the
+CycloneDX inventory and checks advisories and licences without running
+`trivy image` or `trivy sbom`. For Fedora images, or if Rust declines an
+advisory check, it still builds the inventory and `trivy sbom` rechecks all
+of it. Rust reads smaller upper layers first and the base layer last, so a
 small layer can trigger fallback before a large one is decompressed. It
 applies the results in manifest order.
 
@@ -1963,14 +1963,24 @@ The reader follows Trivy 0.77.0 for whiteouts and opaque directories,
 dpkg `status` and `available` files, `/usr/share/doc/*/copyright` licences,
 the apk installed database, the layer that first installed each package,
 image labels and sizes, and the source package, epoch and repository class
-of each package. The OS-only check reads Trivy's Debian, Ubuntu and Alpine
+of each package. The OS check reads Trivy's Debian, Ubuntu and Alpine
 advisory buckets from the prewarmed database, compares versions as go-deb-version and
 go-apk-version do, drops third-party dpkg packages, applies Debian's
 package severities and Trivy's severity sources, and classifies licences
 with a port of Trivy's licence normalization, SPDX lists and categories
 ([Apache-2.0](engine/src/image/trivy.LICENSE)). The check uses the licence
 names Trivy would read back from the inventory, so a recheck of the saved
-inventory agrees with it.
+inventory agrees with it. Trivy checks images with Root.io or Seal Security
+OS packages against the supplier's own feed, so those keep the `trivy sbom`
+recheck.
+
+Language packages use the same [advisory matcher](engine/src/upgrade/advisories.rs)
+and version rules as [source dependencies](#installed-prerelease-advisories).
+Each installation keeps its own findings: a Node.js or Python finding names
+the installed manifest, and a Go finding names the binary. If the matcher can't
+compare one of a package's advisories, Trivy checks that package alone. A name
+or version it can't look up sends the whole inventory to `trivy sbom`.
+See [library comparisons](tests/small-jobs.md#language-packages-in-images).
 
 The [RPM reader](engine/src/image/rpm.rs) looks for `rpmdb.sqlite` under
 `/var/lib/rpm` or `/usr/lib/sysimage/rpm`. The same layer must include an
@@ -2072,8 +2082,8 @@ metric records why Rust handed inventory generation to Trivy, not whether
 distributions, files another analyzer would read (unsupported `package.json`
 or Python metadata, Java archives, SBOM files, unsupported RPM databases),
 unsupported Go binaries, Rust build information, Ubuntu ESM status,
-distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
-licence or version, and advisory fields it doesn't know.
+distroless `status.d`, a malformed dpkg file list and text outside ASCII in a
+licence or version.
 
 The reader allows 4,096 outer tar headers, 8 MiB of PAX and GNU long-name
 records, 256 layers and 2 GiB of expanded layer data per archive. It decodes
@@ -2149,8 +2159,9 @@ not require an image archive, registry access or a local container daemon.
 With `--offline` and default Trivy settings, `sbom` and `deployed` recheck
 licences in Rust for supported saved images. They use the archive reader's
 licence classifier, preserving the original licence spelling and ordering
-packages by name. For supported OS-only Rocky Linux and AlmaLinux inventories,
-the same Rust matcher also checks advisories. Other inventories still use
+packages by name. The archive matcher also checks their OS and language
+advisories, except on Fedora. An OS version other than dotted numbers, an
+unfamiliar document header or a declined advisory check still uses
 `trivy sbom` for advisories. If that call fails, the image and licence scopes
 remain incomplete.
 
@@ -2171,7 +2182,8 @@ package names. The limits of 16,384 licence entries and 1 MiB of combined
 package and licence names apply across all groups. Application target names
 are separately bounded to 1 MiB across emitted rows.
 
-The native licence check accepts one application ecosystem per inventory:
+An inventory can combine application ecosystems. Licence rows follow Trivy's
+order: Go binaries by path, then Node.js, then Python.
 
 - Installed `node-pkg` and `python-pkg` libraries must be direct children of
   the image root with no outgoing edges. Each needs a matching package URL,

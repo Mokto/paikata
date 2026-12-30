@@ -7303,6 +7303,91 @@ Even the unchanged Fedora control varied substantially. These runs show a
 lower largest-process RSS for the native checks, not a reliable latency
 improvement on full distribution archives.
 
+## Language packages in images
+
+Installed Node.js packages, Python distributions and Go binaries now use the
+advisory matcher that already checks source dependencies, in archives and
+saved inventories. Saved Debian, Ubuntu and Alpine inventories use the archive
+matcher for their OS packages too. Each case below ran three ways: main
+(`d896bb5`), forced Trivy 0.77.0 and the native matcher. All three had to
+agree on exit status, incomplete scopes and byte-for-byte JSON and SARIF, plus
+the normalized CycloneDX graph for archives. A wrapper recorded every `trivy`
+call.
+
+**Held-out images.** We picked 16 public arm64 images before running any of
+them and froze the code first. Each ran as an archive with and without
+`--ignore-unfixed`, then as original and compact inventories from both
+producers through `sbom` and `deployed`. All 192 checks matched. Of the 190
+that called Trivy on main, **52 no longer do and 138 still do**:
+
+| Held-out images | Archive scan | Saved rechecks |
+| --- | --- | --- |
+| `node:18-alpine` | `trivy sbom` → none | `trivy sbom` → none |
+| `redis:7.2-bookworm` | none on either build | `trivy sbom` → none |
+| `node:24-bookworm-slim`, `python:3.9-alpine`, `python:3.11-slim-bookworm` | still `trivy image` and `trivy sbom` | `trivy sbom` → none |
+| `ghost:5-alpine`, `traefik:v2.10`, `caddy:2.7-alpine`, `telegraf:1.28-alpine`, `influxdb:2.7-alpine`, `mongo-express:1.0.2`, `grafana/grafana:10.4.0`, `gitea/gitea:1.21`, `verdaccio/verdaccio:5`, `nodered/node-red:3.1`, `hashicorp/vault:1.15` | still both | still `trivy sbom` |
+
+Package extraction, not advisory matching, is now the limit on most real
+images: 14 of the 16 archives have a file the package readers decline. Every
+run lacked offline `eol` results. On Gitea the OSV package check was also
+incomplete on all three builds.
+
+**Development images.** Current arm64 builds of `node:20-slim`,
+`node:22-alpine`, `python:3.12-slim` and `postgres:16-alpine` matched on all
+48 checks, each dropping its one `trivy sbom` call.
+
+**Advisory sweep.** We took 600 packages per ecosystem in a fixed hash order
+from the npm, pip and Go buckets, with up to three versions each at or next
+to a bound in their own advisories (5,038 versions), plus 12 Go standard
+library versions. They were spread over 16 synthetic images on Debian, Ubuntu,
+Alpine, Rocky Linux and Fedora, with repeated installations and shared Go
+modules. All 64 checks matched. The 52 outside Fedora made no Trivy calls.
+
+The first run showed the saved reader declining every Go binary that lists a
+module with capitals in its name, because package URLs lowercase it. Findings
+for two installations of one version sort by install path, as in Trivy. The
+[image tests](images.py) cover both.
+
+**Supplier builds.** Trivy checks a Debian, Ubuntu or Alpine image with any
+Seal Security or Root.io OS package against that supplier's feed. The native
+matcher did not. On a synthetic Debian image with one `seal-` package, main
+reported 61 OS findings and Trivy 2. Such images now go to Trivy. The two
+Root.io fixtures gave the same findings either way.
+
+The 35 source snapshots kept their graphs and ordinary scan reports, with 207
+of 210 records identical. The other three were again `marked`'s forced scan
+and its two rechecks. Both builds reproduced each other's variants.
+
+**Costs.** Ten pairs per row in alternating order, fresh CLI processes in one
+Linux arm64 container with two CPUs and 6 GiB, both binaries on the same tmpfs,
+`--offline`. Host load averages were 11 before and 10 after. Savings are
+medians of paired differences; negative means slower. CPU includes child
+processes. RSS is the largest process peak. Reports matched in every pair. All
+runs lacked offline `eol` results, so these are not complete-scan timings.
+They are also not production or warm-worker measurements.
+
+| Image | Command | Wall ms before → after | Wall saved ms | CPU saved ms | Peak RSS saved MiB | Faster pairs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Node 20 slim | `image` | 573 → 505 | 62 | 89 | 0.6 | 10/10 |
+| Node 20 slim | `sbom` | 99 → 37 | 61 | 80 | 79.9 | 10/10 |
+| Node 20 slim | `deployed` | 94 → 36 | 58 | 76 | 79.5 | 10/10 |
+| Node 22 Alpine | `image` | 476 → 409 | 51 | 73 | 76.1 | 10/10 |
+| Node 22 Alpine | `sbom` | 79 → 30 | 49 | 66 | 75.6 | 10/10 |
+| Node 22 Alpine | `deployed` | 85 → 32 | 53 | 71 | 74.9 | 10/10 |
+| Python 3.12 slim | `image` | 347 → 280 | 59 | 75 | 0.4 | 10/10 |
+| Python 3.12 slim | `sbom` | 56 → 13 | 43 | 46 | 75.4 | 10/10 |
+| Python 3.12 slim | `deployed` | 55 → 13 | 42 | 50 | 75.2 | 10/10 |
+| PostgreSQL 16 Alpine | `image` | 643 → 600 | 41 | 51 | 78.1 | 6/10 |
+| PostgreSQL 16 Alpine | `sbom` | 68 → 22 | 47 | 58 | 78.0 | 10/10 |
+| PostgreSQL 16 Alpine | `deployed` | 61 → 19 | 41 | 52 | 78.4 | 10/10 |
+| Traefik 2.10, fallback control | `image` | 271 → 294 | −12 | −10 | 0.2 | 3/10 |
+| Traefik 2.10, fallback control | `sbom` | 100 → 101 | 2 | 0 | −0.5 | 6/10 |
+| Traefik 2.10, fallback control | `deployed` | 79 → 79 | −3 | −1 | 0.4 | 4/10 |
+
+On the two slim images, layer decompression sets the archive scan's memory
+peak, so dropping Trivy barely changes it. Images that still fall back gain
+nothing. No runtime dependency was removed.
+
 ## Saved RPM licence rechecks
 
 The [three pinned RPM images](#sqlite-rpm-image-inventories) supplied 48
