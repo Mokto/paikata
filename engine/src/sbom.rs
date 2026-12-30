@@ -362,33 +362,40 @@ fn generate(ctx: &Context) -> Result<Value> {
     let image = matches!(ctx.cli.command, Mode::Image { .. });
     let mut cmd = deps::trivy(ctx, if image { "image" } else { "fs" });
     cmd.args(["--format", "cyclonedx"]);
-    let layout = if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
+    if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
+        if let Some(dir) = crate::image::oci_layout(ctx) {
+            return from_layout(ctx, dir.path(), ctx.cli.timeout);
+        }
         cmd.arg("--input");
-        crate::image::oci_layout(ctx)
-    } else {
-        if image && ctx.cli.offline {
-            cmd.args(["--image-src", "docker"]);
-        }
-        None
-    };
-    let input = if let Some(dir) = &layout {
-        // Trivy caches by diff ID, so a Docker cache hit can give the wrong OCI blob digest.
-        if std::env::var_os("TRIVY_CACHE_BACKEND").is_none() {
-            cmd.env("TRIVY_CACHE_BACKEND", "memory");
-        }
-        dir.path()
-    } else {
-        ctx.input.as_ref()
-    };
-    let mut v: Value = tool::advisory_json(cmd.arg(input), ctx.cli.timeout)?;
-    validate(&v)?;
-    if layout.is_some() {
-        ensure!(
-            v["metadata"]["component"]["type"] == "container",
-            crate::Reason::ExtractionFailed
-        );
-        v["metadata"]["component"]["name"] = Value::String(ctx.input.clone());
+    } else if image && ctx.cli.offline {
+        cmd.args(["--image-src", "docker"]);
     }
+    let v = tool::advisory_json(cmd.arg(&ctx.input), ctx.cli.timeout)?;
+    validate(&v)?;
+    Ok(v)
+}
+
+pub(crate) fn from_layout(ctx: &Context, dir: &Path, seconds: u64) -> Result<Value> {
+    let mut cmd = deps::trivy(ctx, "image");
+    if matches!(ctx.cli.command, Mode::Image { archive: false, .. }) {
+        cmd.env_remove("TRIVY_REGISTRY_TOKEN")
+            .env_remove("TRIVY_USERNAME")
+            .env_remove("TRIVY_PASSWORD");
+    }
+    // Trivy caches by diff ID, so a Docker cache hit can give the wrong OCI blob digest.
+    if std::env::var_os("TRIVY_CACHE_BACKEND").is_none() {
+        cmd.env("TRIVY_CACHE_BACKEND", "memory");
+    }
+    let mut v: Value = tool::advisory_json(
+        cmd.args(["--format", "cyclonedx", "--input"]).arg(dir),
+        seconds,
+    )?;
+    validate(&v)?;
+    ensure!(
+        v["metadata"]["component"]["type"] == "container",
+        crate::Reason::ExtractionFailed
+    );
+    v["metadata"]["component"]["name"] = Value::String(ctx.input.clone());
     Ok(v)
 }
 
@@ -429,6 +436,11 @@ impl Analysis for Inventory {
                     generate(ctx)?
                 }
             }
+        } else if matches!(ctx.cli.command, Mode::Image { archive: false, .. })
+            && !ctx.cli.offline
+            && let Some(bom) = crate::image::remote(ctx)?
+        {
+            bom
         } else {
             generate(ctx)?
         };

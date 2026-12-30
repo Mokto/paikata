@@ -123,6 +123,46 @@ pub(super) fn bom(
     }))
 }
 
+pub(super) fn remote(
+    bom: &mut Value,
+    repository: &str,
+    digest: &str,
+    tag: Option<&str>,
+    arch: &str,
+) -> anyhow::Result<()> {
+    use crate::Reason::ExtractionFailed;
+    let name = repository.rsplit('/').next().ok_or(ExtractionFailed)?;
+    let hash = digest.split_once('@').ok_or(ExtractionFailed)?.1;
+    let mut purl = format!("pkg:oci/{name}@{hash}?");
+    if !arch.is_empty() {
+        purl.push_str("arch=");
+        escape(arch, &mut purl);
+        purl.push('&');
+    }
+    purl.push_str("repository_url=");
+    escape(repository, &mut purl);
+    let root = &mut bom["metadata"]["component"];
+    let props = root["properties"].as_array_mut().ok_or(ExtractionFailed)?;
+    props.push(property("RepoDigest", digest));
+    props.push(property("Reference", tag.unwrap_or(digest)));
+    if let Some(tag) = tag {
+        props.push(property("RepoTag", tag));
+    }
+    props.sort_by(|a, b| {
+        (a["name"].as_str(), a["value"].as_str()).cmp(&(b["name"].as_str(), b["value"].as_str()))
+    });
+    root["purl"] = Value::String(purl.clone());
+    let old = root["bom-ref"].take();
+    root["bom-ref"] = Value::String(purl.clone());
+    let edges = bom["dependencies"].as_array_mut().ok_or(ExtractionFailed)?;
+    let row = edges
+        .iter_mut()
+        .find(|r| r["ref"] == old)
+        .ok_or(ExtractionFailed)?;
+    row["ref"] = Value::String(purl);
+    Ok(())
+}
+
 pub(super) fn graph(
     inventory: &Inventory,
     licenses: &[Vec<Value>],
