@@ -1948,10 +1948,10 @@ having no advisories. See the
 ### Native image checks
 
 With cached databases, `paikata image --archive` reads supported single-image
-Docker and OCI tar archives [in Rust](engine/src/image.rs). For Debian, Ubuntu
-and Alpine images with only OS packages, Rust builds the CycloneDX inventory
-and checks the package records without running `trivy image` or `trivy sbom`.
-For supported Fedora, Rocky Linux and AlmaLinux images, or images with Node.js
+Docker and OCI tar archives [in Rust](engine/src/image.rs). For supported
+Debian, Ubuntu, Alpine, Rocky Linux and AlmaLinux images with only OS packages,
+Rust builds the CycloneDX inventory and checks package records without running
+`trivy image` or `trivy sbom`. For Fedora images or images with Node.js
 packages, Python distributions or Go binaries, Rust builds the inventory
 without `trivy image` and keeps the `trivy sbom` recheck for advisories and
 licences. Rust reads smaller upper layers first and the base layer last, so a
@@ -1989,6 +1989,19 @@ Enterprise Software Foundation and AlmaLinux vendors plus `gpg-pubkey`
 records. Other vendors, modular packages, Berkeley DB, NDB, a nonempty WAL,
 unsupported headers or unresolved ownership of `.egg-info` files send the
 whole inventory to Trivy. See [RPM archive checks](tests/small-jobs.md#sqlite-rpm-image-inventories).
+
+Rocky Linux and AlmaLinux advisories use the OS major version and **binary**
+package name, not the source RPM. Paikata compares the installed epoch,
+version and release with each fix using a [Rust port](engine/src/image/rpm/version.rs)
+of [go-rpm-version](https://github.com/knqyf263/go-rpm-version/tree/1815e1f1b790)
+([MIT](engine/src/image/rpm/version.LICENSE)). Rocky entries must list the
+installed architecture; older records without entries use the top-level fix.
+AlmaLinux has no architecture filter and, like Trivy, skips releases containing
+`.module_el` without a module label. Signing keys contribute licences only.
+If the database bucket or source is missing, a record is unsupported or a
+binary name repeats, Trivy rechecks the inventory. Trivy 0.77.0 has no standard
+Fedora advisory driver. Fedora keeps its existing Trivy recheck; a licence
+result does not establish Fedora vulnerability coverage.
 
 The [Node.js reader](engine/src/image/node.rs) reads regular, non-executable
 `package.json` files directly from layers, including outside `node_modules`.
@@ -2136,16 +2149,19 @@ not require an image archive, registry access or a local container daemon.
 With `--offline` and default Trivy settings, `sbom` and `deployed` recheck
 licences in Rust for supported saved images. They use the archive reader's
 licence classifier, preserving the original licence spelling and ordering
-packages by name. `trivy sbom` still reads the original file for advisories.
-If that call fails, the image and licence scopes remain incomplete.
+packages by name. For supported OS-only Rocky Linux and AlmaLinux inventories,
+the same Rust matcher also checks advisories. Other inventories still use
+`trivy sbom` for advisories. If that call fails, the image and licence scopes
+remain incomplete.
 
 For RPMs, the decoder checks the component version against the source epoch,
 the package ID without the epoch and the package URL with its architecture
 and epoch qualifiers. It expects one licence choice per package. Official
 packages need a supported vendor, source package and matching `rpm-sigmd5`
 metadata. A `gpg-pubkey` record instead has `arch=None`, an empty architecture
-in its ID and no supplier or signature digest. Inconsistent records keep the
-combined Trivy check for the entire inventory. See [saved RPM checks](tests/small-jobs.md#saved-rpm-licence-rechecks).
+in its ID and no supplier or signature digest. Inconsistent package records keep
+the combined Trivy check for the entire inventory. See [saved RPM checks](tests/small-jobs.md#saved-rpm-licence-rechecks)
+and [RPM advisory comparisons](tests/small-jobs.md#rpm-advisory-matching).
 
 The native image licence check accepts compact or indented JSON, including
 trailing newlines. It ignores whitespace between tokens, not inside strings.
@@ -2479,8 +2495,8 @@ It reads at most 32 MiB, 1 MiB per declaration or installed metadata file, or 8 
 Carton snapshot or vcpkg status file, and accepts at most 16,384 package
 entries. These limits are separate from the Trivy and OSV readers.
 
-Trivy still checks OS packages in registry images, image archives Rust
-declines and standalone image SBOMs.
+Trivy still checks OS packages in registry images and in archives or saved
+image SBOMs the Rust advisory matcher declines.
 For Debian coordinates extracted from SBOMs **inside a source tree**, warm
 the OSV `Debian` database too (`python3 tests/ecosystems.py --warm` includes
 it), then rebuild the snapshot. Paikata maps numeric point releases to

@@ -1,8 +1,8 @@
-//! Trivy's Debian, Ubuntu and Alpine drivers and `vulnerability.FillInfo`, as `trivy sbom`
+//! Trivy's OS drivers and `vulnerability.FillInfo`, as `trivy sbom`
 //! applies them to the inventory this module writes.
 use super::{
     os::{Inventory, Package},
-    versions,
+    rpm, versions,
 };
 use crate::upgrade::advisories::{self, Detail};
 use serde::Deserialize;
@@ -81,7 +81,7 @@ struct Found {
 fn bucket(inventory: &Inventory) -> Option<String> {
     let name = &inventory.os.name;
     Some(match inventory.os.family.as_str() {
-        "debian" => format!("debian {}", name.split('.').next()?),
+        family @ ("debian" | "rocky" | "alma") => format!("{family} {}", name.split('.').next()?),
         "ubuntu" => format!("ubuntu {name}"),
         "alpine" => {
             let mut parts = name.splitn(3, '.');
@@ -133,24 +133,62 @@ impl Installed {
     }
 }
 
-/// Rows in the shape of `deps::RECHECK` for the OS result and its licences.
-pub(super) fn rows(
-    inventory: &Inventory,
-    licenses: &[Vec<String>],
-    target: &str,
+fn rpm_matches(
+    family: &str,
+    bucket: &str,
+    packages: &[&Package],
+    deadline: Instant,
+) -> Option<Vec<Found>> {
+    let names: BTreeSet<_> = packages.iter().map(|p| p.name.clone()).collect();
+    if names.len() != packages.len() || packages.iter().any(|p| p.version.contains('-')) {
+        return None;
+    }
+    let db = advisories::os_advisories(bucket, &names, deadline)?;
+    if db.source != family {
+        return None;
+    }
+    let mut found = Vec::new();
+    for pkg in packages {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let Some(records) = db.rows.get(&pkg.name) else {
+            continue;
+        };
+        if family == "alma" && pkg.release.contains(".module_el") {
+            continue;
+        }
+        let installed = pkg.full_version();
+        for (id, raw) in records {
+            let Some(fixed) = rpm::fixed(raw.get(), family, &pkg.arch, &installed)? else {
+                continue;
+            };
+            let detail = db.details.get(id);
+            found.push(Found {
+                id: id.clone(),
+                vendor_ids: None,
+                pkg_name: pkg.name.clone(),
+                pkg_id: pkg.id.clone(),
+                installed: installed.clone(),
+                fixed,
+                title: detail.map(|d| d.title.clone()).unwrap_or_default(),
+                severity: severity(id, detail, &db.source, None)?,
+            });
+        }
+    }
+    Some(found)
+}
+
+fn source_matches(
+    family: &str,
+    bucket: &str,
+    packages: &[&Package],
     ignore_unfixed: bool,
     deadline: Instant,
-) -> Option<Value> {
-    let family = inventory.os.family.as_str();
+) -> Option<Vec<Found>> {
     let alpine = family == "alpine";
-    let bucket = bucket(inventory)?;
-    let packages: Vec<&Package> = inventory
-        .packages
-        .iter()
-        .filter(|p| p.name != "gpg-pubkey" && p.third_party != Some(true))
-        .collect();
     let names: BTreeSet<String> = packages.iter().map(|p| source_name(p).to_owned()).collect();
-    let db = advisories::os_advisories(&bucket, &names, deadline)?;
+    let db = advisories::os_advisories(bucket, &names, deadline)?;
     let mut found = Vec::new();
     for pkg in packages {
         let Some(records) = db.rows.get(source_name(pkg)) else {
@@ -203,6 +241,27 @@ pub(super) fn rows(
             });
         }
     }
+    Some(found)
+}
+
+pub(super) fn vulnerabilities(
+    inventory: &Inventory,
+    target: &str,
+    ignore_unfixed: bool,
+    deadline: Instant,
+) -> Option<Value> {
+    let family = inventory.os.family.as_str();
+    let bucket = bucket(inventory)?;
+    let packages: Vec<&Package> = inventory
+        .packages
+        .iter()
+        .filter(|p| p.name != "gpg-pubkey" && p.third_party != Some(true))
+        .collect();
+    let mut found = if rpm::family(family) {
+        rpm_matches(family, &bucket, &packages, deadline)?
+    } else {
+        source_matches(family, &bucket, &packages, ignore_unfixed, deadline)?
+    };
     found.sort_by(|a, b| {
         a.pkg_name
             .cmp(&b.pkg_name)
@@ -227,6 +286,23 @@ pub(super) fn rows(
             ])
         })
         .collect();
+    Some(json!({
+        "Target": format!("{target} ({family} {})", inventory.os.name),
+        "Type": family,
+        "Licenses": null,
+        "Vulnerabilities": vulnerabilities,
+    }))
+}
+
+/// Rows in the shape of `deps::RECHECK` for the OS result and its licences.
+pub(super) fn rows(
+    inventory: &Inventory,
+    licenses: &[Vec<String>],
+    target: &str,
+    ignore_unfixed: bool,
+    deadline: Instant,
+) -> Option<Value> {
+    let row = vulnerabilities(inventory, target, ignore_unfixed, deadline)?;
     let mut detected = Vec::new();
     for (pkg, names) in inventory.packages.iter().zip(licenses) {
         for name in names {
@@ -236,16 +312,15 @@ pub(super) fn rows(
             detected.push(super::licensing::result(&pkg.name, name)?);
         }
     }
-    let mut rows = vec![json!({
-        "Target": format!("{target} ({family} {})", inventory.os.name),
-        "Type": family,
-        "Licenses": null,
-        "Vulnerabilities": vulnerabilities,
-    })];
+    Some(with_licenses(row, detected))
+}
+
+pub(super) fn with_licenses(row: Value, detected: Vec<Value>) -> Value {
+    let mut rows = vec![row];
     if !detected.is_empty() {
         rows.push(
             json!({"Target":"OS Packages","Type":null,"Licenses":detected,"Vulnerabilities":[]}),
         );
     }
-    Some(Value::Array(rows))
+    Value::Array(rows)
 }

@@ -158,6 +158,7 @@ COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
 COPY --from=warm /bin-trivy/ /usr/local/bin/
 COPY --from=warm /tmp/trivy/LICENSE /tmp/trivy/NOTICE /usr/share/doc/trivy/
+COPY engine/src/image/rpm/version.LICENSE /usr/share/doc/go-rpm-version/copyright
 COPY --from=warm /rules.json /usr/share/paikata/trivy-rules.json
 COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/

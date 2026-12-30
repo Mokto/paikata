@@ -527,7 +527,68 @@ pub(crate) struct SavedLicenses {
     pub applications: BTreeMap<String, Vec<Value>>,
 }
 
-pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses> {
+pub(crate) fn check(
+    ctx: &crate::Context,
+    bom: &Value,
+    bytes: &[u8],
+    rows: &mut Option<Value>,
+) -> Option<SavedLicenses> {
+    let (licenses, inventory) = validated(bom, bytes)?;
+    if let Some(inventory) = inventory {
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
+        *rows = ctx.cli.timed("image_match", || {
+            let path = std::path::Path::new(&ctx.input).canonicalize().ok()?;
+            let vulns = super::detect::vulnerabilities(
+                &inventory,
+                path.to_str()?,
+                ctx.cli.ignore_unfixed,
+                deadline,
+            )?;
+            Some(super::detect::with_licenses(vulns, licenses.os.clone()))
+        });
+    }
+    Some(licenses)
+}
+
+// Licence-only rechecks still let Trivy parse the envelope. Full rechecks must validate it here.
+fn rpm_metadata(meta: &Value, inventory: &Inventory) -> Option<()> {
+    let os = &inventory.os;
+    if !matches!(os.family.as_str(), "alma" | "rocky")
+        || os.name.len() > 32
+        || !os
+            .name
+            .split('.')
+            .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        || inventory.size > i64::MAX as u64
+        || meta["tools"].as_object()?.len() != 1
+    {
+        return None;
+    }
+    for tool in meta["tools"]["components"].as_array()? {
+        if tool["type"] != "application" {
+            return None;
+        }
+        for (k, v) in tool.as_object()? {
+            match k.as_str() {
+                "type" | "name" | "group" | "version" if v.is_string() => (),
+                "manufacturer" if v.as_object()?.len() == 1 && v["name"].is_string() => (),
+                _ => return None,
+            }
+        }
+    }
+    for p in meta["component"]["properties"].as_array()? {
+        if p.as_object()?.len() != 2
+            || !p["value"].is_string()
+            || !p["name"].as_str()?.starts_with("aquasecurity:trivy:")
+        {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn validated(bom: &Value, bytes: &[u8]) -> Option<(SavedLicenses, Option<Inventory>)> {
     let meta = &bom["metadata"];
     let root = &meta["component"];
     if bom.as_object()?.len() != 9
@@ -544,10 +605,16 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses>
     {
         return None;
     }
-    let (inventory, apps) = decode(bom)?;
-    let mut packages = inventory.packages;
-    packages.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-    if packages.windows(2).any(|p| p[0].name == p[1].name) {
+    let (mut inventory, apps) = decode(bom)?;
+    let match_rpm = apps.is_empty() && rpm_metadata(meta, &inventory).is_some();
+    inventory
+        .packages
+        .sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    if inventory
+        .packages
+        .windows(2)
+        .any(|p| p[0].name == p[1].name)
+    {
         return None;
     }
     let mut results = SavedLicenses::default();
@@ -567,7 +634,7 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses>
         }
         Some(())
     };
-    for pkg in packages {
+    for pkg in &inventory.packages {
         if !pkg
             .name
             .bytes()
@@ -587,7 +654,7 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses>
             results.applications.insert(target.to_owned(), rows);
         }
     }
-    Some(results)
+    Some((results, match_rpm.then_some(inventory)))
 }
 
 #[cfg(test)]
@@ -689,7 +756,7 @@ mod tests {
         let (components, edges) =
             encode::graph(inv, &choices, "root", "os", &mut std::io::empty()).unwrap();
         let mut b = json!({"bomFormat":"CycloneDX", "specVersion":"1.7", "metadata":{"component":{
-            "type":"container", "bom-ref":"root", "properties":[crate::deps::property("Size", "1024")] }},
+            "type":"container", "bom-ref":"root", "properties":[crate::deps::property("Size", &inv.size.to_string())] }},
             "components":components, "dependencies":edges});
         b["version"] = json!(1);
         b["vulnerabilities"] = json!([]);
@@ -699,6 +766,10 @@ mod tests {
         b["metadata"]["tools"] = json!({"components":[]});
         b["metadata"]["component"]["name"] = json!("fixture");
         b
+    }
+
+    fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses> {
+        Some(validated(bom, bytes)?.0)
     }
 
     fn licenses(bom: &Value) -> Option<SavedLicenses> {
@@ -752,6 +823,22 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["Name"], "pubkey");
         assert_eq!(rows[1]["PkgName"], "lib++");
+        let matched = |b: &Value| {
+            validated(b, &serde_json::to_vec(b).unwrap())
+                .unwrap()
+                .1
+                .is_some()
+        };
+        assert!(matched(&b));
+        let props = &mut b["metadata"]["component"]["properties"];
+        props
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":"Size","value":"invalid"}));
+        assert!(!matched(&b));
+        inv.size = i64::MAX as u64 + 1;
+        assert!(!matched(&inventory_bom(&inv)));
+        inv.size = 1024;
         let mut reject = |i: usize, change: fn(&mut Package)| {
             let original = inv.packages[i].clone();
             change(&mut inv.packages[i]);
