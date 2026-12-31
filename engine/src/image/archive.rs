@@ -131,7 +131,7 @@ fn skip(r: &mut dyn BufRead, mut n: u64) -> Option<()> {
 /// apply to the next entry, and header-only types carry no data.
 pub(super) fn walk(
     r: &mut dyn BufRead,
-    mut visit: impl FnMut(&Header, &mut dyn Read) -> Option<()>,
+    mut visit: impl FnMut(&Header, &mut dyn BufRead) -> Option<()>,
 ) -> Option<()> {
     let mut buf = [0u8; BLOCK];
     let mut long: Option<String> = None;
@@ -339,8 +339,16 @@ impl Outer {
                 name = n;
             }
             safe_layout &= !name.starts_with('/') && !name.split('/').any(|part| part == "..");
-            if entries.insert(clean(&name), (data_at, size)).is_some() {
-                return None;
+            if let Some((previous, len)) = entries.insert(clean(&name), (data_at, size)) {
+                if len != size || size > 1024 || kind != b'0' {
+                    return None;
+                }
+                let bytes = small(&mut file)?;
+                file.seek(SeekFrom::Start(previous)).ok()?;
+                if bytes != small(&mut file)? || !empty_layer(&name, &bytes) {
+                    return None;
+                }
+                safe_layout = false;
             }
         }
         (safe_layout || entries.contains_key("manifest.json")).then_some(Self { file, entries })
@@ -360,6 +368,11 @@ impl Outer {
 
 pub(super) fn sha256(data: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(data))
+}
+
+fn empty_layer(name: &str, bytes: &[u8]) -> bool {
+    oci::matches(name, &sha256(bytes))
+        && gunzip_one(bytes, 2 * BLOCK).is_some_and(|tar| tar == [0; 2 * BLOCK])
 }
 
 fn docker(outer: &mut Outer) -> Option<(Vec<u8>, Vec<Blob>, Vec<String>)> {
@@ -437,20 +450,30 @@ fn image(
     config: serde_json::Value,
     blobs: Vec<Blob>,
     tags: Vec<String>,
-    source: Source,
+    mut source: Source,
 ) -> Option<Image> {
     let diff_ids: Vec<String> = config["rootfs"]["diff_ids"]
         .as_array()?
         .iter()
         .map(|v| v.as_str().map(String::from))
         .collect::<Option<_>>()?;
-    let unique: std::collections::HashSet<_> = diff_ids.iter().collect();
-    if blobs.len() != diff_ids.len()
-        || blobs.is_empty()
-        || blobs.len() > 256
-        || unique.len() != diff_ids.len()
-    {
+    if blobs.len() != diff_ids.len() || blobs.is_empty() || blobs.len() > 256 {
         return None;
+    }
+    let mut seen = HashMap::new();
+    for (id, blob) in diff_ids.iter().zip(&blobs) {
+        if let Some(previous) = seen.insert(id, &blob.name) {
+            let Source::Archive(outer) = &mut source else {
+                return None;
+            };
+            if blob.encoding.is_some()
+                || previous != &blob.name
+                || id != &sha256(&[0; 2 * BLOCK])
+                || !empty_layer(&blob.name, &outer.read(&blob.name, 1024)?)
+            {
+                return None;
+            }
+        }
     }
     Some(Image {
         id,

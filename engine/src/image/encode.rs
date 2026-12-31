@@ -216,7 +216,8 @@ pub(super) fn graph(
     let mut direct = vec![os_ref.to_owned()];
     let mut binaries: BTreeMap<&str, (bool, Vec<String>)> = BTreeMap::new();
     for (&(pkg, path, kind, ref url), choices) in packages.iter().zip(licenses) {
-        let id = if counts[url.as_str()] == 1 {
+        let local = kind == "gobinary" && super::go::local(&pkg.name).is_some();
+        let id = if !local && counts[url.as_str()] == 1 {
             url.clone()
         } else {
             uuid(random)?
@@ -240,6 +241,9 @@ pub(super) fn graph(
             ));
         }
         let mut c = json!({"type":"library","bom-ref":id,"name":pkg.name,"version":pkg.full_version(),"purl":url});
+        if local {
+            c.as_object_mut()?.remove("purl");
+        }
         if pkg.version.is_empty() {
             c.as_object_mut()?.remove("version");
         }
