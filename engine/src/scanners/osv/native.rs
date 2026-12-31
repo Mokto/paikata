@@ -1,5 +1,5 @@
-use super::{Alert, Matches, Package, Purpose, Severity, index, list, version::Version};
-use anyhow::{Result, ensure};
+use super::{Alert, Matches, Package, Purpose, Reason, Severity, index, list, version::Version};
+use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -186,9 +186,10 @@ fn events<'a>(range: &'a Value, eco: &str) -> Option<Vec<Event<'a>>> {
     Some(sorted)
 }
 
-/// Which candidates are affected. `None` when their versions or the advisory's can't be ordered.
-fn affected(entries: &[Value], target: &str, candidates: &[Candidate]) -> Option<Vec<bool>> {
+/// Which candidates are affected, and whether every version could be compared.
+fn affected(entries: &[Value], target: &str, candidates: &[Candidate]) -> (Vec<bool>, bool) {
     let mut matched = vec![false; candidates.len()];
+    let mut complete = true;
     for entry in entries {
         let package = &entry["package"];
         let (Some(kind), Some(package)) = (package["ecosystem"].as_str(), package["name"].as_str())
@@ -210,8 +211,11 @@ fn affected(entries: &[Value], target: &str, candidates: &[Candidate]) -> Option
         if same.is_empty() {
             continue;
         }
-        let tags: BTreeSet<_> = list(entry, "versions")
-            .ok()?
+        let (Ok(versions), Ok(ranges)) = (list(entry, "versions"), list(entry, "ranges")) else {
+            complete = false;
+            continue;
+        };
+        let tags: BTreeSet<_> = versions
             .iter()
             .filter_map(Value::as_str)
             .map(|v| v.strip_prefix('v').unwrap_or(v))
@@ -219,15 +223,18 @@ fn affected(entries: &[Value], target: &str, candidates: &[Candidate]) -> Option
         for (i, c) in &same {
             matched[*i] |= tags.contains(c.text.strip_prefix('v').unwrap_or(c.text));
         }
-        for range in list(entry, "ranges").ok()? {
-            if !matches!(range["type"].as_str()?, "ECOSYSTEM" | "SEMVER") {
+        for range in ranges {
+            if !matches!(range["type"].as_str(), Some("ECOSYSTEM" | "SEMVER")) {
                 continue;
             }
-            let events = events(range, eco)?;
+            let events = events(range, eco);
             for (i, c) in &same {
-                let version = c.version.as_ref()?;
+                let (Some(version), Some(events)) = (&c.version, &events) else {
+                    complete &= matched[*i];
+                    continue;
+                };
                 let mut inside = false;
-                for event in &events {
+                for event in events {
                     let order = version.compare(&event.version);
                     match (inside, event.kind) {
                         (true, "fixed") => inside = order.is_lt(),
@@ -242,7 +249,7 @@ fn affected(entries: &[Value], target: &str, candidates: &[Candidate]) -> Option
             }
         }
     }
-    Some(matched)
+    (matched, complete)
 }
 
 fn base(eco: &str) -> (&str, &str) {
@@ -251,7 +258,8 @@ fn base(eco: &str) -> (&str, &str) {
 
 #[derive(Deserialize)]
 struct Record {
-    schema_version: String,
+    /// 1.0.0 when absent.
+    schema_version: Option<String>,
     id: String,
     #[serde(default)]
     aliases: Vec<String>,
@@ -282,11 +290,12 @@ fn apply(
     found: &mut BTreeMap<Package, Vec<Row>>,
     purpose: Purpose,
     remaining: &mut usize,
-) -> Option<()> {
-    let matched = affected(&record.affected, target, candidates)?;
+) -> Result<()> {
+    let (matched, complete) = affected(&record.affected, target, candidates);
     let notice = super::informational(&record.affected);
     if !matched.contains(&true) || notice && purpose == Purpose::Upgrade {
-        return Some(());
+        ensure!(complete, Reason::UnsupportedInput);
+        return Ok(());
     }
     let mut severity = Severity::Unknown;
     if purpose != Purpose::Upgrade {
@@ -295,6 +304,10 @@ fn apply(
             severity = severity.max(Severity::parse(&record.database_specific["severity"]));
         }
     }
+    let mut charge = |size: usize| {
+        *remaining = remaining.checked_sub(size).ok_or(Reason::ResourceLimit)?;
+        Ok::<_, Reason>(())
+    };
     for (Candidate { pkg, .. }, hit) in candidates.iter().zip(matched) {
         if !hit {
             continue;
@@ -303,14 +316,14 @@ fn apply(
             severity,
             ..Default::default()
         };
-        *remaining = remaining.checked_sub(192)?;
+        charge(192)?;
         for id in std::iter::once(&record.id).chain(&record.aliases) {
-            *remaining = remaining.checked_sub(id.len() + 64)?;
+            charge(id.len() + 64)?;
             alert.ids.push(id.clone());
         }
         if !notice {
             for a in &record.affected {
-                super::fixes_for(a, pkg, &mut alert.fixes).ok()?;
+                super::fixes_for(a, pkg, &mut alert.fixes)?;
             }
             if purpose == Purpose::Source && matches!(pkg.ecosystem.as_str(), "Go" | "crates.io") {
                 crate::reachability::symbols(
@@ -324,136 +337,136 @@ fn apply(
             }
         }
         for fix in &alert.fixes {
-            *remaining = remaining.checked_sub(fix.len() + 64)?;
+            charge(fix.len() + 64)?;
         }
         for (path, names) in &alert.symbols {
-            *remaining = remaining.checked_sub(path.len() + 64)?;
+            charge(path.len() + 64)?;
             for name in names {
-                *remaining = remaining.checked_sub(name.len() + 64)?;
+                charge(name.len() + 64)?;
             }
         }
-        found.get_mut(*pkg)?.push(Row {
+        found.entry((*pkg).clone()).or_default().push(Row {
             alert,
             notice,
             upstream: record.upstream.len(),
         });
     }
-    Some(())
+    ensure!(complete, Reason::UnsupportedInput);
+    Ok(())
 }
 
+/// The advisories for each package, and why the answer is incomplete. A package whose archive can't
+/// be read is left out.
 pub(super) fn lookup(
     cli: &crate::Cli,
     keys: &BTreeSet<Package>,
     purpose: Purpose,
     deadline: Instant,
-) -> Option<Matches> {
-    if keys.len() > 50_000 || std::env::var_os("OSV_SCANNER_BIN").is_some() {
-        return None;
-    }
+) -> (Matches, BTreeSet<Reason>) {
     let snapshot = cli.cached_databases().then(index::root).flatten();
+    let mut problems = BTreeSet::new();
     let mut found = BTreeMap::new();
-    let mut budget = 128usize << 20;
-    let mut work = 512usize << 20;
-    let mut remaining = 32usize << 20;
+    let mut remaining = 128usize << 20;
+    let mut ecosystems = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
     let queries: Vec<_> = keys.iter().filter(|k| k.valid()).map(Query::new).collect();
-    let ecosystems: BTreeSet<_> = queries.iter().map(|q| base(&q.pkg.ecosystem).0).collect();
-    for eco in ecosystems {
-        let ours = |p: &Package| base(&p.ecosystem).0 == eco;
-        if Instant::now() >= deadline {
-            continue;
-        }
-        let mut batches = BTreeMap::<&str, Vec<_>>::new();
-        for query in queries.iter().filter(|q| ours(q.pkg)) {
-            batches.entry(&query.name).or_default().push(Candidate {
+    if queries.len() < keys.len() {
+        problems.insert(Reason::UnsupportedInput);
+    }
+    for query in &queries {
+        let eco = base(&query.pkg.ecosystem).0;
+        let batches = ecosystems.entry(eco).or_default();
+        batches
+            .entry(query.name.as_str())
+            .or_default()
+            .push(Candidate {
                 pkg: query.pkg,
                 text: &query.text,
                 version: Version::parse(eco, &query.text),
             });
-            found.insert(query.pkg.clone(), Vec::new());
-        }
-        let names = batches
-            .keys()
-            .map(|s| index::key(s))
-            .chain([[0; 8]])
-            .collect();
+    }
+    for (eco, batches) in ecosystems {
+        let names = batches.keys().map(|s| index::key(s));
+        let names = names.chain([[0; 8]]).collect();
         let mut seen = BTreeSet::new();
         let mut visit = |data: &[u8]| -> Result<()> {
-            ensure!(
-                data.len() <= budget && Instant::now() < deadline,
-                "OSV read limit"
-            );
-            budget -= data.len();
-            let record: Record = serde_json::from_slice(data)?;
-            ensure!(
-                semver::Version::parse(&record.schema_version).is_ok_and(|v| v.major == 1)
-                    && !record.affected.is_empty()
-                    && !record.id.is_empty()
-                    && seen.insert(record.id.clone()),
-                "unsupported OSV record"
-            );
-            if record.withdrawn.is_some() {
-                return Ok(());
-            }
-            let mut selected = BTreeSet::new();
-            for a in record.affected.iter().filter(|a| !a["package"].is_null()) {
-                let p = &a["package"];
-                let Some((kind, package)) = p["ecosystem"].as_str().zip(p["name"].as_str()) else {
-                    anyhow::bail!("missing OSV package")
-                };
-                if base(kind).0 == eco {
-                    selected.insert(name(kind, package));
-                }
-            }
-            for target in selected {
-                let Some(versions) = batches.get(target.as_str()) else {
-                    continue;
-                };
-                let cost = data.len().saturating_mul(versions.len());
+            ensure!(Instant::now() < deadline, Reason::Timeout);
+            let mut check = || -> Result<()> {
+                let record: Record = serde_json::from_slice(data)?;
                 ensure!(
-                    cost <= work && Instant::now() < deadline,
-                    "OSV comparison limit"
+                    record
+                        .schema_version
+                        .as_deref()
+                        .is_none_or(|v| semver::Version::parse(v).is_ok_and(|v| v.major == 1))
+                        && !record.affected.is_empty()
+                        && !record.id.is_empty()
+                        && seen.insert(record.id.clone()),
+                    "unsupported OSV record"
                 );
-                work -= cost;
-                if apply(
-                    &record,
-                    &target,
-                    versions,
-                    &mut found,
-                    purpose,
-                    &mut remaining,
-                )
-                .is_none()
-                {
-                    for candidate in versions {
-                        found.remove(candidate.pkg);
-                    }
-                    batches.remove(target.as_str());
+                if record.withdrawn.is_some() {
+                    return Ok(());
                 }
+                let mut selected = BTreeSet::new();
+                for a in record.affected.iter().filter(|a| !a["package"].is_null()) {
+                    let p = &a["package"];
+                    let kind = p["ecosystem"].as_str();
+                    let (kind, package) = kind
+                        .zip(p["name"].as_str())
+                        .context("missing OSV package")?;
+                    if base(kind).0 == eco {
+                        selected.insert(name(kind, package));
+                    }
+                }
+                for target in selected {
+                    if let Some(versions) = batches.get(target.as_str()) {
+                        apply(
+                            &record,
+                            &target,
+                            versions,
+                            &mut found,
+                            purpose,
+                            &mut remaining,
+                        )?;
+                    }
+                }
+                Ok(())
+            };
+            // One advisory that can't be applied doesn't hide the others.
+            if let Err(error) = check() {
+                problems.insert(match error.downcast_ref() {
+                    Some(reason) => *reason,
+                    None => Reason::MissingAdvisoryData,
+                });
             }
             Ok(())
         };
-        let mut ok = match &snapshot {
+        let mut read = match &snapshot {
             Some(root) => index::records(&root.join(eco), &names, |_, data| visit(data)),
             None => Ok(false),
         };
-        if matches!(ok, Ok(false))
-            && let Some(archive) = cli.osv.open(cli, eco, deadline)
-        {
-            ok = archive.records(&names, &mut visit);
+        if matches!(read, Ok(false)) {
+            let archive = cli.osv.open(cli, eco, deadline);
+            read = archive.map_or(Ok(false), |archive| archive.records(&names, &mut visit));
         }
-        if !matches!(ok, Ok(true)) || Instant::now() >= deadline {
-            found.retain(|p, _| !ours(p));
+        if matches!(read, Ok(true)) {
+            for candidate in batches.values().flatten() {
+                found.entry(candidate.pkg.clone()).or_default();
+            }
+        } else {
+            problems.insert(if Instant::now() < deadline {
+                Reason::MissingAdvisoryData
+            } else {
+                Reason::Timeout
+            });
         }
     }
     let found = found.into_iter().map(|(pkg, rows)| {
         let alerts = match purpose {
-            Purpose::Upgrade => rows.into_iter().map(|r| r.alert).collect(),
+            Purpose::Upgrade => rows.into_iter().map(|r: Row| r.alert).collect(),
             _ => group(rows),
         };
         (pkg, alerts)
     });
-    let found = found.collect();
-    (Instant::now() < deadline).then_some(found)
+    (found.collect(), problems)
 }
 
 #[cfg(test)]
@@ -461,9 +474,7 @@ fn find(records: &[Value], packages: &[Package], purpose: Purpose) -> Vec<Vec<Al
     let queries: Vec<_> = packages.iter().map(Query::new).collect();
     let mut found: BTreeMap<_, _> = packages.iter().map(|p| (p.clone(), Vec::new())).collect();
     for record in records {
-        let mut record = record.clone();
-        record["schema_version"] = "1.7.3".into();
-        let record: Record = serde_json::from_value(record).unwrap();
+        let record: Record = serde_json::from_value(record.clone()).unwrap();
         for query in &queries {
             let candidate = Candidate {
                 pkg: query.pkg,
@@ -606,6 +617,41 @@ fn source_symbols_do_not_leak_into_inventory_results() {
 }
 
 #[test]
+fn only_fixes_for_this_package_count() {
+    let record = serde_json::json!({"id":"PYSEC-1","affected":[
+        {"package":{"ecosystem":"PyPI","name":"other"},
+            "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"9.0.0"}]}]},
+        {"package":{"ecosystem":"PyPI","name":"example"},"ranges":[
+            {"type":"GIT","events":[{"introduced":"0"},{"fixed":"SENTINEL"}]},
+            {"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.0.2"}]}]}]});
+    let pkg = [Package::new("pypi", "example", "1.0.0").unwrap()];
+    let found = find(&[record], &pkg, Purpose::Inventory).remove(0);
+    assert_eq!(found[0].fixes, BTreeSet::from(["1.0.2".into()]));
+}
+
+#[test]
+fn a_version_without_an_order_leaves_the_others_matched() {
+    let entries = [
+        serde_json::json!({"package":{"ecosystem":"CRAN","name":"demo"},
+        "versions":["1.0-listed"],
+        "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}]}),
+    ];
+    let check = |versions: &[&str]| {
+        let new = |v: &&str| Package::new("cran", "demo", v).unwrap();
+        let packages: Vec<_> = versions.iter().map(new).collect();
+        let candidate = |pkg| Candidate {
+            pkg,
+            text: &pkg.version,
+            version: Version::parse("CRAN", &pkg.version),
+        };
+        let candidates: Vec<_> = packages.iter().map(candidate).collect();
+        affected(&entries, "demo", &candidates)
+    };
+    assert_eq!(check(&["1.0", "letters"]), (vec![true, false], false));
+    assert_eq!(check(&["1.0-listed", "2.0"]), (vec![true, false], true));
+}
+
+#[test]
 fn one_unreadable_score_hides_the_others() {
     use serde_json::json;
     let v3 = json!({"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"});
@@ -665,13 +711,18 @@ fn matches_the_reference_advisories() {
                     text: &query.text,
                     version: Version::parse(eco, &query.text),
                 };
-                let actual = affected(&record.affected, &query.name, &[candidate]);
+                let (hit, complete) = affected(&record.affected, &query.name, &[candidate]);
                 checked += 1;
-                match actual {
+                match hit {
                     _ if *expected == 2 => crashed += 1,
-                    None => unordered += 1,
-                    Some(hit) if hit[0] == (*expected == 1) => (),
-                    Some(hit) => {
+                    _ if !complete => {
+                        unordered += 1;
+                        if unordered < 15 {
+                            println!("{eco} {} {} {version}: {expected}", line.file, line.name);
+                        }
+                    }
+                    hit if hit[0] == (*expected == 1) => (),
+                    hit => {
                         bad += 1;
                         if bad < 15 {
                             println!("{eco} {} {} {version}: {hit:?}", line.file, line.name);

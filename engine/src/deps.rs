@@ -225,7 +225,7 @@ fn flat_rows<'a>(packages: impl Iterator<Item = (&'a str, &'a str, &'a str)>) ->
     )
 }
 
-/// Findings for packages only OSV-Scanner located, or None to leave them to Trivy.
+/// Findings for packages only the OSV inventory lists, or None to leave them to Trivy.
 pub(crate) fn flat<'a>(
     ctx: &Context,
     packages: impl Iterator<Item = (&'a str, &'a str, &'a str)>,

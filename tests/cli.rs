@@ -78,12 +78,15 @@ fn only_unreadable_lockfiles_are_a_malware_gap() {
 #[test]
 fn diagnostics_are_classified_without_disclosing_subprocess_output() {
     let dir = tempfile::tempdir().unwrap();
-    let stub = dir.path().join("osv-scanner");
-    fs::write(&stub,r#"#!/bin/sh
+    let stub = dir.path().join("trivy");
+    fs::write(
+        &stub,
+        r#"#!/bin/sh
 echo "PRIVATE_SENTINEL: $CAUSE" >&2
-echo '{"results":[{"source":{},"packages":[{"package":{"ecosystem":"npm","name":"example","version":"1.0.0"},"vulnerabilities":[{"id":"MAL-2022-1153"}]}]}]}'
 exit 1
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
     let repo = dir.path().join("repo");
     fs::create_dir(&repo).unwrap();
@@ -91,7 +94,7 @@ exit 1
     fs::write(repo.join("package-lock.json"), lock).unwrap();
     for (cause, expected) in [
         (
-            "could not load db for npm ecosystem",
+            "failed to initialize vulnerability db",
             "missing_advisory_data",
         ),
         ("unsupported ecosystem", "unsupported_input"),
@@ -104,6 +107,7 @@ exit 1
             .env_clear()
             .env("PATH", dir.path())
             .env("CAUSE", cause)
+            .env("TRIVY_BIN", &stub)
             .arg("scan")
             .arg(&repo)
             .args(["--offline", "--target", "owner/repo", "--out"])
@@ -125,25 +129,13 @@ exit 1
             report["diagnostics"],
             sarif["runs"][0]["properties"]["diagnostics"]
         );
-        assert_eq!(report["findings"][0]["rule_id"], "MAL-2022-1153");
-        for scope in ["malware:owner/repo", "deps:owner/repo"] {
-            let diagnostics = report["diagnostics"].as_array().unwrap();
-            assert!(
-                diagnostics
-                    .iter()
-                    .any(|d| d["scope"] == scope && d["code"] == expected),
-                "{diagnostics:?}"
-            );
-            assert_eq!(
-                report["failed_scopes"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter(|s| *s == scope)
-                    .count(),
-                1
-            );
-        }
+        let diagnostics = report["diagnostics"].as_array().unwrap();
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d["scope"] == "deps:owner/repo" && d["code"] == expected),
+            "{diagnostics:?}"
+        );
     }
 }
 

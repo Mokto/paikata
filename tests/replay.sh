@@ -5,8 +5,6 @@ if [ -f "${0%/*}/cached-only" ]; then
     case "${0##*/}:$1" in
         trivy:fs|trivy:sbom|paikata-trivy:config)
             test "$TRIVY_SKIP_DB_UPDATE:$TRIVY_SKIP_JAVA_DB_UPDATE:$TRIVY_SKIP_CHECK_UPDATE" = true:true:true ;;
-        osv-scanner:scan)
-            case " $* " in *" --download-offline-databases "*) exit 2 ;; esac ;;
     esac
 fi
 case "${0##*/}:$1" in
@@ -68,24 +66,6 @@ case "${0##*/}:$1" in
         fi
         /usr/bin/sed '1,2d;3s/^.*"Results": //;$d;s|/data/repo/||g' "$FIXTURES/$result.json"
         exit 0 ;;
-    osv-scanner:scan)
-        case " $* " in
-            *" --recursive "*) case " $* " in *" --x-plugins julia/manifesttoml,ocaml/opam,erlang/rebarlock,dotnet/paketlock,dotnet/projectassetsjson,go/vendormodules,php/composerinstalled,javascript/yarnpnp "*) ;; *) exit 2 ;; esac ;;
-        esac
-        if [ -f "${0%/*}/partial-osv" ]; then echo SENTINEL >&2; fi
-        case "$last" in
-            osv-scanner:*)
-                if /usr/bin/grep -q '4.17.12' "${last#osv-scanner:}"; then
-                    echo '{"results":[{"source":{},"packages":[
-                        {"package":{"name":"lodash","version":"4.17.10","ecosystem":"npm"},
-                         "vulnerabilities":[{"id":"GHSA-29mw-wpgm-hmr9"},{"id":"GHSA-35jh-r3h4-6jhm"}]},
-                        {"package":{"name":"lodash","version":"4.17.12","ecosystem":"npm"},
-                         "vulnerabilities":[{"id":"GHSA-29mw-wpgm-hmr9"},{"id":"GHSA-35jh-r3h4-6jhm"}]},
-                        {"package":{"name":"lodash","version":"4.17.21","ecosystem":"npm"}}]}]}'
-                    exit 0
-                fi ;;
-        esac
-        result=malware ;;
     curl:*)
         case "$last" in
             */products/python/) result=eol ;;
@@ -97,4 +77,3 @@ case "${0##*/}:$1" in
     *) exit 2 ;;
 esac
 /usr/bin/sed 's|/data/repo/||g' "$FIXTURES/$result.json"
-if [ "$result" = malware ]; then exit 1; fi

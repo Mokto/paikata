@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
@@ -79,6 +79,12 @@ fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value>
         .env("GIT_BIN", root.join("git"))
         .env("CURL_BIN", root.join("curl"))
         .env("PATH", root)
+        .env(
+            "HTTPS_PROXY",
+            fs::read_to_string(root.join("proxy")).unwrap(),
+        )
+        .env("SSL_CERT_FILE", root.join("cert.pem"))
+        .env("OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY", root.join("osv"))
         // Without embedded rule metadata, only the reference decoder stub reads manifests.
         .env("PAIKATA_DECODE_BIN", root.join("paikata-decode"))
         .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
@@ -96,6 +102,105 @@ fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value>
         String::from_utf8_lossy(&output.stderr)
     );
     findings(&out, failed)
+}
+
+/// Publishes the recorded advisories, with an unreadable one if the archive should be `broken`.
+fn publish_advisories(root: &Path, broken: bool) {
+    let recorded = read(Path::new("fixtures/json/osv.json"));
+    let records = recorded.as_array().unwrap().iter().map(Value::to_string);
+    let broken = broken.then(|| "{SENTINEL".to_owned());
+    fs::create_dir_all(root.join("feed/npm")).unwrap();
+    let file = fs::File::create(root.join("feed/npm/all.zip")).unwrap();
+    let mut archive = zip::ZipWriter::new(file);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (i, record) in broken.into_iter().chain(records).enumerate() {
+        archive.start_file(format!("{i}.json"), options).unwrap();
+        archive.write_all(record.as_bytes()).unwrap();
+    }
+    archive.finish().unwrap();
+}
+
+/// Serves the published archives as OSV's own host, behind a proxy.
+fn serve_advisories(root: &Path) -> String {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+    let host = "osv-vulnerabilities.storage.googleapis.com";
+    let created = Command::new("openssl")
+        .args([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        ])
+        .args(["-subj", "/CN=fixture", "-addext"])
+        .arg(format!("subjectAltName=DNS:{host}"))
+        .args(["-addext", "basicConstraints=critical,CA:FALSE"])
+        .args(["-keyout", "key.pem", "-out", "cert.pem"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&created.stderr);
+    assert!(created.status.success(), "{error}");
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_file(root.join("cert.pem")).unwrap()],
+            PrivateKeyDer::from_pem_file(root.join("key.pem")).unwrap(),
+        )
+        .unwrap();
+    let config = std::sync::Arc::new(config);
+    let feed = root.join("feed");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy = format!("http://{}", listener.local_addr().unwrap());
+    fn head(stream: &mut impl Read) -> std::io::Result<String> {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte)?;
+            head.extend(byte);
+        }
+        Ok(String::from_utf8(head).unwrap())
+    }
+    let answer = move |mut stream: TcpStream| -> std::io::Result<()> {
+        assert!(head(&mut stream)?.starts_with(&format!("CONNECT {host}:443 ")));
+        stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n")?;
+        let tls = rustls::ServerConnection::new(config.clone()).unwrap();
+        let mut stream = rustls::StreamOwned::new(tls, stream);
+        while let Ok(request) = head(&mut stream) {
+            let mut words = request.split(' ');
+            let (method, path) = (words.next().unwrap(), words.next().unwrap());
+            let body = fs::read(feed.join(&path[1..]))?;
+            let crc = !body.iter().fold(!0u32, |crc, byte| {
+                (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+                    (crc >> 1) ^ (0x82F6_3B78 * (crc & 1))
+                })
+            });
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nx-goog-hash: crc32c={}\r\nContent-Length: {}\r\n\r\n",
+                base64(crc),
+                body.len()
+            )?;
+            if method == "GET" {
+                stream.write_all(&body)?;
+            }
+            stream.flush()?;
+        }
+        Ok(())
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let _ = answer(stream.unwrap());
+        }
+    });
+    proxy
+}
+
+fn base64(crc: u32) -> String {
+    let digits = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bits = u64::from(crc) << 4;
+    let digit = |i| char::from(digits[(bits >> (6 * i)) as usize & 63]);
+    (0..6).rev().map(digit).chain(['=', '=']).collect()
 }
 
 fn package_findings(rows: &[Value]) -> Vec<Value> {
@@ -320,18 +425,13 @@ fn recorded_findings_survive_job_boundaries() {
     let script = include_str!("replay.sh")
         .replace("@REVISION@", REVISION)
         .replace("@WORKFLOW@", workflow.to_str().unwrap());
-    for tool in [
-        "git",
-        "trivy",
-        "paikata-trivy",
-        "paikata-decode",
-        "osv-scanner",
-        "curl",
-    ] {
+    for tool in ["git", "trivy", "paikata-trivy", "paikata-decode", "curl"] {
         let path = root.join(tool);
         fs::write(&path, &script).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
+    publish_advisories(root, false);
+    fs::write(root.join("proxy"), serve_advisories(root)).unwrap();
     fs::create_dir_all(root.join("checkout/.git")).unwrap();
     fs::write(root.join("checkout/Dockerfile"), "FROM scratch").unwrap();
     fs::write(
@@ -449,7 +549,7 @@ fn recorded_findings_survive_job_boundaries() {
             .any(|f| f["fingerprint"] == lodash["fingerprint"] && f.get("upgrade").is_none())
     );
     fs::remove_file(root.join("fail-upgrade")).unwrap();
-    fs::write(root.join("partial-osv"), "").unwrap();
+    publish_advisories(root, true);
     let partial = replay(
         root,
         "osv-partial",
@@ -463,7 +563,9 @@ fn recorded_findings_survive_job_boundaries() {
             .unwrap()
             .contains("SENTINEL")
     );
-    fs::remove_file(root.join("partial-osv")).unwrap();
+    publish_advisories(root, false);
+    fs::remove_dir_all(root.join("osv")).unwrap();
+    assert_eq!(replay(root, "again", &["scan", "checkout"], &[]), scan);
     fs::write(root.join("cached-only"), "").unwrap();
     let hosted = replay(
         root,

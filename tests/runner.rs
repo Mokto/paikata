@@ -55,7 +55,6 @@ exit 1
             .env("PATH", "/usr/bin:/bin")
             .env("GIT_BIN", &git)
             .env("TRIVY_BIN", &scanner)
-            .env("OSV_SCANNER_BIN", "/nonexistent")
             .args(["run", "acme/demo", SHA, "--token-stdin", "--out"])
             .arg(&out)
             .current_dir(root.path())

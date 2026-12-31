@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory() as work:
     assert issues(scan("range-inventory", "sbom", repo, failed=("sbom",))) == {("node/package.json", "unlocked_dependencies")}
     assert not dependencies(scan("range-check", "sbom", "range/sbom.cdx.json", failed=("deps",)))
     (repo / "node/package.json").unlink()
-    # OSV-Scanner exits 127 on an unreadable lockfile. Only that file is the gap, and in test data none.
+    # An unreadable lockfile is the only gap, and in test data none.
     write({"py/pyproject.toml": '[tool.poetry]\nname = "x"\nversion = "0.1.0"\n', "py/poetry.lock": "Not a lockfile\n"})
     commit(repo)
     for mode, failed in (("scan", ("malware", "deps")), ("sbom", ("sbom",))):

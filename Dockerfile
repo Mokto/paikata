@@ -49,29 +49,6 @@ COPY engine ./engine
 RUN touch src/bin/paikata.rs engine/src/lib.rs engine/build.rs && cargo build --locked --release && \
     mkdir /out && strip -o /out/paikata target/release/paikata
 
-FROM go AS osv
-WORKDIR /build
-COPY osv.patch osv-output.patch /
-ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go mod init paikata.local/osv-build && \
-    go mod edit -require=github.com/google/osv-scanner/v2@v2.7.2-0.20261211012235-430e768dd0f0 \
-                -require=github.com/google/osv-scalibr@v0.5.5-0.20261210212307-bc4926231716 && \
-    go mod download -json github.com/google/osv-scanner/v2 > /tmp/module && \
-    grep -Fq 'h1:bzVXjxiZ1Blt2l60QSMUO2P3m4tyUvfVtvHV2GTyHmQ=' /tmp/module && \
-    cp -R "$(go list -m -f '{{.Dir}}' github.com/google/osv-scanner/v2)" scanner && \
-    git apply --directory=scanner /osv-output.patch && \
-    go mod edit -replace=github.com/google/osv-scanner/v2=./scanner && \
-    go mod download -json github.com/google/osv-scalibr > /tmp/module && \
-    grep -Fq 'h1:JvInAGwG9EFXHO5NzWkP49YnYFqkqWIXec9G28VfPKg=' /tmp/module && \
-    cp -R "$(go list -m -f '{{.Dir}}' github.com/google/osv-scalibr)" scalibr && \
-    git apply --directory=scalibr /osv.patch && \
-    go mod edit -replace=github.com/google/osv-scalibr=./scalibr && \
-    go build -mod=mod -trimpath -ldflags="-s -w \
-      -X github.com/google/osv-scanner/v2/internal/version.OSVVersion=2.7.2-dev.430e768dd0f0 \
-      -X github.com/google/osv-scanner/v2/cmd/osv-scanner/internal/cmd.commit=430e768dd0f01b7e6be839b95a4299d7ecd07ebd" \
-      -o /osv-scanner github.com/google/osv-scanner/v2/cmd/osv-scanner
-
 FROM go AS warm
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY trivy/main.go trivy/shared.go trivy/pods.go trivy/manifests.go trivy/terraform.go trivy/roots.patch trivy/references.patch trivy/iam.patch trivy/objects.patch trivy/dnssec.patch trivy/helm.patch trivy/main_test.go /
@@ -153,9 +130,8 @@ LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=literals /hs.copyright /usr/share/doc/hs/copyright
 COPY engine/src/scanners/gitleaks/LICENSE /usr/share/doc/gitleaks/copyright
-COPY --from=osv /osv-scanner /usr/local/bin/
-COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright
-COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
+COPY engine/src/scanners/osv/extract/scalibr.LICENSE /usr/share/doc/osv-scanner/copyright
+COPY engine/src/scanners/osv/extract/scalibr.LICENSE /usr/share/doc/osv-scalibr/copyright
 COPY --from=warm /bin-trivy/ /usr/local/bin/
 COPY --from=warm /tmp/trivy/LICENSE /tmp/trivy/NOTICE /usr/share/doc/trivy/
 COPY engine/src/image/rpm/version.LICENSE /usr/share/doc/go-rpm-version/copyright
