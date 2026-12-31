@@ -163,6 +163,19 @@ pub(super) fn remote(
     Ok(())
 }
 
+pub(super) fn library_purl(kind: &str, name: &str, version: &str) -> String {
+    let mut url = match kind {
+        "python-pkg" => return super::python::purl(name, version),
+        "node-pkg" => format!("pkg:npm/{}", name.replace('@', "%40")),
+        _ => format!("pkg:golang/{}", name.to_ascii_lowercase()),
+    };
+    if !version.is_empty() {
+        url.push('@');
+        escape(version, &mut url);
+    }
+    url
+}
+
 pub(super) fn graph(
     inventory: &Inventory,
     licenses: &[Vec<Value>],
@@ -183,17 +196,9 @@ pub(super) fn graph(
         })
         .collect();
     for (path, group) in &inventory.libraries {
-        let kind = library_type(path, group);
+        let kind = library_type(path);
         for pkg in group {
-            let url = match kind {
-                "python-pkg" => super::python::purl(&pkg.name, &pkg.version),
-                "node-pkg" => format!("pkg:npm/{}@{}", pkg.name.replace('@', "%40"), pkg.version),
-                _ => format!(
-                    "pkg:golang/{}@{}",
-                    pkg.name.to_ascii_lowercase(),
-                    pkg.version
-                ),
-            };
+            let url = library_purl(kind, &pkg.name, &pkg.version);
             packages.push((pkg, Some(path), kind, url));
         }
     }
@@ -209,7 +214,7 @@ pub(super) fn graph(
     let mut refs = Vec::new();
     let mut edges = Vec::new();
     let mut direct = vec![os_ref.to_owned()];
-    let mut binaries: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut binaries: BTreeMap<&str, (bool, Vec<String>)> = BTreeMap::new();
     for (&(pkg, path, kind, ref url), choices) in packages.iter().zip(licenses) {
         let id = if counts[url.as_str()] == 1 {
             url.clone()
@@ -235,6 +240,9 @@ pub(super) fn graph(
             ));
         }
         let mut c = json!({"type":"library","bom-ref":id,"name":pkg.name,"version":pkg.full_version(),"purl":url});
+        if pkg.version.is_empty() {
+            c.as_object_mut()?.remove("version");
+        }
         if let Some(path) = path.filter(|_| kind != "gobinary") {
             props.push(("FilePath".into(), path.clone()));
             if let Some((group, name)) = pkg.name.split_once('/') {
@@ -260,7 +268,11 @@ pub(super) fn graph(
         c["properties"] = properties(props);
         components.push(c);
         if kind == "gobinary" {
-            binaries.entry(path?).or_default().push(id);
+            // A record without a main module starts with `stdlib`.
+            let (_, modules) = binaries
+                .entry(path?)
+                .or_insert((pkg.name != "stdlib", Vec::new()));
+            modules.push(id);
         } else if path.is_some() {
             edges.push(json!({"ref":id,"dependsOn":[]}));
             direct.push(id);
@@ -269,14 +281,19 @@ pub(super) fn graph(
             refs.push(id);
         }
     }
-    for (path, mut modules) in binaries {
+    for (path, (rooted, mut modules)) in binaries {
         let app = uuid(random)?;
-        let (main, deps) = modules.split_first_mut()?;
+        let (main, deps) = modules.split_at_mut(usize::from(rooted));
         deps.sort();
         components.push(json!({"type":"application","bom-ref":app,"name":path,
             "properties":properties(vec![("Class".into(),"lang-pkgs".into()),("Type".into(),"gobinary".into())])}));
-        edges.push(json!({"ref":app,"dependsOn":[main]}));
-        edges.push(json!({"ref":main,"dependsOn":deps}));
+        match main {
+            [main] => {
+                edges.push(json!({"ref":app,"dependsOn":[main]}));
+                edges.push(json!({"ref":main,"dependsOn":deps}));
+            }
+            _ => edges.push(json!({"ref":app,"dependsOn":deps})),
+        }
         for id in deps {
             edges.push(json!({"ref":id,"dependsOn":[]}));
         }

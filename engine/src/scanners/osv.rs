@@ -145,10 +145,11 @@ impl Package {
             && self.version.len() <= 128
             && !self.name.trim_start_matches('@').contains('@')
             && !self.name.contains("://")
-            && self
-                .name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"@./_:+-".contains(&b))
+            && self.name.bytes().all(|b| {
+                b.is_ascii_alphanumeric()
+                    || b"@./_:+-".contains(&b)
+                    || self.ecosystem == "Go" && b == b'~'
+            })
             && self
                 .version
                 .bytes()
@@ -1876,6 +1877,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn go_module_paths_can_contain_a_tilde() {
+        let pkg = |ecosystem: &str| Package {
+            ecosystem: ecosystem.into(),
+            name: "git.sr.ht/~user/lib".into(),
+            version: "1.0.0".into(),
+        };
+        assert!(pkg("Go").valid());
+        assert!(!pkg("npm").valid());
+    }
 
     #[test]
     fn debian_suites_are_distinct_and_not_semver_upgrades() {

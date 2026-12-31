@@ -523,9 +523,17 @@ fn copyright(data: &[u8]) -> Option<Vec<String>> {
     Some(licensing::normalize_all(&found))
 }
 
-fn binary_stream(r: &mut dyn Read, window: &mut [u8], budget: &mut usize) -> Option<Vec<Package>> {
+fn binary_stream(
+    r: &mut dyn Read,
+    size: u64,
+    window: &mut [u8],
+    budget: &mut usize,
+) -> Option<Vec<Package>> {
     let mut head = [0; 4096];
     let (mut kept, mut total) = (0, 0usize);
+    // Older Go linkers write the section names before the build record.
+    let mut names = 0..0;
+    let mut before = Vec::new();
     loop {
         let n = r.read(&mut window[kept..]).ok()?;
         if n == 0 {
@@ -535,6 +543,17 @@ fn binary_stream(r: &mut dyn Read, window: &mut [u8], budget: &mut usize) -> Opt
         if total < head.len() {
             let count = n.min(head.len() - total);
             head[total..total + count].copy_from_slice(&window[kept..kept + count]);
+            if let Some(range) = go::names(&head[..total + count]) {
+                names = range;
+            }
+        }
+        let want = names.start + before.len() as u64;
+        let (at, last) = (total as u64, (total + n) as u64);
+        if (at..last).contains(&want) && want < names.end {
+            let end = names.end.min(last);
+            before.extend_from_slice(
+                &window[kept + (want - at) as usize..kept + (end - at) as usize],
+            );
         }
         if rust_binary(&window[..end]) {
             return None;
@@ -543,8 +562,10 @@ fn binary_stream(r: &mut dyn Read, window: &mut [u8], budget: &mut usize) -> Opt
             let offset = total - kept + i;
             return go::read(
                 head.get(..offset.min(head.len()))?,
-                offset,
+                offset as u64,
+                (names.start, before),
                 window[i..end].chain(r),
+                size,
                 budget,
             );
         }
@@ -554,7 +575,11 @@ fn binary_stream(r: &mut dyn Read, window: &mut [u8], budget: &mut usize) -> Opt
     }
 }
 
-fn manifest(data: &mut dyn Read, path: &str, remaining: &mut usize) -> Option<Option<Package>> {
+fn manifest(
+    data: &mut dyn Read,
+    path: &str,
+    remaining: &mut usize,
+) -> Option<Option<(Package, Option<String>)>> {
     if path.len() > 4096 || path.contains('\\') || path.chars().any(char::is_control) {
         return None;
     }
@@ -569,15 +594,15 @@ fn manifest(data: &mut dyn Read, path: &str, remaining: &mut usize) -> Option<Op
     let parsed = if path.ends_with("/METADATA") {
         super::python::metadata(path, &bytes)
     } else {
-        super::node::manifest(&bytes)?
+        super::node::manifest(&bytes)?.map(|pkg| (pkg, None))
     };
-    let Some(mut pkg) = parsed else {
+    let Some((mut pkg, file)) = parsed else {
         return Some(None);
     };
     let hash = digest(&SHA1_FOR_LEGACY_USE_ONLY, &bytes);
     let hex = hash.as_ref().iter().map(|b| format!("{b:02x}")).collect();
     pkg.digest = Some(("SHA-1", hex, "file-content"));
-    Some(Some(pkg))
+    Some(Some((pkg, file)))
 }
 
 fn analyze(
@@ -589,6 +614,7 @@ fn analyze(
     let mut window = Vec::new();
     let (mut database, mut release) = (None, None);
     let mut require_owner = HashSet::new();
+    let (mut wheel_files, mut licence_files) = (HashSet::new(), Vec::new());
     let (mut status, mut available, mut installed) = (None, None, None);
     archive::walk(r, |header, data| {
         if Instant::now() >= deadline {
@@ -616,11 +642,21 @@ fn analyze(
         }
         let python = file == "METADATA" && path.contains(".dist-info");
         let metadata = file == "package.json" || python;
+        // Trivy skips links, even to a manifest.
+        if !matches!(header.kind, b'0' | b'5' | b'7') {
+            return Some(());
+        }
         if metadata && (header.kind != b'0' || header.name.split('/').any(|p| p == "..")) {
             return None;
         }
-        if !matches!(header.kind, b'0' | b'5' | b'7') {
-            return Some(());
+        if let Some(i) = path.find(".dist-info/") {
+            let end = i + ".dist-info/".len();
+            let name = path[end..].split('/').next().unwrap_or_default();
+            let entry = &path[..end + name.len()];
+            if !wheel_files.contains(entry) {
+                *manifest_budget = manifest_budget.checked_sub(entry.len())?;
+                wheel_files.insert(entry.to_owned());
+            }
         }
         let rpm_dir = matches!(dir, "var/lib/rpm/" | "usr/lib/sysimage/rpm/");
         let rpm_database = rpm_dir && file == "rpmdb.sqlite";
@@ -687,9 +723,6 @@ fn analyze(
             return Some(());
         }
         if metadata {
-            if executable {
-                return None;
-            }
             let parsed = manifest(data, &path, manifest_budget)?;
             if python
                 && parsed.is_none()
@@ -697,7 +730,11 @@ fn analyze(
             {
                 return None;
             }
-            let packages = parsed.into_iter().collect();
+            let packages = parsed.into_iter().map(|(pkg, file)| {
+                licence_files.extend(file);
+                pkg
+            });
+            let packages = packages.collect();
             return result
                 .libraries
                 .insert(path, packages)
@@ -720,7 +757,7 @@ fn analyze(
         if !wanted {
             if executable {
                 window.resize(1 << 18, 0);
-                let modules = binary_stream(data, &mut window, manifest_budget)?;
+                let modules = binary_stream(data, header.size, &mut window, manifest_budget)?;
                 if !modules.is_empty() {
                     if header.kind != b'0'
                         || path.len() > 4096
@@ -816,6 +853,10 @@ fn analyze(
         }
         Some(())
     })?;
+    // Without the declared file beside it, Trivy reports no licence for the package.
+    if licence_files.iter().any(|f| wheel_files.contains(f)) {
+        return None;
+    }
     if let Some(status) = status {
         result.packages.push((
             "var/lib/dpkg/status".into(),
@@ -852,11 +893,10 @@ pub(super) struct Inventory {
 }
 
 /// Trivy's package type for the libraries one path contributed.
-pub(super) fn library_type(path: &str, group: &[Package]) -> &'static str {
-    // A Go binary always has at least the main module and stdlib.
-    match group {
-        [_] if path.ends_with("/METADATA") => "python-pkg",
-        [_] => "node-pkg",
+pub(super) fn library_type(path: &str) -> &'static str {
+    match path.rsplit('/').next() {
+        Some("METADATA") => "python-pkg",
+        Some("package.json") => "node-pkg",
         _ => "gobinary",
     }
 }
@@ -1035,9 +1075,6 @@ mod tests {
         for data in [
             r#"{"name":"x","name":"y","version":"1.0.0"}"#,
             r#"{"name":"x","VERSION":"2.0.0","version":"1.0.0"}"#,
-            r#"{"name":"x","version":"1.0.0","devDependencies":{"y":1}}"#,
-            r#"{"name":"x","version":"1.0.0","license":{"type":"MIT"}}"#,
-            r#"{"name":"x","version":"latest"}"#,
             r#"{"name":"x","version":"1.0.0"}{}"#,
         ] {
             assert!(layer(&[(path, data.as_bytes(), 0o644)]).is_none());
@@ -1157,8 +1194,7 @@ mod tests {
             ["GPL-2.0-or-later", "BSD-3-Clause", "MIT"]
         );
         for foreign in [
-            ("app/node_modules/x/package.json", &b"{}"[..], 0o644),
-            ("usr/bin/app", b"\xff Go buildinf:", 0o755),
+            ("usr/bin/app", &b"\xff Go buildinf:"[..], 0o755),
             ("app.exe", b"\xff Go buildinf:", 0o644),
             ("app.exe", b".dep-v0", 0o644),
             ("app.exe", b"rdep-v0", 0o644),
@@ -1178,7 +1214,8 @@ mod tests {
             let (start, end) = go::MAGIC.split_at(split);
             let mut input = start.chain(end);
             let mut budget = usize::MAX;
-            assert!(binary_stream(&mut input, &mut [0; 32], &mut budget).is_none());
+            let size = go::MAGIC.len() as u64;
+            assert!(binary_stream(&mut input, size, &mut [0; 32], &mut budget).is_none());
         }
     }
 }

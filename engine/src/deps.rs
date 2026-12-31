@@ -24,7 +24,6 @@ mod nuget;
 mod python;
 mod swift;
 pub(crate) use native::prepare;
-pub(crate) use node::valid_name as valid_node_name;
 
 pub type Relationships = BTreeMap<String, Vec<(String, String)>>;
 

@@ -5,7 +5,10 @@ use super::{
     relative, rpm, versions,
 };
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, HashSet},
+};
 
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key)?
@@ -95,7 +98,6 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
         (None, None) if is_rpm && name == "gpg-pubkey" => ("", ""),
         (None, None)
             if inventory.os.family == "alpine"
-                && name.starts_with('.')
                 && c.get("licenses").is_none()
                 && !props.contains_key("SrcRelease")
                 && !props.contains_key("SrcEpoch") =>
@@ -223,29 +225,27 @@ fn installed(c: &Value) -> Option<((&'static str, &'static str), Library<'_>)> {
     let id = text(c, "bom-ref")?;
     let base = text(c, "name")?;
     let version = text(c, "version")?;
-    if c["type"] != "library"
-        || (id != url && !uuid_ref(id))
-        || !relative(path)
-        || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-    {
+    if c["type"] != "library" || (id != url && !uuid_ref(id)) || !relative(path) {
         return None;
     }
     let (app, name, group) = match props.remove("PkgType")? {
         "node-pkg" => {
-            let (name, v) = props.remove("PkgID")?.rsplit_once('@')?;
+            let (original, v) = props.remove("PkgID")?.rsplit_once('@')?;
+            let name = original.to_ascii_lowercase();
             let (group, pkg) = name
                 .split_once('/')
-                .map_or((None, name), |(g, n)| (Some(g), n));
-            if !crate::deps::valid_node_name(name)
+                .map_or((None, name.as_str()), |(g, n)| (Some(g), n));
+            if !super::node::valid_name(&name)
                 || pkg != base
                 || v != version
-                || semver::Version::parse(version).is_err()
-                || !path.ends_with("/package.json")
-                || url != format!("pkg:npm/{}@{version}", name.replace('@', "%40"))
+                || !super::node::valid_version(version)
+                || path.rsplit('/').next() != Some("package.json")
+                || url != encode::library_purl("node-pkg", &name, version)
             {
                 return None;
             }
-            (("node-pkg", "Node.js"), name, group)
+            let group = group.map(String::from);
+            (("node-pkg", "Node.js"), Cow::Owned(name), group)
         }
         "python-pkg" => {
             if !super::python::matches(path, base, version)
@@ -253,7 +253,7 @@ fn installed(c: &Value) -> Option<((&'static str, &'static str), Library<'_>)> {
             {
                 return None;
             }
-            (("python-pkg", "Python"), base, None)
+            (("python-pkg", "Python"), Cow::Borrowed(base), None)
         }
         _ => return None,
     };
@@ -267,7 +267,7 @@ fn installed(c: &Value) -> Option<((&'static str, &'static str), Library<'_>)> {
     props.remove("LayerDiffID")?;
     props.remove("LayerDigest");
     if !props.is_empty()
-        || c.get("group").and_then(Value::as_str) != group
+        || c.get("group").and_then(Value::as_str) != group.as_deref()
         || c.as_object()?.len()
             != 7 + usize::from(group.is_some()) + usize::from(c.get("licenses").is_some())
     {
@@ -287,14 +287,17 @@ fn installed(c: &Value) -> Option<((&'static str, &'static str), Library<'_>)> {
 fn go_module(c: &Value) -> Option<Library<'_>> {
     let mut props = properties(c)?;
     let name = text(c, "name")?;
-    let version = text(c, "version")?;
+    let version = match c.get("version") {
+        Some(_) => text(c, "version")?,
+        None => "",
+    };
     let url = text(c, "purl")?;
     let id = text(c, "bom-ref")?;
     if c["type"] != "library"
         || props.remove("PkgType")? != "gobinary"
         || !super::go::valid(name, version)
-        || props.remove("PkgID")? != format!("{name}@{version}")
-        || url != format!("pkg:golang/{}@{version}", name.to_ascii_lowercase())
+        || props.remove("PkgID")? != super::go::id(name, version)
+        || url != encode::library_purl("gobinary", name, version)
         || (id != url && !uuid_ref(id))
     {
         return None;
@@ -313,12 +316,14 @@ fn go_module(c: &Value) -> Option<Library<'_>> {
     props.remove("LayerDigest");
     if !props.is_empty()
         || c.as_object()?.len()
-            != 6 + usize::from(hashed) + usize::from(c.get("licenses").is_some())
+            != 5 + usize::from(!version.is_empty())
+                + usize::from(hashed)
+                + usize::from(c.get("licenses").is_some())
     {
         return None;
     }
     Some(Library {
-        name,
+        name: Cow::Borrowed(name),
         version,
         path: "",
         licenses: choices(c)?,
@@ -422,16 +427,15 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
             if c["type"] == "application" {
                 let props = properties(c)?;
                 let path = text(c, "name")?;
-                let [main] = edges.remove(id)?.as_slice() else {
-                    return None;
-                };
+                let roots = edges.remove(id)?;
                 if !uuid_ref(id)
                     || c.as_object()?.len() != 4
                     || props.len() != 2
                     || props.get("Class")? != &"lang-pkgs"
                     || props.get("Type")? != &"gobinary"
                     || !relative(path)
-                    || binaries.insert(path, main.as_str()?).is_some()
+                    || roots.is_empty()
+                    || binaries.insert(path, roots).is_some()
                 {
                     return None;
                 }
@@ -464,8 +468,12 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     {
         return None;
     }
-    for (path, main) in binaries {
-        let mut stack = vec![main];
+    for (path, roots) in binaries {
+        let mut stack = roots
+            .iter()
+            .rev()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()?;
         let mut libs = Vec::new();
         while let Some(id) = stack.pop() {
             libs.push(modules.remove(id)?);
@@ -624,7 +632,7 @@ fn validated<'a>(bom: &'a Value, bytes: &[u8]) -> Option<(Licenses, Inventory, A
     for (&(_, target), libs) in &apps {
         let mut rows = Vec::new();
         for pkg in libs {
-            classify(&mut rows, pkg.name, &pkg.licenses)?;
+            classify(&mut rows, &pkg.name, &pkg.licenses)?;
         }
         if !rows.is_empty() {
             target_bytes = target_bytes.checked_sub(rows.len().checked_mul(target.len())?)?;

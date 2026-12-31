@@ -7303,6 +7303,97 @@ Even the unchanged Fedora control varied substantially. These runs show a
 lower largest-process RSS for the native checks, not a reliable latency
 improvement on full distribution archives.
 
+## Package files in real image archives
+
+After [native advisory matching](#language-packages-in-images), 14 of 16
+public image archives still ran `trivy image` because of one or more package
+files. Listing every declined file, not just the first, showed these causes:
+
+| Cause | Images |
+| --- | ---: |
+| Go executables: section names before the build record, more than 8 MiB after it, replacements, no main version | 7 |
+| `package.json` without a name or version, usually a loader hint | 5 |
+| Prerelease version, executable mode, licence object, repeated unused field, uppercase name or hard link | 5 |
+| Python `License-File` without other licence evidence | 2 |
+
+The readers now follow the pinned Trivy parsers for these, as described in
+[native image checks](../README.md#native-image-checks). Of those 14 archives,
+12 no longer run `trivy image` or `trivy sbom`. Grafana and Vault still do:
+both have Go modules replaced with local paths, which have no package URL.
+Grafana's section names also come before a section table at the end of the file.
+
+**Held-out images.** We picked 16 more public arm64 images and froze the code
+before running them. Each ran as an archive with and without
+`--ignore-unfixed`, then as original and compact inventories from both
+producers through `sbom` and `deployed`. All 192 checks matched main
+(`5d0cc50`) and forced Trivy 0.77.0 on exit status, incomplete scopes, JSON,
+SARIF and the normalized CycloneDX graph for archives. Checks that call Trivy
+fell from 138 to **66**, and archives that run `trivy image` from 14 to **7**.
+
+| Held-out images | Archive scan | Saved rechecks |
+| --- | --- | --- |
+| `node:23-alpine`, `timberio/vector:0.36.0-alpine` | none on either build | none on either build |
+| `node:16-bullseye-slim`, `python:3.10-slim`, `registry:2` | both → none | none on either build |
+| `nats:2.10-alpine`, `directus/directus:10`, `requarks/wiki:2` | both → none | `trivy sbom` → none |
+| `gogs/gogs:0.13` | both → `trivy sbom` | still `trivy sbom` |
+| `louislam/uptime-kuma:1`, `drone/drone:2`, `docker:25-cli` | still both | `trivy sbom` → none |
+| `python:3.13-alpine`, `hashicorp/consul:1.17`, `dpage/pgadmin4:8`, `grafana/loki:2.9.0` | still both | still `trivy sbom` |
+
+"Both" means `trivy image` and `trivy sbom`. The comparison script stopped at
+the fourth image because it expected a file path on every Python component.
+We fixed the script, not the scanner, and ran the other 13. All runs lacked
+offline `eol` results.
+
+**Random inputs.** We generated 120 synthetic images in three groups: 480 Go
+executables with random linker flags, main versions, replacements and ELF
+layouts, 1,600 `package.json` files with random field types, and 480 Python
+wheels. All 120 matched forced Trivy, as did another 396 single-executable
+images from the batches that differed from main. The only differences from
+main were the OSV correction below.
+
+**Archive costs.** Ten pairs per image in alternating order, fresh CLI
+processes in one Linux arm64 container with two CPUs and 6 GiB, both binaries
+on the same tmpfs, `--offline`. We cleared Trivy's layer cache before every
+run, since hosted jobs start without one. Host load averages were 23 before
+and 15 after. Savings are medians of paired differences; negative means
+slower. CPU includes child processes. RSS is the largest process peak. Reports
+matched in every pair. All runs lacked offline `eol` results, so these are
+not complete-scan timings, and they are not production measurements.
+
+| Held-out image | Wall ms before → after | Wall saved ms | CPU saved ms | Peak RSS saved MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wiki.js 2 | 3408 → 1232 | 2152 | 3449 | 68 | 10/10 |
+| Directus 10 | 2357 → 1051 | 1330 | 2158 | 129 | 10/10 |
+| Node 16 slim | 1090 → 509 | 566 | 1113 | 116 | 10/10 |
+| Python 3.10 slim | 806 → 326 | 479 | 749 | −17 | 10/10 |
+| Gogs 0.13, still `trivy sbom` | 654 → 400 | 251 | 464 | 127 | 10/10 |
+| NATS 2.10 Alpine | 304 → 96 | 206 | 305 | 98 | 10/10 |
+| Registry 2 | 295 → 93 | 200 | 271 | 94 | 10/10 |
+
+The other nine take the same route on both builds. Their median differences
+ranged from 3 ms slower to 30 ms faster, which is noise.
+
+**Regressions.** An archive that Rust declines late pays for both readers.
+Grafana 10.4, a development image, took 763 ms longer (1822 → 2405 ms) in a
+separate run under higher host load, 66 falling to 23. Rust
+reads its 187 MiB executable before finding that it can't use the record.
+InfluxDB's peak RSS rose 29 MiB because Rust inflates a layer in memory.
+
+Trivy can also reuse unpacked layers when the same archive is scanned again
+with a persistent cache directory. Rust keeps no such cache, so those repeat
+scans get slower where Trivy used to run: by 982 ms on Ghost 5, 235 ms on
+InfluxDB, 95 ms on Node 24 slim and 73 ms on Python 3.11 slim. They got faster
+on Traefik and Telegraf. A first scan of Ghost is 2246 ms faster.
+
+Saved rechecks that no longer run `trivy sbom` saved a median 68 to 300 ms
+and 60 to 75 MiB on Ghost, Telegraf, InfluxDB and Traefik, in 10 of 10 pairs
+each. No runtime dependency was removed.
+
+**OSV correction.** The OSV coverage check rejected `~` in Go module paths, so
+an image with a SourceHut module such as `git.sr.ht/~mariusor/go-xsd-duration`
+reported an incomplete `image` scope. It now checks those modules. Gitea 1.21
+has the same findings as before and a complete `image` scope.
+
 ## Language packages in images
 
 Installed Node.js packages, Python distributions and Go binaries now use the
@@ -7364,7 +7455,8 @@ Linux arm64 container with two CPUs and 6 GiB, both binaries on the same tmpfs,
 medians of paired differences; negative means slower. CPU includes child
 processes. RSS is the largest process peak. Reports matched in every pair. All
 runs lacked offline `eol` results, so these are not complete-scan timings.
-They are also not production or warm-worker measurements.
+They are also not production or warm-worker measurements. Traefik's archive
+scans reused Trivy's layer cache on both builds, so a first scan takes longer.
 
 | Image | Command | Wall ms before → after | Wall saved ms | CPU saved ms | Peak RSS saved MiB | Faster pairs |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

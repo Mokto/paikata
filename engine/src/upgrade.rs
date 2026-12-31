@@ -151,6 +151,7 @@ impl Release {
                 b.is_ascii_alphanumeric()
                     || b"@./_:-".contains(&b)
                     || eco == "cocoapods" && b == b'+'
+                    || eco == "golang" && b == b'~'
             })
     }
 

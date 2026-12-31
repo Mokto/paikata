@@ -26,10 +26,11 @@ pub(super) fn purl(name: &str, version: &str) -> String {
     )
 }
 
-pub(super) fn metadata(path: &str, bytes: &[u8]) -> Option<Package> {
+/// The package, and the licence file Trivy would classify if the layer holds it.
+pub(super) fn metadata(path: &str, bytes: &[u8]) -> Option<(Package, Option<String>)> {
     let (mut name, mut version, mut expression, mut license) = (None, None, None, None);
     let mut classifiers = Vec::new();
-    let mut has_license_file = false;
+    let mut license_file = None;
     for line in std::str::from_utf8(bytes).ok()?.lines() {
         if line.is_empty() {
             break;
@@ -48,7 +49,7 @@ pub(super) fn metadata(path: &str, bytes: &[u8]) -> Option<Package> {
             "license-expression" => &mut expression,
             "license" => &mut license,
             "license-file" => {
-                has_license_file |= !value.is_empty();
+                license_file.get_or_insert(value);
                 continue;
             }
             "classifier" => {
@@ -79,8 +80,20 @@ pub(super) fn metadata(path: &str, bytes: &[u8]) -> Option<Package> {
         .or_else(|| (!labels.is_empty()).then_some(labels.as_str()))
         .or(license)
         .unwrap_or_default();
-    if (selected.is_empty() && has_license_file) || selected.len() > 1024 || !selected.is_ascii() {
+    if selected.len() > 1024 || !selected.is_ascii() {
         return None;
+    }
+    let mut file = None;
+    if selected.is_empty()
+        && let Some(declared) = license_file.filter(|f| !f.is_empty())
+    {
+        let whole = format!("file://{declared}");
+        // Trivy looks beside METADATA for the last path segment, not under `licenses/`.
+        let base = declared.rsplit('/').next()?;
+        if !super::relative(declared) || licensing::split(&whole) != [whole.as_str()] {
+            return None;
+        }
+        file = Some(format!("{}{base}", path.strip_suffix("METADATA")?));
     }
     let licenses = licensing::split(selected);
     if licenses.len() > 32
@@ -90,12 +103,13 @@ pub(super) fn metadata(path: &str, bytes: &[u8]) -> Option<Package> {
     {
         return None;
     }
-    Some(Package {
+    let pkg = Package {
         name: name.into(),
         version: version.into(),
         licenses: licensing::normalize_all(&licenses),
         ..Default::default()
-    })
+    };
+    Some((pkg, file))
 }
 
 #[test]
@@ -107,8 +121,17 @@ fn wheel_headers_are_not_dependency_or_directory_inference() {
             format!("nAmE: Demo.Pkg\nVersion: 1.0\n{extra}").as_bytes(),
         )
     };
-    let pkg = parse("License: Apache License, Version 2.0\nRequires-Dist: other\n\nLicense: ISC")
-        .unwrap();
+    let file = |extra: &str| parse(extra).unwrap().1;
+    let beside = "site-packages/demo_pkg-1.0.dist-info/COPYING";
+    assert_eq!(
+        file("License-File: a/COPYING\nLicense-File: b").unwrap(),
+        beside
+    );
+    assert!(file("License-File: COPYING\nLicense: MIT").is_none());
+    assert!(file("License-File:\nLicense-File: COPYING").is_none());
+    let (pkg, _) =
+        parse("License: Apache License, Version 2.0\nRequires-Dist: other\n\nLicense: ISC")
+            .unwrap();
     assert_eq!(pkg.name, "Demo.Pkg");
     assert_eq!(purl(&pkg.name, &pkg.version), "pkg:pypi/demo.pkg@1.0");
     assert!(pkg.id.is_empty() && pkg.depends_on.is_empty());
@@ -118,15 +141,16 @@ fn wheel_headers_are_not_dependency_or_directory_inference() {
         "Classifier: License :: MIT License\nClassifier: License :: BSD License"
     ))
     .unwrap();
-    assert_eq!(classified.licenses, ["MIT", "BSD-3-Clause"]);
+    assert_eq!(classified.0.licenses, ["MIT", "BSD-3-Clause"]);
     let overlap = parse("Classifier: License :: A :: :: MIT").unwrap();
-    assert_eq!(overlap.licenses, [":: MIT"]);
+    assert_eq!(overlap.0.licenses, [":: MIT"]);
     for invalid in [
         "Version: 2",
         "name: duplicate",
         " folded",
         "bad header",
-        "License-File: COPYING",
+        "License-File: ../COPYING",
+        "License-File: MIT or ISC",
         "License: file://COPYING",
         "License: permission is hereby granted",
     ] {

@@ -20,6 +20,7 @@ pub(super) struct Header {
     pub name: String,
     pub kind: u8,
     pub mode: u64,
+    pub size: u64,
 }
 
 fn number(field: &[u8]) -> Option<u64> {
@@ -195,6 +196,7 @@ pub(super) fn walk(
             name,
             kind,
             mode: number(&buf[100..108])?,
+            size: len,
         };
         let mut data = r.take(len);
         if !matches!(kind, b'K' | b'g') {
