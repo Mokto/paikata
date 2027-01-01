@@ -7303,6 +7303,88 @@ Even the unchanged Fedora control varied substantially. These runs show a
 lower largest-process RSS for the native checks, not a reliable latency
 improvement on full distribution archives.
 
+## OS-owned Python metadata and pip inventories
+
+**Held-out images.** We froze the reader before testing 12 additional public
+Linux arm64 images, including variants of the development images. Archives
+requiring `trivy image` fell from **6 to 1**. Checks invoking Trivy fell from
+**52 to 12**. All 144 checks matched main (`0db38a1`) and forced Trivy 0.77.0
+on exit status and byte-for-byte JSON and SARIF. The normalized CycloneDX
+components and edges matched on both archive scans per image. We also ran
+six `sbom` and four `deployed` checks per image. Each run used a fresh layer
+cache. All reported an incomplete `eol` scope offline.
+
+| Images | What changed |
+| --- | --- |
+| `python:3.13-slim`, `python:3.14-alpine`, `python:3.14-slim-bookworm` | Archive scans and saved rechecks no longer invoke Trivy. |
+| `louislam/uptime-kuma:1.23.13`, `louislam/uptime-kuma:2` | Archive scans no longer invoke Trivy. Saved checks were already native. |
+| `dpage/pgadmin4:9` | Archive scans and saved rechecks still use Trivy. |
+| `python:3.11-alpine`, `python:3.12-slim-bookworm`, `python:3.13-alpine3.22`, `buildpack-deps:bookworm-curl`, `ubuntu:24.04`, `alpine:3.22` | Neither build needed Trivy. |
+
+**Costs.** We alternated ten pairs per case, each invocation a fresh offline
+CLI process in a Linux arm64 container with two CPUs and 6 GiB. We cleared
+Trivy's layer cache before each cold run, not the OS file cache or advisory
+snapshot. For repeat scans we primed the cache with the same archive. The
+host's one-minute load fell from 19 to 11 during cold runs and to 8 during
+repeat runs. Each table entry is the median paired difference (main minus
+candidate). CPU includes children. RSS is the largest process peak, not the
+container peak. Negative savings mean a regression. All timed reports matched.
+These are partial offline runs, not complete-scan or production timings.
+
+| Held-out archive newly scanned without Trivy | Cold wall saved ms | Cold CPU saved ms | Cold peak RSS saved MiB | Repeat wall saved ms |
+| --- | ---: | ---: | ---: | ---: |
+| Python 3.13 slim | 622 | 939 | −17 | −73 |
+| Python 3.14 Alpine | 416 | 547 | 59 | 55 |
+| Python 3.14 slim Bookworm | 682 | 1098 | −13 | −64 |
+| Uptime Kuma 1.23.13 | 1467 | 3112 | 186 | −378 |
+| Uptime Kuma 2 | 4662 | 7217 | −28 | −2331 |
+
+All five were faster in every cold pair. Only Python 3.14 Alpine was faster
+with a primed cache. Rust rereads the layers rather than caching customer
+data between jobs. On the other six already-native images cold wall time
+ranged from 3 ms slower to 12 ms faster. The remaining fallback, pgAdmin 9,
+was 144 ms slower (100 ms more CPU). On the earlier pgAdmin 8 image, Rust
+now gets past the OS-owned metadata before declining the archive. It took
+439 ms longer cold and 505 ms longer on repeat. On the three newly native
+Python images, saved `sbom` and `deployed` rechecks saved 37–49 ms wall,
+42–60 ms CPU and 87–92 MiB peak RSS, each faster in all ten pairs.
+
+**Development cases.** All 624 checks on 52 earlier images matched both
+references. Checks invoking Trivy fell from 68 to 42. Of the three Python
+fallbacks left on the [#312](https://github.com/Mokto/paikata/pull/312)
+panel after [#313](https://github.com/Mokto/paikata/pull/313), two no longer
+need Trivy:
+
+- Uptime Kuma 1 has 17 egg metadata files and 45 adjacent files listed in
+  Debian package checksums in the same layer. The entries establish which
+  files came from the OS, not the integrity of their contents. The separately
+  installed `apprise` wheel stays in the inventory.
+- Python 3.13 Alpine has one installed pip wheel but 19 Python components.
+  The other 18 come from pip's vendoring inventory. Trivy 0.77.0 keeps each
+  package ID and original reference (including the case of `CacheControl`),
+  normalizes the PyPI URL and links the library directly to the image. It
+  does not add a second pip or use the inventory path as a package path.
+  Python 3.14 slim from the next panel has the same graph shape.
+- pgAdmin 8 still requires Trivy. Alpine owns setuptools egg metadata there,
+  but the image also contains a zipped egg and Python post releases. Treating
+  every egg as OS-owned would lose a package.
+
+**Ownership correction.** On each of two synthetic images, main (`0db38a1`)
+reported ten extra findings for Jinja2 2.0. It treated an OS-owned wheel as
+an independent installation. With a matching dpkg checksum list or Alpine
+file record, Rust now agrees with forced Trivy on the exact inventory and
+reports. Neither the OS package nor its advisories are removed. A wheel added
+in another layer still contributes its own findings. The [fixtures](images.py)
+also cover a third-party maintainer, an architecture-qualified list, a
+nested pip graph and a saved component with a conflicting ID.
+
+Across 48 generated archives, these were the only two differences from
+main. All 48 matched forced Trivy. Another 60 randomized Debian and Alpine
+layers matched both references: 30 ran natively and 30 with an unowned egg
+required Trivy. In four separate duplicate-reference controls, all three
+routes used Trivy and the reports and Python component multisets matched.
+The references were not unique, so we did not count those as graph matches.
+
 ## Local Go modules and ELF symbols
 
 **Held-out images.** We pinned 16 more public Linux arm64 images, including

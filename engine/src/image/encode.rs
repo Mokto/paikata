@@ -217,7 +217,13 @@ pub(super) fn graph(
     let mut binaries: BTreeMap<&str, (bool, Vec<String>)> = BTreeMap::new();
     for (&(pkg, path, kind, ref url), choices) in packages.iter().zip(licenses) {
         let local = kind == "gobinary" && super::go::local(&pkg.name).is_some();
-        let id = if !local && counts[url.as_str()] == 1 {
+        let bundled = path.is_some_and(|p| super::python::bundled(p));
+        let id = if bundled {
+            if counts[url.as_str()] != 1 {
+                return None;
+            }
+            super::python::bundled_ref(&pkg.name, &pkg.version)?
+        } else if !local && counts[url.as_str()] == 1 {
             url.clone()
         } else {
             uuid(random)?
@@ -247,7 +253,7 @@ pub(super) fn graph(
         if pkg.version.is_empty() {
             c.as_object_mut()?.remove("version");
         }
-        if let Some(path) = path.filter(|_| kind != "gobinary") {
+        if let Some(path) = path.filter(|_| kind != "gobinary" && !bundled) {
             props.push(("FilePath".into(), path.clone()));
             if let Some((group, name)) = pkg.name.split_once('/') {
                 c["group"] = json!(group);

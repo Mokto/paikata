@@ -42,6 +42,7 @@ fn applications<'a>(inventory: &'a Inventory, licenses: &[Vec<String>]) -> Appli
     for (path, group) in &inventory.libraries {
         let kind = library_type(path);
         let (target, path) = match kind {
+            "python-pkg" if super::python::bundled(path) => ("Python", ""),
             "python-pkg" => ("Python", path.as_str()),
             "node-pkg" => ("Node.js", path.as_str()),
             _ => (path.as_str(), ""),

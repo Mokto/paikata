@@ -2021,13 +2021,30 @@ For licences, `License-Expression` takes precedence over licence classifiers,
 then `License`. If only `License-File` supplies evidence, Trivy looks for that
 file name directly beside `METADATA`. Newer wheels keep it under `licenses/`,
 where Trivy doesn't find it, so the package has no licence. If the file is
-beside `METADATA`, Trivy reads the inventory instead. Folded headers, duplicate identity fields and unsupported
-versions also require Trivy.
+beside `METADATA`, Trivy reads the inventory instead. Folded headers, duplicate
+identity fields and unsupported versions also require Trivy unless the OS
+package manager owns the file.
 
 For both languages, each installation is a leaf under the image root with its path,
 manifest SHA-1 (for CycloneDX compatibility only) and first matching layer
 for that path, name and version. The latest matching manifest supplies the
 hash and licence. Repeated package URLs keep distinct component references.
+
+Paikata excludes Python metadata shipped by the OS only when the file is
+listed in the same layer. On Debian and Ubuntu the installed package must
+not be a third-party package. Its `.md5sums` file takes precedence over
+`name:architecture.md5sums`. On Alpine the `F:` directory and `R:` file
+records supply the path. A directory alone never establishes ownership.
+Unowned `.egg-info` and zipped eggs still require Trivy.
+
+Paikata also reads the flat CycloneDX 1.4 inventory at
+`pip/_vendor/bom.cdx.json` produced by `vendoring` 1.4.0. It accepts at most
+64 KiB and 128 PyPI dependencies with numeric releases and matching package
+URLs. The unversioned pip root is not an installation. The bundled libraries
+are leaves under the image root with a package ID and layer, not a file hash
+or installation path. Nested dependencies, duplicate package URLs involving
+a bundled library and other embedded SBOMs go to Trivy. See the
+[archive comparisons](tests/small-jobs.md#os-owned-python-metadata-and-pip-inventories).
 
 The [Go reader](engine/src/image/go.rs) accepts little-endian 64-bit x86 and
 Arm ELF executables with inline Go build information. It verifies that the
@@ -2091,7 +2108,7 @@ For archives and [native registry pulls](#registry-images), the `image` fallback
 metric records why Rust handed inventory generation to Trivy, not whether
 `trivy sbom` ran. Examples include conflicting outer file names, other
 distributions, files another analyzer would read (unsupported `package.json`
-or Python metadata, Java archives, SBOM files, unsupported RPM databases),
+or Python metadata, Java archives, other SBOM files, unsupported RPM databases),
 unsupported Go binaries, Rust build information, Ubuntu ESM status,
 distroless `status.d`, a malformed dpkg file list and text outside ASCII in a
 licence or version.
@@ -2203,6 +2220,10 @@ order: Go binaries by path, then Node.js, then Python.
   matching `.dist-info/METADATA` path. The report keeps the component's name
   and each installation, sorting by name, version string and
   install path under `Node.js` or `Python` after `OS Packages`.
+- Bundled `python-pkg` leaves without an install path must have a matching
+  `name@version` ID, case-preserving component reference, normalized PyPI URL
+  and layer diff ID. They have no licence or hash fields. Paikata checks
+  their advisories without attributing them to the installed pip package.
 - Each `gobinary` application must have a distinct relative binary path and
   at least one module. The saved graph assigns each module to its binary. Licence
   rows use that binary's path as the target and sort by module name and

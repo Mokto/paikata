@@ -1,4 +1,76 @@
 use super::{licensing, os::Package};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+pub(super) fn bundled(path: &str) -> bool {
+    path == "pip/_vendor/bom.cdx.json" || path.ends_with("/pip/_vendor/bom.cdx.json")
+}
+
+pub(super) fn bundled_ref(name: &str, version: &str) -> Option<String> {
+    (name.len() <= 255
+        && name
+            .split('-')
+            .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        && version.len() <= 64
+        && version
+            .split('.')
+            .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())))
+    .then(|| format!("pkg:pypi/{name}@{version}"))
+}
+
+/// The vendoring tool's flat CycloneDX graph. The unversioned pip root has no purl.
+pub(super) fn vendored(bytes: &[u8], budget: &mut usize) -> Option<Vec<Package>> {
+    let bom: Value = serde_json::from_slice(bytes).ok()?;
+    let root = json!({"bom-ref":"bom-ref:pip","name":"pip","type":"library"});
+    let components = bom["components"].as_array()?;
+    let edges = bom["dependencies"].as_array()?;
+    if !(2..=129).contains(&components.len())
+        || edges.len() != components.len()
+        || bom.as_object()?.len() != 7
+        || bom["$schema"] != "http://cyclonedx.org/schema/bom-1.4.schema.json"
+        || bom["bomFormat"] != "CycloneDX"
+        || bom["specVersion"] != "1.4"
+        || bom["version"] != 1
+        || bom["metadata"]
+            != json!({"component":root,"tools":[{"name":"vendoring","version":"1.4.0"}]})
+        || components[0] != root
+        || edges[0].as_object()?.len() != 2
+        || edges[0]["ref"] != "bom-ref:pip"
+        || !crate::deps::same_json_tokens(&bom, bytes)
+    {
+        return None;
+    }
+    let children = edges[0]["dependsOn"].as_array()?;
+    if children.len() + 1 != components.len() {
+        return None;
+    }
+    *budget = budget.checked_sub(children.len() * 1024)?;
+    let mut names = HashSet::new();
+    let mut packages = Vec::new();
+    for ((c, edge), child) in components[1..].iter().zip(&edges[1..]).zip(children) {
+        let name = c["name"].as_str()?;
+        let version = c["version"].as_str()?;
+        let id = bundled_ref(name, version)?;
+        if c.as_object()?.len() != 5
+            || c["type"] != "library"
+            || c["bom-ref"] != id
+            || c["purl"] != id
+            || edge.as_object()?.len() != 1
+            || edge["ref"] != id
+            || child != &id
+            || !names.insert(name.to_ascii_lowercase())
+        {
+            return None;
+        }
+        packages.push(Package {
+            id: format!("{name}@{version}"),
+            name: name.into(),
+            version: version.into(),
+            ..Default::default()
+        });
+    }
+    Some(packages)
+}
 
 pub(super) fn matches(path: &str, name: &str, version: &str) -> bool {
     let Some((dist, v)) = path
@@ -110,6 +182,34 @@ pub(super) fn metadata(path: &str, bytes: &[u8]) -> Option<(Package, Option<Stri
         ..Default::default()
     };
     Some((pkg, file))
+}
+
+#[test]
+fn vendored_packages_require_unique_matching_identities_and_leaf_edges() {
+    let root = json!({"bom-ref":"bom-ref:pip","name":"pip","type":"library"});
+    let id = "pkg:pypi/Demo@1.2";
+    let bom = json!({
+        "$schema":"http://cyclonedx.org/schema/bom-1.4.schema.json",
+        "bomFormat":"CycloneDX","specVersion":"1.4","version":1,
+        "metadata":{"component":root,"tools":[{"name":"vendoring","version":"1.4.0"}]},
+        "components":[root,{"name":"Demo","type":"library","version":"1.2","bom-ref":id,"purl":id}],
+        "dependencies":[{"ref":"bom-ref:pip","dependsOn":[id]},{"ref":id}]
+    });
+    let raw = bom.to_string();
+    let mut budget = 1024;
+    let packages = vendored(raw.as_bytes(), &mut budget).unwrap();
+    assert_eq!(packages[0].id, "Demo@1.2");
+    assert_eq!(budget, 0);
+    assert!(vendored(raw.as_bytes(), &mut budget).is_none());
+    for invalid in [
+        raw.replace(r#""name":"Demo""#, r#""name":"Other","name":"Demo""#),
+        raw.replacen(id, "pkg:pypi/other@1.2", 1),
+        raw.replace(r#""version":"1.2""#, r#""version":"1.3""#),
+        raw.replace(r#""ref":"pkg:"#, r#""dependsOn":[],"ref":"pkg:"#),
+        raw.replace(r#""name":"Demo""#, r#""name":"Demo","licenses":[]"#),
+    ] {
+        assert!(vendored(invalid.as_bytes(), &mut 1024).is_none());
+    }
 }
 
 #[test]
