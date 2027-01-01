@@ -1,6 +1,6 @@
 //! OS and installed language packages, merged as in `applier.ApplyLayers`.
 //! Any file another enabled analyzer could read declines the image, so Trivy keeps it.
-use super::{archive, go, licensing, rpm, versions};
+use super::{archive, go, licensing, python, rpm, versions};
 use aws_lc_rs::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
 use regex::Regex;
 use std::{
@@ -194,9 +194,10 @@ fn foreign(path: &str) -> bool {
         || path.ends_with(".deps.json")
         || lower.ends_with("packages.props")
         || matches!(ext.as_deref(), Some("jar" | "war" | "ear" | "par"))
-        || [".spdx", ".spdx.json", ".cdx", ".cdx.json"]
-            .iter()
-            .any(|s| path.ends_with(s))
+        || path.ends_with(".spdx")
+        || path.ends_with(".spdx.json")
+        || path.ends_with(".cdx")
+        || (path.ends_with(".cdx.json") && !python::bundled(path))
         || path.starts_with("root/buildinfo/")
         || path.starts_with("usr/share/buildinfo/")
         || path.contains("rapidfort")
@@ -407,7 +408,29 @@ fn dpkg(status: &[u8], available: Option<&[u8]>) -> Option<Vec<Package>> {
     Some(out)
 }
 
-fn apk(data: &[u8]) -> Option<Vec<Package>> {
+fn dpkg_python_files(data: &[u8], budget: &mut usize) -> Option<Vec<String>> {
+    let mut files = Vec::new();
+    for line in data.split_inclusive(|&b| b == b'\n') {
+        if line.len() > 65536 || (line.len() == 65536 && !line.ends_with(b"\n")) {
+            return None;
+        }
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let start = memchr::memmem::find(line, b"  ")? + 2;
+        let path = &line[start..];
+        if let Ok(path) = std::str::from_utf8(path)
+            && (path.contains(".egg-info")
+                || path.ends_with(".dist-info/METADATA")
+                || python::bundled(path))
+        {
+            *budget = budget.checked_sub(path.len() + 32)?;
+            files.push(path.into());
+        }
+    }
+    Some(files)
+}
+
+fn apk(data: &[u8], mut owned: impl FnMut(&str)) -> Option<Vec<Package>> {
     use base64::Engine;
     let mut pkgs: Vec<Package> = Vec::new();
     let mut pkg = Package::default();
@@ -426,9 +449,14 @@ fn apk(data: &[u8]) -> Option<Vec<Package>> {
             *pkg = Package::default();
         }
     };
+    let mut directory = None;
     for line in lines(data)? {
+        if line.len() >= 65536 {
+            return None;
+        }
         if line.len() < 2 {
             flush(&mut pkg, &mut pkgs);
+            directory = None;
             continue;
         }
         let value = line.get(2..)?;
@@ -446,6 +474,26 @@ fn apk(data: &[u8]) -> Option<Vec<Package>> {
                 pkg.src_version = version.clone();
             }
             "L:" => pkg.licenses = licensing::lax_split(value)?,
+            "F:" => directory = Some(value),
+            "R:" => {
+                let dir = directory?;
+                if value.contains('/') || matches!(value, "" | "." | "..") {
+                    return None;
+                }
+                if matches!(value, "METADATA" | "bom.cdx.json")
+                    || value.ends_with(".egg-info")
+                    || dir.ends_with(".egg-info")
+                {
+                    if pkg.id.is_empty() || dir.len() + value.len() > 4096 {
+                        return None;
+                    }
+                    if dir.is_empty() {
+                        owned(value);
+                    } else {
+                        owned(&archive::clean(&format!("{dir}/{value}")));
+                    }
+                }
+            }
             "p:" => {
                 for p in value.split_ascii_whitespace() {
                     provides.insert(trim(p), pkg.id.clone());
@@ -625,6 +673,7 @@ fn analyze(
     let mut window = Vec::new();
     let (mut database, mut release) = (None, None);
     let mut require_owner = HashSet::new();
+    let mut md5sums = HashMap::new();
     let (mut wheel_files, mut licence_files) = (HashSet::new(), Vec::new());
     let (mut status, mut available, mut installed) = (None, None, None);
     archive::walk(r, |header, data| {
@@ -688,6 +737,28 @@ fn analyze(
         if foreign(&path) {
             return None;
         }
+        if python::bundled(&path) {
+            if header.kind != b'0'
+                || header.mode & 0o111 != 0
+                || header.size > 65536
+                || path.len() > 4096
+                || !super::relative(&path)
+                || header.name.split('/').any(|p| p == "..")
+                || path.contains(".dist-info/")
+                || path.contains(".egg-info/")
+            {
+                return None;
+            }
+            *manifest_budget = manifest_budget.checked_sub(path.len() + header.size as usize)?;
+            let mut bytes = vec![0; header.size as usize];
+            data.read_exact(&mut bytes).ok()?;
+            let packages = python::vendored(&bytes, manifest_budget)?;
+            return result
+                .libraries
+                .insert(path, packages)
+                .is_none()
+                .then_some(());
+        }
         if path.contains(".egg-info") && header.kind != b'5' {
             if header.kind != b'0'
                 || header.mode & 0o111 != 0
@@ -697,7 +768,15 @@ fn analyze(
                     || (dir.ends_with(".egg-info/")
                         && matches!(
                             file,
-                            "PKG-INFO" | "SOURCES.txt" | "dependency_links.txt" | "top_level.txt"
+                            "PKG-INFO"
+                                | "METADATA"
+                                | "SOURCES.txt"
+                                | "dependency_links.txt"
+                                | "top_level.txt"
+                                | "entry_points.txt"
+                                | "requires.txt"
+                                | "not-zip-safe"
+                                | "zip-safe"
                         )))
             {
                 return None;
@@ -787,6 +866,9 @@ fn analyze(
             }
             return Some(());
         }
+        if header.kind != b'0' {
+            return None;
+        }
         let mut bytes = Vec::new();
         data.take(FILE + 1).read_to_end(&mut bytes).ok()?;
         if bytes.len() as u64 > FILE || (executable && binary_with_packages(&bytes)) {
@@ -835,20 +917,20 @@ fn analyze(
                     result.os.merge(os);
                 }
             }
-            "var/lib/dpkg/status" => status = Some(bytes),
+            "var/lib/dpkg/status" => status.replace(bytes).is_none().then_some(())?,
             _ if dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums") => {
-                // Trivy's dpkg analyzer fails the whole scan on a line without the two-space separator.
-                let body = data.strip_suffix(b"\n").unwrap_or(data);
-                if !data.is_empty()
-                    && body.split(|&b| b == b'\n').any(|line| {
-                        line.len() > 65536 || memchr::memmem::find(line, b"  ").is_none()
-                    })
-                {
-                    return None;
-                }
+                *manifest_budget = manifest_budget.checked_sub(file.len() + 64)?;
+                let name = file.strip_suffix(".md5sums")?;
+                let paths = dpkg_python_files(data, manifest_budget)?;
+                md5sums
+                    .insert(name.to_owned(), paths)
+                    .is_none()
+                    .then_some(())?;
             }
             "var/lib/dpkg/available" => available = Some(bytes),
-            "lib/apk/db/installed" | "usr/lib/apk/db/installed" => installed = Some((path, bytes)),
+            "lib/apk/db/installed" | "usr/lib/apk/db/installed" => {
+                installed.replace((path, bytes)).is_none().then_some(())?
+            }
             p if p.starts_with("usr/share/doc/") && file == "copyright" => {
                 if let Some(name) = p["usr/share/doc/".len()..].strip_suffix("/copyright")
                     && !name.is_empty()
@@ -868,20 +950,39 @@ fn analyze(
     if licence_files.iter().any(|f| wheel_files.contains(f)) {
         return None;
     }
+    // Trivy filters language metadata against files installed in this layer only.
+    let mut owned = |path: &str| {
+        require_owner.remove(path);
+        result.libraries.remove(path);
+    };
     if let Some(status) = status {
-        result.packages.push((
-            "var/lib/dpkg/status".into(),
-            dpkg(&status, available.as_deref())?,
-        ));
+        let packages = dpkg(&status, available.as_deref())?;
+        for pkg in &packages {
+            if md5sums.is_empty() || pkg.third_party != Some(false) {
+                continue;
+            }
+            let name = if md5sums.contains_key(&pkg.name) {
+                &pkg.name
+            } else {
+                &format!("{}:{}", pkg.name, pkg.arch)
+            };
+            if let Some(files) = md5sums.get_mut(name) {
+                for file in files.drain(..) {
+                    owned(&file);
+                }
+            }
+        }
+        result
+            .packages
+            .push(("var/lib/dpkg/status".into(), packages));
     }
     if let Some((path, data)) = installed {
-        result.packages.push((path, apk(&data)?));
+        result.packages.push((path, apk(&data, owned)?));
     }
     if let Some((path, bytes)) = database {
         if result.os != release? || !result.packages.is_empty() || !result.licenses.is_empty() {
             return None;
         }
-        // Trivy removes vendor-owned language metadata within each layer, not across layers.
         let mut pending = require_owner.clone();
         pending.extend(result.libraries.keys().cloned());
         let packages = rpm::packages(&bytes, &mut pending, deadline)?;
@@ -906,7 +1007,7 @@ pub(super) struct Inventory {
 /// Trivy's package type for the libraries one path contributed.
 pub(super) fn library_type(path: &str) -> &'static str {
     match path.rsplit('/').next() {
-        Some("METADATA") => "python-pkg",
+        Some("METADATA" | "bom.cdx.json") => "python-pkg",
         Some("package.json") => "node-pkg",
         _ => "gobinary",
     }
@@ -1157,6 +1258,28 @@ mod tests {
         .unwrap();
         assert_eq!(result.packages[0].version, "2");
         assert_eq!(result.packages[0].layer_diff_id, "large");
+    }
+
+    #[test]
+    fn dpkg_ownership_uses_the_installed_package_and_prefers_its_unqualified_list() {
+        let egg = ("lib/x.egg-info", &b"Name: x\nVersion: 1\n"[..], 0o644);
+        let status = (
+            "var/lib/dpkg/status",
+            &b"Package: x\nVersion: 1\nArchitecture: arm64\n"[..],
+            0o644,
+        );
+        let sums = (
+            "var/lib/dpkg/info/x:arm64.md5sums",
+            &b"abc  lib/x.egg-info\r\n"[..],
+            0o644,
+        );
+        let plain = ("var/lib/dpkg/info/x.md5sums", &b"abc  lib/x\n"[..], 0o644);
+        assert!(layer(&[sums, status, egg]).is_some());
+        assert!(layer(&[egg, sums]).is_none());
+        assert!(layer(&[egg, status, sums, plain]).is_none());
+        assert!(layer(&[status, sums, egg, sums]).is_none());
+        assert!(layer(&[status, egg, (sums.0, b"abc  /lib/x.egg-info\n", 0o644)]).is_none());
+        assert!(dpkg_python_files(sums.1, &mut 1).is_none());
     }
 
     #[test]

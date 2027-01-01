@@ -220,11 +220,32 @@ fn library_hash(c: &Value, source: &str, alg: &str, prefix: &str, len: usize) ->
 
 fn installed(c: &Value) -> Option<((&'static str, &'static str), Library<'_>)> {
     let mut props = properties(c)?;
-    let path = props.remove("FilePath")?;
     let url = text(c, "purl")?;
     let id = text(c, "bom-ref")?;
     let base = text(c, "name")?;
     let version = text(c, "version")?;
+    let Some(path) = props.remove("FilePath") else {
+        if c["type"] != "library"
+            || c.as_object()?.len() != 6
+            || props.remove("PkgType")? != "python-pkg"
+            || props.remove("PkgID")? != format!("{base}@{version}")
+            || id != super::python::bundled_ref(base, version)?
+            || url != super::python::purl(base, version)
+        {
+            return None;
+        }
+        props.remove("LayerDiffID")?;
+        props.remove("LayerDigest");
+        return props.is_empty().then_some((
+            ("python-pkg", "Python"),
+            Library {
+                name: Cow::Borrowed(base),
+                version,
+                path: "",
+                licenses: Vec::new(),
+            },
+        ));
+    };
     if c["type"] != "library" || (id != url && !uuid_ref(id)) || !relative(path) {
         return None;
     }
@@ -420,6 +441,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     let mut binaries = BTreeMap::new();
     let mut modules = HashMap::new();
     let mut paths = HashSet::new();
+    let mut python_urls = HashMap::new();
     let top = edges.remove(os_ref)?;
     let mut ids = HashMap::new();
     let mut unique = HashSet::new();
@@ -450,7 +472,14 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
                 }
             } else {
                 let (app, pkg) = installed(c)?;
-                if !edges.remove(id)?.is_empty() || !paths.insert(pkg.path) {
+                let bundled = pkg.path.is_empty();
+                if !edges.remove(id)?.is_empty() || (!bundled && !paths.insert(pkg.path)) {
+                    return None;
+                }
+                if app.0 == "python-pkg"
+                    && let Some(previous) = python_urls.insert(text(c, "purl")?, bundled)
+                    && (previous || bundled)
+                {
                     return None;
                 }
                 apps.entry(app).or_default().push(pkg);

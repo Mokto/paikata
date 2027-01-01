@@ -217,6 +217,23 @@ ALPINE = {
                             "L:Apache-2.0\nD:so:libc.musl-aarch64.so.1\np:so:libcrypto.so.3=3\n\n"
                             "P:musl\nV:1.2.4_git20230717-r4\nA:aarch64\no:musl\nL:MIT\np:so:libc.musl-aarch64.so.1=1\n\n",
 }
+PIP_BOM = 'lib/site-packages/pip/_vendor/bom.cdx.json'
+PIP = {'bom-ref': 'bom-ref:pip', 'name': 'pip', 'type': 'library'}
+VENDORED = {'Jinja2': '2.0', 'requests': '2.19.1'}
+REFS = [f'pkg:pypi/{n}@{v}' for n, v in VENDORED.items()]
+VENDOR_BOM = {
+    '$schema': 'http://cyclonedx.org/schema/bom-1.4.schema.json', 'bomFormat': 'CycloneDX',
+    'specVersion': '1.4', 'version': 1,
+    'metadata': {'component': PIP, 'tools': [{'name': 'vendoring', 'version': '1.4.0'}]},
+    'components': [PIP, *[{'bom-ref': r, 'name': n, 'purl': r, 'type': 'library', 'version': v}
+                          for r, (n, v) in zip(REFS, VENDORED.items())]],
+    'dependencies': [{'ref': 'bom-ref:pip', 'dependsOn': REFS}, *[{'ref': r} for r in REFS]],
+}
+EGG = 'lib/demo.egg-info/PKG-INFO'
+WHEEL = 'lib/Jinja2-2.0.dist-info/METADATA'
+OWNED = {EGG: 'Name: demo\nVersion: 1.1\n', 'lib/demo.egg-info/requires.txt': 'demo',
+         WHEEL: 'Name: Jinja2\nVersion: 2.0\nLicense: MIT\n'}
+SUMS = ''.join(f'{"0" * 32}  {p}\n' for p in OWNED)
 CASES = {
     'rpm': ([rpm_layer()], True),
     'rocky': ([rpm_layer('Rocky Enterprise Software Foundation')], True),
@@ -263,6 +280,18 @@ CASES = {
             "Name: Demo_Pkg\nVersion: 1.0\nLicense: ISC\nLicense-File: COPYING\n"
             "Classifier: License :: OSI Approved :: MIT License\n"),
     }], True),
+    'python-dpkg': ([{**DEBIAN, **OWNED, 'var/lib/dpkg/info/libc6:arm64.md5sums': SUMS}], True),
+    'python-apk': ([{**ALPINE, 'lib/apk/db/installed': ALPINE['lib/apk/db/installed'].rstrip() +
+                    '\nF:lib/demo.egg-info\nR:PKG-INFO\nR:requires.txt\nF:lib/Jinja2-2.0.dist-info\nR:METADATA\n',
+                    **OWNED}], True),
+    'python-wheel-owner': ([{**DEBIAN, WHEEL: OWNED[WHEEL], 'var/lib/dpkg/info/apt.md5sums': SUMS}], True),
+    'python-wheel-upper': ([{**DEBIAN, 'var/lib/dpkg/info/apt.md5sums': SUMS}, {WHEEL: OWNED[WHEEL]}], True),
+    'python-unowned': ([{**DEBIAN, 'var/lib/dpkg/info/apt.md5sums': SUMS}, OWNED], False),
+    'python-third-party': ([{**DEBIAN, **OWNED, 'var/lib/dpkg/info/apt.md5sums': SUMS,
+                             'var/lib/dpkg/status': DEBIAN['var/lib/dpkg/status'].replace('Fixture <fixture@example.invalid>', 'GitHub')}], False),
+    'pip-bom': ([ALPINE, {PIP_BOM: json.dumps(VENDOR_BOM, sort_keys=True)}], True),
+    'pip-nested': ([ALPINE, {PIP_BOM: json.dumps({**VENDOR_BOM, 'dependencies': [
+        VENDOR_BOM['dependencies'][0], {'ref': REFS[0], 'dependsOn': [REFS[1]]}, {'ref': REFS[1]}]})}], False),
     "python-launcher": ([ALPINE, {
         "lib/pkg-1.dist-info/METADATA": "Name: pkg\nVersion: 1\n",
         "lib/pip/_vendor/distlib/t32.exe": b"MZ rdep-v0",
@@ -362,7 +391,7 @@ def bom(path):
     for c in b['components']:
         ident = c.get('purl') or f"{c['type']}:{c['name']}"
         if ident.startswith(('pkg:npm/', 'pkg:pypi/')):
-            ident += ':' + next(p['value'] for p in c['properties'] if p['name'] == 'aquasecurity:trivy:FilePath')
+            ident += ':' + next((p['value'] for p in c['properties'] if p['name'] == 'aquasecurity:trivy:FilePath'), '')
         key[c['bom-ref']] = ident
     edges = {d['ref']: d.get('dependsOn', []) for d in b['dependencies']}
     for c in b['components']:
@@ -456,6 +485,13 @@ def saved_python_and_go(tmp, inventory):
     python['properties'][-1]['value'] = 'lib/site-packages/example_lib-1.3.dist-info/METADATA'
     check([python], {purl: []}, False)
 
+    vendor = {'type': 'library', 'bom-ref': REFS[0], 'name': 'Jinja2', 'version': '2.0',
+              'purl': 'pkg:pypi/jinja2@2.0', 'properties': props(PkgType='python-pkg', PkgID='Jinja2@2.0', LayerDiffID='layer')}
+    check([vendor], {REFS[0]: []}, True)
+    check([vendor], {REFS[0]: [REFS[0]]}, False)
+    vendor['properties'][1]['value'] = 'another@2.0'
+    check([vendor], {REFS[0]: []}, False)
+
     app = '11111111-2222-4333-8444-555555555555'
     go = [{'type': 'application', 'bom-ref': app, 'name': 'bin/tool',
            'properties': props(Class='lang-pkgs', Type='gobinary')}]
@@ -517,6 +553,7 @@ def main():
             'oci-mixed': ('node', dict(oci=True, zstd=True)),
             'oci-python': ('python', dict(oci=True, zstd=True)),
             'oci-python-file': ('python-file', dict(oci=True)),
+            'oci-pip-bom': ('pip-bom', dict(oci=True, zstd=True)),
             'oci-rpm': ('rpm', dict(oci=True, zstd=True)),
             'oci-go': ('go', dict(oci=True, zstd=True)),
             'oci-go-layers': ('go-layers', dict(oci=True)),
@@ -550,6 +587,18 @@ def main():
                 urls = [c.get('purl') for c in components]
                 assert urls.count('pkg:golang/stdlib@v1.24.6') == len(apps)
                 assert urls.count('pkg:golang/example.org/lib@v1.0.0') == len(apps)
+            if case in ('python-dpkg', 'python-apk', 'python-third-party', 'python-unowned', 'pip-bom',
+                        'python-wheel-owner', 'python-wheel-upper'):
+                comps = json.loads((a / 'sbom.cdx.json').read_text())['components']
+                py = [c for c in comps if c.get('purl', '').startswith('pkg:pypi/')]
+                if case == 'pip-bom':
+                    assert sorted(c['bom-ref'] for c in py) == REFS
+                    assert all('hashes' not in c and not any(p['name'].endswith(':FilePath') for p in c['properties']) for c in py)
+                    assert any(f.get('package') == 'Jinja2' for f in report['findings'])
+                elif case == 'python-wheel-upper':
+                    assert [c['name'] for c in py] == ['Jinja2']
+                else:
+                    assert sorted(c['name'] for c in py) == ([] if native else ['Jinja2', 'demo'])
             if case == 'python':
                 components = bom(a / 'sbom.cdx.json')[0]
                 urls = sorted(c['purl'] for c in components if c.get('purl', '').startswith(('pkg:pypi/', 'pkg:npm/')))
@@ -594,7 +643,7 @@ def main():
                 vulns = [f for f in report['findings'] if f['scope'].startswith('image:') and f['package'] == 'openssl']
                 assert vulns and {f['installed_version'] for f in vulns} == {'3.1.0-r0'}
             if name in ('rocky', 'alma', 'alpine-virtual', 'go', 'go-shapes', 'node-shapes', 'node-build', 'python-moved-licence',
-                        'libraries', 'root-io', 'seal', 'go-local', 'go-symbol'):
+                        'libraries', 'root-io', 'seal', 'go-local', 'go-symbol', 'pip-bom'):
                 saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
                 saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=matched)
             if name in ('debian', 'alpine', 'node', 'rpm'):
