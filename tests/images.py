@@ -240,6 +240,7 @@ SUMS = ''.join(f'{"0" * 32}  {p}\n' for p in OWNED)
 EGG_PATH = 'lib/Jinja2-2.0-py3.7.egg'
 EGG_INFO = 'EGG-INFO/PKG-INFO'
 EGG_BYTES = b'Name: Jinja2\nVersion: 2.0\nLicense: MIT\n\nbody\n'
+GEMSPEC = 'Gem::Specification.new do |s|\n  s.name = "rack"\n  s.version = "2.0.0"\n  s.license = "MIT"\nend\n'
 
 
 def zipped_egg(extra=()):
@@ -319,6 +320,13 @@ CASES = {
         'lib/rust/Cargo.toml': '[dependencies]\nexample = "1.0"\n',
     }], True),
     'wheel-folded': ([ALPINE, {WHEEL: 'Name: Jinja2\nVersion: 2.0\nLicense: MIT\n OR ISC\n'}], False),
+    'wheel-beta': ([DEBIAN, {
+        'lib/Jinja2-2.0b1.dist-info/METADATA': 'Name: Jinja2\nVersion: 2.0b1\nLicense: MIT\n terms\n \x0c\nClassifier: License :: ISC\n',
+        'lib/requests-2.0rc0.dist-info/METADATA': 'Name: requests\nVersion: 2.0rc0\nLicense: MIT\n',
+        'lib/rack.gemspec': GEMSPEC,
+    }], True),
+    'gem-installed': ([ALPINE, {'lib/specifications/default/rack.gemspec': GEMSPEC}], False),
+    'gem-backup': ([ALPINE, {'lib/specifications/rack.gemspec.bak': GEMSPEC}], False),
     'cargo-lock': ([DEBIAN, {'lib/rust/Cargo.toml': '[package]\nname="app"\nversion="1.0.0"\n',
                              'lib/rust/Cargo.lock': 'version = 3\n[[package]]\nname = "app"\nversion = "1.0.0"\n'}], False),
     'pip-nested': ([ALPINE, {PIP_BOM: json.dumps({**VENDOR_BOM, 'dependencies': [
@@ -631,7 +639,9 @@ def main():
                     assert [c['name'] for c in py] == ['Jinja2']
                 else:
                     assert sorted(c['name'] for c in py) == ([] if native else ['Jinja2', 'demo'])
-            if case in ('eggs', 'pip-installed', 'wheel-post'):
+            if case in ('gem-installed', 'gem-backup'):
+                assert any(c.get('purl') == 'pkg:gem/rack@2.0.0' for c in bom(a / 'sbom.cdx.json')[0])
+            if case in ('eggs', 'pip-installed', 'wheel-post', 'wheel-beta'):
                 comps = json.loads((a / 'sbom.cdx.json').read_text())['components']
                 libs = [c for c in comps if c.get('purl', '').startswith('pkg:pypi/')]
                 jinja = [c for c in libs if c['name'] == 'Jinja2']
@@ -641,6 +651,11 @@ def main():
                     assert len(jinja) == 2 and all(c['hashes'][0]['content'] == hashlib.sha1(EGG_BYTES).hexdigest() for c in jinja)
                 elif case == 'pip-installed':
                     assert len(jinja) == 2 and paths == {WHEEL} and REFS[0] in {c['bom-ref'] for c in jinja}
+                elif case == 'wheel-beta':
+                    assert len(libs) == 2 and jinja[0]['version'] == '2.0b1' and 'licenses' not in jinja[0]
+                    assert not any(c['name'] == 'rack' for c in comps)
+                    assert any(f.get('package') == 'Jinja2' and f.get('installed_version') == '2.0b1'
+                               for f in report['findings'] if f['scope'].startswith('image:'))
                 else:
                     assert len(libs) == 1 and jinja[0]['version'] == '2.0.post1'
                     assert jinja[0]['licenses'] == [{'license': {'id': 'MIT'}}]
@@ -688,7 +703,8 @@ def main():
                 vulns = [f for f in report['findings'] if f['scope'].startswith('image:') and f['package'] == 'openssl']
                 assert vulns and {f['installed_version'] for f in vulns} == {'3.1.0-r0'}
             if name in ('rocky', 'alma', 'alpine-virtual', 'go', 'go-shapes', 'node-shapes', 'node-build', 'python-moved-licence',
-                        'libraries', 'root-io', 'seal', 'go-local', 'go-symbol', 'pip-bom', 'eggs', 'pip-installed', 'wheel-post'):
+                        'libraries', 'root-io', 'seal', 'go-local', 'go-symbol', 'pip-bom', 'eggs', 'pip-installed',
+                        'wheel-post', 'wheel-beta'):
                 saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
                 saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=matched)
             if name in ('debian', 'alpine', 'node', 'rpm'):

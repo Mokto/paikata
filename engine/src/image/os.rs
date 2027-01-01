@@ -188,7 +188,7 @@ fn foreign(path: &str) -> bool {
     ) || (path.contains("egg-info") && !path.contains(".egg-info"))
         || (path.ends_with("EGG-INFO/PKG-INFO") && !path.ends_with(".egg/EGG-INFO/PKG-INFO"))
         || path.contains("conda-meta/")
-        || path.ends_with(".gemspec")
+        || (path.contains(".gemspec") && path.split('/').any(|p| p == "specifications"))
         || path.ends_with(".deps.json")
         || lower.ends_with("packages.props")
         || matches!(ext.as_deref(), Some("jar" | "war" | "ear" | "par"))
@@ -1296,6 +1296,9 @@ mod tests {
 
     #[test]
     fn layers_follow_trivy_analyzers_and_decline_other_readers() {
+        assert!(!foreign("pre_commit/resources/template.gemspec"));
+        assert!(foreign("gems/specifications/default/lib.gemspec"));
+        assert!(foreign("gems/specifications/lib.gemspec.bak"));
         let status = b"Package: apt\nStatus: install ok installed\nVersion: 1:2.6.1-1\nSource: apt (2.6.0)\nDepends: libc6 (>= 2), gpgv | x\nMaintainer: A <a@example.invalid>\n\nPackage: libc6\nStatus: deinstall ok config-files\nVersion: 2.36\n\nPackage: gpgv\nStatus: install ok installed\nVersion: 2.2\nMaintainer: support@docker.com\n";
         let copyright = b"License: GPL-2+\n\nLicense: BSD-3-clause or MIT\n";
         let result = layer(&[

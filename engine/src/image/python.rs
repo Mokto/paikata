@@ -149,10 +149,11 @@ pub(super) fn matches(path: &str, name: &str, version: &str) -> bool {
     let Some((dist, v)) = stem.rsplit('/').next().and_then(|p| p.rsplit_once('-')) else {
         return false;
     };
-    let release = match version.split_once(".post") {
-        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
-        _ => version,
-    };
+    let release = [".post", "a", "b", "rc"]
+        .iter()
+        .find_map(|tag| version.split_once(tag))
+        .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(version, |(base, _)| base);
     v == version
         && numeric(release)
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -181,6 +182,12 @@ pub(super) fn metadata(path: &str, bytes: &[u8]) -> Option<(Package, Option<Stri
             break;
         }
         if in_license && line.starts_with([' ', '\t']) {
+            if line.contains('\x0c') {
+                // Go's ReadMIMEHeader returns only the fields before this malformed logical line.
+                license = None;
+                folded = false;
+                break;
+            }
             if line.bytes().any(|b| b.is_ascii_control() && b != b'\t') {
                 return None;
             }
@@ -290,7 +297,7 @@ fn egg_reader_bounds_metadata_and_checks_the_member() {
 
 #[test]
 fn installed_releases_match_the_metadata_path() {
-    for suffix in ["1.0.post0", "1.0.post12"] {
+    for suffix in ["1.0.post0", "1.0.post12", "1.0a2", "0.48b0", "1.0rc1"] {
         let stem = format!("lib/demo_pkg-{suffix}");
         for path in [
             ".dist-info/METADATA",
@@ -300,7 +307,15 @@ fn installed_releases_match_the_metadata_path() {
             assert!(matches(&format!("{stem}{path}"), "Demo-Pkg", suffix));
         }
     }
-    for v in ["1.post", "1.post0.1", "1..post1", "1.0rc1", "1.post1.post2"] {
+    for v in [
+        "1.post",
+        "1.post0.1",
+        "1..post1",
+        "1.0rc",
+        "1.0beta0",
+        "1.0b1.post1",
+        "1.post1.post2",
+    ] {
         assert!(!matches(&format!("demo-{v}.dist-info/METADATA"), "demo", v));
     }
 }
@@ -363,6 +378,22 @@ fn wheel_headers_are_not_dependency_or_directory_inference() {
     ))
     .unwrap();
     assert_eq!(classified.0.licenses, ["MIT", "BSD-3-Clause"]);
+    let broken = "License: MIT\r\n folded\r\n \x0c\r\nClassifier: License :: ISC\r\n";
+    assert!(parse(broken).unwrap().0.licenses.is_empty());
+    assert_eq!(
+        parse(&format!("License-Expression: MIT\n{broken}"))
+            .unwrap()
+            .0
+            .licenses,
+        ["MIT"]
+    );
+    assert!(
+        metadata(
+            path,
+            format!("{broken}Name: demo_pkg\nVersion: 1.0").as_bytes()
+        )
+        .is_none()
+    );
     let overlap = parse("Classifier: License :: A :: :: MIT").unwrap();
     assert_eq!(overlap.0.licenses, [":: MIT"]);
     for invalid in [

@@ -2014,8 +2014,9 @@ dependencies from declared ranges.
 
 The [Python reader](engine/src/image/python.rs) reads regular
 `*.dist-info/METADATA` files and Python eggs. It requires `Name` and a
-numeric, dot-separated `Version` with an optional `.postN` suffix that agree
-with the distribution name and version in the path. The component keeps
+numeric, dot-separated `Version` that agree with the distribution name and
+version in the path. A single `aN`, `bN`, `rcN` or `.postN` suffix is
+allowed, where `N` is one or more digits. The component keeps
 the original name. Its PyPI URL uses lowercase letters and replaces underscores
 with hyphens. `Requires-Dist` is not evidence of installation.
 For licences, `License-Expression` takes precedence over licence classifiers,
@@ -2023,7 +2024,10 @@ then `License`. If only `License-File` supplies evidence, Trivy looks for that
 file name directly beside `METADATA`. Newer wheels keep it under `licenses/`,
 where Trivy doesn't find it, so the package has no licence. If the file is
 beside `METADATA`, Trivy reads the inventory instead. A folded `License`
-field is safe to skip only if a higher-priority field supplies the licence.
+field needs a higher-priority field to supply the licence. If a continuation
+contains a form feed, Trivy's MIME parser stops before the whole `License`
+field. Paikata keeps only the preceding headers, which must already include
+the name and version. The hash still covers the full file.
 Other folded headers, duplicate identity fields and unsupported versions
 require Trivy unless the OS package manager owns the file.
 
@@ -2060,7 +2064,9 @@ with the same URL or a nested graph still require Trivy.
 Like Trivy 0.77.0, the archive reader does not import wheel SBOMs under
 `.dist-info/sboms/` as independent inventories or infer installed packages
 from `Cargo.toml` alone. Other embedded SBOMs and `Cargo.lock` still go to
-Trivy. See the [pip comparisons](tests/small-jobs.md#os-owned-python-metadata-and-pip-inventories)
+Trivy. Ruby gemspecs under `specifications/` require Trivy even with a
+trailing suffix such as `.gemspec.bak`. A template outside that directory
+is not an installed gem. See the [pip comparisons](tests/small-jobs.md#os-owned-python-metadata-and-pip-inventories)
 and [egg and wheel comparisons](tests/small-jobs.md#python-eggs-and-wheel-metadata).
 
 The [Go reader](engine/src/image/go.rs) accepts little-endian 64-bit x86 and
@@ -2234,7 +2240,7 @@ order: Go binaries by path, then Node.js, then Python.
   the image root with no outgoing edges. Each needs a matching package URL,
   file hash and distinct install path. Node.js requires a matching package ID,
   version and `package.json` path. Python requires a matching wheel or egg
-  path and a supported release or post-release. The report keeps the component's name
+  path and a supported release, prerelease or post-release. The report keeps the component's name
   and each installation, sorting by name, version string and
   install path under `Node.js` or `Python` after `OS Packages`.
 - Bundled `python-pkg` leaves without an install path must have a matching
