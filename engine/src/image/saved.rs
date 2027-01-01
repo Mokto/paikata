@@ -291,16 +291,24 @@ fn go_module(c: &Value) -> Option<Library<'_>> {
         Some(_) => text(c, "version")?,
         None => "",
     };
-    let url = text(c, "purl")?;
     let id = text(c, "bom-ref")?;
+    let local = super::go::local(name).is_some();
     if c["type"] != "library"
         || props.remove("PkgType")? != "gobinary"
         || !super::go::valid(name, version)
         || props.remove("PkgID")? != super::go::id(name, version)
-        || url != encode::library_purl("gobinary", name, version)
-        || (id != url && !uuid_ref(id))
     {
         return None;
+    }
+    if local {
+        if !uuid_ref(id) || c.as_object()?.len() != 4 {
+            return None;
+        }
+    } else {
+        let url = text(c, "purl")?;
+        if url != encode::library_purl("gobinary", name, version) || (id != url && !uuid_ref(id)) {
+            return None;
+        }
     }
     let hashed = c.get("hashes").is_some();
     if hashed {
@@ -316,7 +324,8 @@ fn go_module(c: &Value) -> Option<Library<'_>> {
     props.remove("LayerDigest");
     if !props.is_empty()
         || c.as_object()?.len()
-            != 5 + usize::from(!version.is_empty())
+            != 4 + usize::from(!local)
+                + usize::from(!version.is_empty())
                 + usize::from(hashed)
                 + usize::from(c.get("licenses").is_some())
     {
@@ -448,7 +457,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
             }
             continue;
         }
-        if text(c, "purl")?.starts_with("pkg:golang/") {
+        if c.get("purl").is_none() || text(c, "purl")?.starts_with("pkg:golang/") {
             if modules.insert(id, go_module(c)?).is_some() {
                 return None;
             }
@@ -476,8 +485,13 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
             .collect::<Option<Vec<_>>>()?;
         let mut libs = Vec::new();
         while let Some(id) = stack.pop() {
-            libs.push(modules.remove(id)?);
-            for child in edges.remove(id)?.iter().rev() {
+            let module = modules.remove(id)?;
+            let children = edges.remove(id)?;
+            if super::go::local(&module.name).is_some() && !children.is_empty() {
+                return None;
+            }
+            libs.push(module);
+            for child in children.iter().rev() {
                 stack.push(child.as_str()?);
             }
         }

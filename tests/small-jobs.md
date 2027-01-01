@@ -7303,6 +7303,95 @@ Even the unchanged Fedora control varied substantially. These runs show a
 lower largest-process RSS for the native checks, not a reliable latency
 improvement on full distribution archives.
 
+## Local Go modules and ELF symbols
+
+**Held-out images.** We pinned 16 more public Linux arm64 images, including
+other versions of several development images. We froze the reader before
+running them. With fresh layer caches the number of archives that needed
+`trivy image` fell from **9 to 4**, and checks that invoked Trivy from
+**78 to 28**. All 192 checks matched main (`2ce6a28`) and forced Trivy 0.77.0
+on exit status and byte-for-byte JSON and SARIF. The normalized CycloneDX
+components and edges matched for every archive. As in the previous panel,
+we compared two archive scans per image, six `sbom` and four `deployed`
+checks, using inventories from both producers. All but Drone Runner reported
+an incomplete `eol` scope. We repeated the panel after the OSV runtime change
+in [#311](https://github.com/Mokto/paikata/pull/311).
+
+| Held-out images | Archive needs Trivy | Saved rechecks need Trivy |
+| --- | --- | --- |
+| `docker:27-cli`, `docker:24-dind` | yes → no | no → no |
+| `hashicorp/vault:1.17`, `hashicorp/consul:1.20`, `grafana/promtail:2.9.4` | yes → no | yes → no |
+| `grafana/loki:3.2.0` | yes → yes | yes → no |
+| `golang:1.23-alpine` | yes → yes | no → no |
+| `python:3.14-slim`, `drone/drone-runner-docker:1` | yes → yes | yes → yes |
+| `traefik:v3.3`, `caddy:2.8-alpine`, `telegraf:1.31-alpine`, `registry:3`, `python:3.12-alpine`, `node:21-alpine`, `gitea/gitea:1.22-rootless` | no → no | no → no |
+
+**Costs.** Ten alternating pairs per command and image, fresh offline CLI
+processes on the same tmpfs in a Linux arm64 container with two CPUs and
+6 GiB. We removed Trivy's layer cache before each run, not the advisory
+snapshot or the OS file cache. Host load fell from 12 to 9. Savings are
+medians of paired differences. CPU includes children. RSS is the largest
+process peak, not the container peak. All five images below lacked `eol`
+results: these are not complete-scan, warm-worker or production timings.
+
+| Held-out archive newly read without Trivy | Median wall ms before → after | Wall saved ms | CPU saved ms | Peak RSS saved MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Docker 27 CLI | 786 → 384 | 407 | 859 | 203 |
+| Docker 24 DinD | 1573 → 671 | 908 | 1516 | 192 |
+| Vault 1.17 | 1844 → 535 | 1302 | 1430 | 234 |
+| Consul 1.20 | 763 → 318 | 454 | 681 | 118 |
+| Promtail 2.9.4 | 1036 → 482 | 559 | 1073 | 155 |
+
+Each was faster in 10 of 10 pairs. On the other 11 held-out archives,
+paired wall differences ranged from 9 ms slower (Gitea) to 11 ms faster
+(Python 3.14). Drone Runner, the only complete scan, was 6 ms slower and
+still needed Trivy. For the four images that no longer run `trivy sbom`
+on saved inventories, `sbom` and `deployed` saved 45–69 ms wall, 54–86 ms
+CPU and 88–95 MiB peak RSS across eight cases, each faster in all ten pairs.
+Those checks also lacked `eol` results. Reports matched in every pair.
+
+**Layer cache control.** The first comparison reused Trivy's layer cache
+between archives. On Consul 1.20, with and without `--ignore-unfixed`, the
+reports matched but the inventory differed from main. Docker 27 CLI and
+Consul share the same uncompressed layer (`sha256:a16e9872…`) with different
+compressed blobs. Replaying in that order on `2ce6a28` showed that Trivy
+reused Docker's `LayerDigest` (`sha256:6e771e1569…`) for 15 components instead
+of Consul's `sha256:99cf8ab899…`. No other field or edge differed. With a
+fresh layer cache, main, forced Trivy and the new reader all agreed. The
+Rust reader takes the digest from the archive and keeps no layer cache.
+
+**Development images.** All 432 checks on the two earlier panels (36 images)
+matched both references. Checks invoking Trivy fell from 90 to 40. On the
+most recent panel, four of the seven archives that still needed `trivy image`
+after [#312](https://github.com/Mokto/paikata/pull/312) now run without it:
+
+- Loki 2.9.0 replaces a Go dependency with `./pkg/push`. Consul 1.17 has five
+  local replacements. Trivy assigns them UUIDs but no package URLs. The Rust
+  reader preserves their edges without treating the paths as installed versions.
+- Consul also has two copies of the same 32-byte gzip blob. Both inflate to
+  1,024 zero bytes. Counting only one would understate the size Trivy reports.
+  The Docker fixture changes one gzip header without changing the expanded
+  bytes and checks that Rust declines the conflicting copies.
+- Docker 25 CLI has section names outside the streaming reader's window. Its
+  Compose plugin stores the main version in an ELF symbol. Drone 2 has a late
+  section table and no version symbol, so its pseudo-version survives. All
+  these executables already fit in the layer decoder's buffer. Reading them
+  there avoids retaining a second copy or writing executables to disk.
+
+Python 3.13 Alpine still requires Trivy for pip's bundled CycloneDX file.
+Uptime Kuma 1 and pgAdmin 8 contain Python egg metadata whose ownership the
+reader cannot establish. Of two earlier fallbacks, Vault now runs without
+Trivy and Grafana still needs it for extraction: the streamed executable's
+section names and version bytes have already passed. Rust can recheck both
+saved inventories.
+
+**Synthetic checks.** All 40 generated archives (480 Go executables with
+randomized build records, linker flags, ELF layouts, symbol names, values
+and local replacement paths) matched both references. All avoided
+`trivy image`; 28 still called `trivy sbom`. The [image fixtures](images.py)
+also check out-of-bounds symbols, a streamed symbol whose value has already
+passed, and local modules with unexpected fields or multiple incoming edges.
+
 ## Package files in real image archives
 
 After [native advisory matching](#language-packages-in-images), 14 of 16

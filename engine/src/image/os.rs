@@ -524,11 +524,22 @@ fn copyright(data: &[u8]) -> Option<Vec<String>> {
 }
 
 fn binary_stream(
-    r: &mut dyn Read,
+    r: &mut dyn std::io::BufRead,
     size: u64,
     window: &mut [u8],
     budget: &mut usize,
 ) -> Option<Vec<Package>> {
+    let data = r.fill_buf().ok()?;
+    if data.len() as u64 == size {
+        let marker = memchr::memmem::find(data, go::MAGIC);
+        if rust_binary(&data[..marker.unwrap_or(data.len())]) {
+            return None;
+        }
+        return match marker {
+            Some(offset) => go::buffered(data, offset as u64, budget),
+            None => Some(Vec::new()),
+        };
+    }
     let mut head = [0; 4096];
     let (mut kept, mut total) = (0, 0usize);
     // Older Go linkers write the section names before the build record.

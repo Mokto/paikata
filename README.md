@@ -2035,20 +2035,24 @@ Arm ELF executables with inline Go build information. It verifies that the
 binary is an application named by its path. Its main module links to the
 standard library and all listed dependencies, or the application links to
 them directly if the record names no main module. Replaced modules use the
-replacement's path and version. Build information does not
-establish which dependencies were direct. Module checksums come from `h1:`
-records, not the executable. Each module keeps its own layer of origin.
+replacement's path and version. A local replacement such as `./api` or
+`../pkg/push` stays in the graph without a version or package URL. Paikata
+never opens that path. Build information does not establish which dependencies
+were direct. Module checksums come from `h1:` records, not the executable.
+Each module keeps its own layer of origin.
 
 If the main module has no version or a pseudo-version, Rust looks for one in
-the recorded `-ldflags`, with Trivy's parsing and priorities. Trivy then
-tries the symbol table. Rust only checks that no symbol could supply a
-version, and leaves the image to Trivy if one could.
+the recorded `-ldflags`, with Trivy's parsing and priorities. If that fails
+and the layer buffer already holds the whole file, Rust checks the ELF symbol
+table for a single valid version in a `.version.str` or `.ver.str` symbol.
+Multiple candidates, compressed symbol tables and unsupported layouts go to
+Trivy. Rust reads at most 1,048,576 symbols and searches at most 64 MiB of
+symbol names, counting repeated reads.
 
-Rust streams each executable once, retaining the first 4 KiB for ELF headers,
-the section names and build record, and up to 64 KiB before a section table at
-the end of the file. Section names elsewhere before that table, replacements
-with local paths, escaped linker flags and ambiguous module identities
-require Trivy.
+For larger files Rust streams the executable once, retaining the first 4 KiB
+for ELF headers, the section names and build record, and up to 64 KiB before
+a section table at the end of the file. If it needs earlier bytes to check a
+symbol or section, it leaves the image to Trivy instead of buffering the file.
 
 Each manifest or Go build information section is limited to 1 MiB. The
 language readers share a 16 MiB archive budget with the RPM database and
@@ -2060,10 +2064,16 @@ files such as pip's bundled Windows launchers for Go and Rust build information
 even without a Unix execute bit. It never runs those files. See
 [Node.js](tests/small-jobs.md#installed-nodejs-packages-in-image-archives),
 [Python](tests/small-jobs.md#installed-python-packages-in-image-archives)
-and [Go archive checks](tests/small-jobs.md#go-binaries-in-image-archives).
+and [Go archive checks](tests/small-jobs.md#go-binaries-in-image-archives),
+including [local modules and ELF symbols](tests/small-jobs.md#local-go-modules-and-elf-symbols).
 
 For a `docker save` tar, `manifest.json` takes precedence even if the tar also
-contains an OCI index. For an OCI-only tar, Paikata follows one image through
+contains an OCI index. Repeated layers normally require Trivy. Docker archives
+can repeat a gzip blob that expands to exactly two zero blocks if the blob
+and uncompressed digests match and any duplicate copies are byte-identical.
+Each occurrence counts toward the image size and layer limits.
+
+For an OCI-only tar, Paikata follows one image through
 up to four single-entry indexes, starting at `index.json` in an OCI 1.0.0
 layout. It checks descriptor sizes and SHA-256 digests for the referenced
 indexes, manifest, config and layer blobs. It does not interpret annotations
@@ -2079,7 +2089,7 @@ change the blob digest without changing Trivy's cache key.
 
 For archives and [native registry pulls](#registry-images), the `image` fallback
 metric records why Rust handed inventory generation to Trivy, not whether
-`trivy sbom` ran. Examples include duplicate outer file names, other
+`trivy sbom` ran. Examples include conflicting outer file names, other
 distributions, files another analyzer would read (unsupported `package.json`
 or Python metadata, Java archives, SBOM files, unsupported RPM databases),
 unsupported Go binaries, Rust build information, Ubuntu ESM status,
@@ -2197,8 +2207,9 @@ order: Go binaries by path, then Node.js, then Python.
   at least one module. The saved graph assigns each module to its binary. Licence
   rows use that binary's path as the target and sort by module name and
   version string. Missing, cyclic, shared or unowned module references keep
-  the whole check on Trivy. A module without a licence declaration contributes
-  no licence row.
+  the whole check on Trivy. Local modules without a package URL must be leaves
+  with a matching package ID, a UUID reference and no version, hash or licence.
+  They contribute no advisory or licence rows.
 
 No manifest or binary is opened. Unsupported ecosystems, ambiguous metadata,
 unsupported expressions and repeated licence choices within a package also

@@ -123,7 +123,7 @@ fn record<'a>(
     sections: &[Section],
     offset: u64,
     size: u64,
-    pieces: &'a Pieces,
+    get: impl Fn(u64, u64) -> Option<&'a [u8]>,
 ) -> Option<&'a [u8]> {
     if !head.starts_with(b"\x7fELF\x02\x01\x01")
         || !matches!(u16_at(head, 16)?, 2 | 3)
@@ -146,7 +146,7 @@ fn record<'a>(
     if kind(strings) != 3 || compressed(strings)? || range.end - range.start > NAMES {
         return None;
     }
-    let names = pieces.get(range.start, range.end - range.start)?;
+    let names = get(range.start, range.end - range.start)?;
     if names.first()? != &0 || names.last()? != &0 {
         return None;
     }
@@ -198,7 +198,7 @@ fn record<'a>(
         }
     }
     mapped.then_some(())?;
-    pieces.get(offset, len)
+    get(offset, len)
 }
 
 fn string<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -232,9 +232,15 @@ fn pseudo(version: &str) -> bool {
     version.matches('-').count() >= 2 && semver(version) && PSEUDO.is_match(version)
 }
 
+pub(super) fn local(name: &str) -> Option<&str> {
+    name.strip_prefix("./").or_else(|| name.strip_prefix("../"))
+}
+
 /// A main module's version can be empty or miss its `v` when it comes from linker flags.
 pub(super) fn valid(name: &str, version: &str) -> bool {
-    super::relative(name)
+    let path = local(name);
+    (path.is_none() || version.is_empty())
+        && super::relative(path.unwrap_or(name))
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-/~".contains(&b))
@@ -457,7 +463,11 @@ fn modules(record: &[u8], budget: &mut usize) -> Option<Modules> {
             "mod" => main.replace(entry?).is_none().then_some(())?,
             "dep" => {
                 *budget = budget.checked_sub(1024)?;
-                deps.push(entry?);
+                let dep = entry?;
+                if dep[0].is_empty() {
+                    return None;
+                }
+                deps.push(dep);
             }
             "=>" if replaceable && fields.len() == 3 => *deps.last_mut()? = entry?,
             "build" => {
@@ -489,11 +499,16 @@ fn modules(record: &[u8], budget: &mut usize) -> Option<Modules> {
                 version = linked;
             }
         }
+        if local(name).is_some() {
+            return None;
+        }
         packages.push(module(name, &version, sum)?);
     }
     packages.push(module("stdlib", &format!("v{go}"), "").filter(|p| semver(&p.version))?);
     for [name, version, sum] in deps {
-        // Trivy gives local replacements such as `./api` no package URL, so they decline.
+        if local(name).is_some() && !sum.is_empty() {
+            return None;
+        }
         let version = known(version);
         let pkg = module(name, version, sum)?;
         if !version.is_empty() && !semver(version) {
@@ -506,6 +521,87 @@ fn modules(record: &[u8], budget: &mut usize) -> Option<Modules> {
         .iter()
         .all(|p| seen.insert(p.name.to_ascii_lowercase()))
         .then_some(Modules { packages, symbols })
+}
+
+fn symbols(sections: &[Section]) -> Option<Option<Range<u64>>> {
+    let Some(s) = sections.iter().find(|s| kind(s) == 2) else {
+        return Some(None);
+    };
+    let link = u32::from_le_bytes(s[40..44].try_into().ok()?) as usize;
+    let strings = sections.get(link)?;
+    if link == 0 || kind(strings) != 3 || compressed(s)? || compressed(strings)? {
+        return None;
+    }
+    Some(Some(span(strings)?))
+}
+
+// A symbol's value can precede both the build record and its name. Only borrow
+// it when the layer decoder already holds the whole file.
+pub(super) fn buffered(data: &[u8], offset: u64, budget: &mut usize) -> Option<Vec<Package>> {
+    let get = |at: u64, len: u64| {
+        data.get(usize::try_from(at).ok()?..)?
+            .get(..usize::try_from(len).ok()?)
+    };
+    let slice = |r: Range<u64>| get(r.start, r.end - r.start);
+    let sections = sections(slice(table(data)?)?);
+    let mut found = modules(
+        record(data, &sections, offset, data.len() as u64, get)?,
+        budget,
+    )?;
+    if found.symbols
+        && let Some(strings) = symbols(&sections)?
+    {
+        let strings = slice(strings)?;
+        let symtab = sections.iter().find(|s| kind(s) == 2)?;
+        let table = slice(span(symtab)?)?;
+        let (entries, rest) = table.as_chunks::<24>();
+        if !rest.is_empty() || entries.len() > 1 << 20 {
+            return None;
+        }
+        // Names can overlap or repeat. Bound the total bytes searched, not just the table size.
+        let mut remaining = strings.len().saturating_mul(4).min(64 << 20);
+        let mut version = None;
+        for entry in entries.get(1..)? {
+            let size = u64_at(entry, 16)?;
+            if size == 0 {
+                continue;
+            }
+            let at = u32::from_le_bytes(entry[..4].try_into().ok()?) as usize;
+            let name = strings.get(at..)?;
+            let len = memchr::memchr(0, &name[..name.len().min(remaining)])?;
+            remaining -= len + 1;
+            let Some(key) = name[..len].strip_suffix(b".str") else {
+                continue;
+            };
+            if !key.is_ascii() {
+                return None;
+            }
+            let Some((_, suffix)) = std::str::from_utf8(key).ok()?.rsplit_once('.') else {
+                continue;
+            };
+            if !suffix.eq_ignore_ascii_case("version") && !suffix.eq_ignore_ascii_case("ver") {
+                continue;
+            }
+            let section = sections.get(u16_at(entry, 6)?)?;
+            if kind(section) != 1 || compressed(section)? || size > 128 {
+                return None;
+            }
+            let pos = u64_at(entry, 8)?.checked_sub(u64_at(section, 16)?)?;
+            let bytes = slice(span(section)?)?
+                .get(usize::try_from(pos).ok()?..)?
+                .get(..size as usize)?;
+            let value = std::str::from_utf8(bytes).ok()?.trim_end_matches('\0');
+            if (semver(value) || semver(&format!("v{value}"))) && version.replace(value).is_some() {
+                return None;
+            }
+        }
+        if let Some(value) = version {
+            let main = found.packages.first_mut()?;
+            main.version = value.to_owned();
+            main.id = id(&main.name, value);
+        }
+    }
+    Some(found.packages)
 }
 
 /// Reads an executable of `size` bytes from its first build record on. `before` holds the
@@ -522,17 +618,6 @@ pub(super) fn read(
     let mut pieces = Pieces(vec![(0, head.to_vec()), before]);
     let table = table(head)?;
     let len = table.end - table.start;
-    let symbols = |sections: &[Section]| -> Option<Option<Range<u64>>> {
-        let Some(s) = sections.iter().find(|s| kind(s) == 2) else {
-            return Some(None);
-        };
-        let link = u32::from_le_bytes(s[40..44].try_into().ok()?) as usize;
-        let strings = sections.get(link)?;
-        if compressed(s)? || compressed(strings)? {
-            return None;
-        }
-        Some(Some(span(strings)?))
-    };
     if table.end > size || len == 0 {
         return None;
     }
@@ -569,7 +654,7 @@ pub(super) fn read(
         if missing && !first {
             pieces.0.push(tail.piece(names)?);
         }
-        record(head, &sections, offset, size, &pieces)?;
+        record(head, &sections, offset, size, |at, len| pieces.get(at, len))?;
         return Some(found.packages);
     }
     // External linkers put the section table last, with its names just before it.
@@ -582,7 +667,10 @@ pub(super) fn read(
         pieces.0.push(tail.piece(last..table.end)?);
     }
     let sections = sections(pieces.get(table.start, len)?);
-    let found = modules(record(head, &sections, offset, size, &pieces)?, budget)?;
+    let found = modules(
+        record(head, &sections, offset, size, |at, len| pieces.get(at, len))?,
+        budget,
+    )?;
     if found.symbols && symbols(&sections)?.is_some() {
         return None;
     }
@@ -668,8 +756,15 @@ fn records_follow_trivys_module_versions() {
         devel("build\t-ldflags=\"-s -w -X \\\"main.Version=1.2.3\\\"\"\n"),
         ("a.org/a@v1.2.3".into(), false)
     );
+    for path in ["./a", "../pkg/a"] {
+        let record = format!("dep\ta.org/a\tv1.0.0\n=>\t{path}\t(devel)\t\n");
+        assert_eq!(ids("go1.20", &record).0, ["stdlib@v1.20", path]);
+    }
     for bad in [
-        "dep\ta.org/a\tv1.0.0\n=>\t./a\t(devel)\t\n",
+        "dep\t\tDevel\n=>\t./a\t(devel)\t\n",
+        "dep\ta.org/a\tv1.0.0\n=>\t./a\tv1.0.0\t\n",
+        "dep\ta.org/a\tv1.0.0\n=>\t./a/../b\t(devel)\t\n",
+        "mod\t./a\t(devel)\t\n",
         "dep\ta.org/a\tv1.0.0\ndep\ta.org/A\tv1.0.1\n",
         "=>\tb.org/b\tv1.0.0\t\n",
         "mod\ta.org/a\tv1.0.0\t\n=>\tb.org/b\tv1.0.0\t\n",

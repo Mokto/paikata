@@ -3,6 +3,7 @@
 
 Run inside the scanner image with prewarmed databases and a writable TRIVY_CACHE_DIR.
 """
+import gzip
 import hashlib
 import io
 import json
@@ -17,17 +18,17 @@ import tempfile
 from pathlib import Path
 
 
-def tar(files):
+def tar(files, extra=()):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as t:
-        for name, (data, mode) in sorted(files.items()):
+        for name, (data, mode) in sorted(files.items()) + list(extra):
             info = tarfile.TarInfo(name)
             info.size, info.mode, info.mtime = len(data), mode, 0
             t.addfile(info, io.BytesIO(data))
     return buf.getvalue()
 
 
-def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False):
+def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False, repeat_empty=False):
     blobs, diff_ids, descriptors = {}, [], []
 
     def add(data, kind):
@@ -35,21 +36,26 @@ def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False):
         blobs['blobs/sha256/' + digest] = data
         return {'digest': 'sha256:' + digest, 'size': len(data), 'mediaType': 'application/vnd.oci.image.' + kind}
 
+    if repeat_empty:
+        layers = [*layers, {}, {}]
     for files in layers:
         files = {k: (v.encode() if isinstance(v, str) else v, 0o644) if not isinstance(v, tuple) else v
                  for k, v in files.items()}
-        raw = tar(files)
+        raw = tar(files) if files else bytes(1024)
         diff_ids.append("sha256:" + hashlib.sha256(raw).hexdigest())
+        if repeat_empty:
+            raw = gzip.compress(raw, mtime=0)
         if zstd:
             # One single-segment Zstandard frame containing a final raw block (RFC 8878).
             size = (len(raw) - 256).to_bytes(2, 'little')
             block = (len(raw) << 3 | 1).to_bytes(3, 'little')
             raw = b'\x28\xb5\x2f\xfd\x60' + size + block + raw
-        descriptors.append(add(raw, 'layer.v1.tar+zstd' if zstd else 'layer.v1.tar'))
+        codec = '+zstd' if zstd else '+gzip' if repeat_empty else ''
+        descriptors.append(add(raw, 'layer.v1.tar' + codec))
     config = json.dumps({"architecture": "arm64", "os": "linux",
                          "config": {"Labels": labels or {}},
                          "rootfs": {"type": "layers", "diff_ids": diff_ids}}).encode()
-    layer_names = list(blobs)
+    layer_names = ['blobs/' + d['digest'].replace(':', '/') for d in descriptors]
     cfg = add(config, 'config.v1+json')
     manifest = json.dumps({'schemaVersion': 2, 'config': cfg, 'layers': descriptors}).encode()
     desc = add(manifest, 'manifest.v1+json')
@@ -61,12 +67,13 @@ def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False):
     if not oci:
         blobs['manifest.json'] = json.dumps([{'Config': 'blobs/' + cfg['digest'].replace(':', '/'),
                                              'RepoTags': ['fixture:1'], 'Layers': layer_names}]).encode()
-    Path(path).write_bytes(tar({k: (v, 0o444) for k, v in blobs.items()}))
+    extra = [(layer_names[-1], (blobs[layer_names[-1]], 0o444))] if repeat_empty else []
+    Path(path).write_bytes(tar({k: (v, 0o444) for k, v in blobs.items()}, extra))
     return blobs
 
 
 def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', go='go1.24.6', kind=2,
-              text=None, layout='', symbol=None):
+              text=None, layout='', symbol=None, symbol_offset=0):
     def string(data):
         n = len(data)
         return (bytes([n]) if n < 128 else bytes([n % 128 + 128, n >> 7])) + data
@@ -86,7 +93,7 @@ def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', g
     text_at, early, offset = 8192, 12288, 16384
     after = offset + len(record)
     symbols = b'\0' + (symbol or 'main.other').encode() + b'\0'
-    symtab = bytes(24) + struct.pack('<IBBHQQ', 1, 1, 0, 5, text_at, len(value))
+    symtab = bytes(24) + struct.pack('<IBBHQQ', 1, 1, 0, 5, text_at + symbol_offset, len(value))
     parts = {offset: record, text_at: value}
     if symbol:
         parts[after] = symtab
@@ -326,9 +333,20 @@ CASES = {
         "bin/unlinked": (go_binary(text=go_module(
             'v0.0.0-20240101000000-abcdefabcdef', 'build\t-ldflags="-X main.a=1 -X main.version=dev"')), 0o755),
     }], True),
-    "go-symbol": ([ALPINE, {"bin/app": (go_binary('(devel)', symbol='main.version.str'), 0o755)}], False),
+    "go-symbol": ([ALPINE, {
+        "bin/app": (go_binary('(devel)', symbol='main.version.str'), 0o755),
+        "bin/end": (go_binary('(devel)', layout='end', symbol='example.org/tool.Ver.str'), 0o755),
+        "bin/trimmed": (go_binary('(devel)', layout='end', symbol='main.other.str'), 0o755),
+    }], True),
+    "go-bad-symbol": ([ALPINE, {
+        "bin/app": (go_binary('(devel)', symbol='main.version.str', symbol_offset=1), 0o755),
+    }], False),
+    "go-streamed-symbol": ([ALPINE, {
+        "bin/app": (go_binary('(devel)', layout='late', symbol='main.version.str'), 0o755),
+    }], False),
     "go-local": ([ALPINE, {"bin/app": (go_binary(text=go_module(
-        'v1.0.0', 'dep\texample.org/api\tv1.0.0', '=>\t./api\t(devel)\t')), 0o755)}], False),
+        'v1.0.0', 'dep\texample.org/api\tv1.0.0', '=>\t./api\t(devel)\t',
+        'dep\texample.org/push\tv1.0.0', '=>\t../pkg/push\t(devel)\t')), 0o755)}], True),
     "go-unmapped": ([ALPINE, {"bin/app": (go_binary().replace(b".go.buildinfo", b".xx.buildinfo"), 0o755)}], False),
 }
 
@@ -451,6 +469,14 @@ def saved_python_and_go(tmp, inventory):
     edges = {app: [main], main: [dep], dep: []}
     rows = check(go, edges, True)
     assert [r['package'] for r in rows if r['file'] == 'bin/tool'] == ['example.org/dependency', 'example.org/tool']
+    local = '11111111-2222-4333-8444-666666666666'
+    leaf = {'type': 'library', 'bom-ref': local, 'name': './api',
+            'properties': props(PkgType='gobinary', PkgID='./api', LayerDiffID='layer')}
+    graph = {**edges, main: [dep, local], local: []}
+    assert check([*go, leaf], graph, True) == rows
+    for extra in ({'version': 'v1.0.0'}, {'licenses': [{'license': {'id': 'MIT'}}]}):
+        check([*go, {**leaf, **extra}], graph, False)
+    check([*go, leaf], {**graph, dep: [local]}, False)
     edges[dep].append(main)
     check(go, edges, False)
 
@@ -484,6 +510,7 @@ def main():
         cases = {k: (k, {}) for k in CASES}
         cases.update({
             'docker-zstd': ('debian', dict(zstd=True)),
+            'docker-empty-layers': ('go-local', dict(repeat_empty=True)),
             'oci': ('ubuntu', dict(oci=True)),
             'oci-zstd': ('debian', dict(oci=True, zstd=True)),
             'oci-nested': ('alpine', dict(oci=True, nested=True)),
@@ -495,6 +522,7 @@ def main():
             'oci-go-layers': ('go-layers', dict(oci=True)),
             'oci-go-shapes': ('go-shapes', dict(oci=True)),
             'oci-go-symbol': ('go-symbol', dict(oci=True)),
+            'oci-go-local': ('go-local', dict(oci=True, zstd=True)),
         })
         for name, (case, options) in cases.items():
             layers, native = CASES[case]
@@ -541,6 +569,22 @@ def main():
                         ('Jinja2', 'lib/Jinja2-2.0.dist-info/METADATA'),
                         ('stdlib', 'bin/a'), ('stdlib', 'bin/z')} <= vulns
                 assert not any(file == 'opt/d/package.json' for _, file in vulns)
+            if name == 'docker-empty-layers':
+                archive_bytes = bytearray(path.read_bytes())
+                with tarfile.open(path) as outer:
+                    duplicate = outer.getmembers()[-1]
+                archive_bytes[duplicate.offset_data + 4] ^= 1
+                conflict = tmp / 'conflicting.tar'
+                conflict.write_bytes(archive_bytes)
+                assert not scan(conflict, tmp / 'conflicting', False)
+            if name == 'go-symbol':
+                versions = {c['bom-ref'].split(':')[-1]: c.get('version') for c in bom(a / 'sbom.cdx.json')[0]
+                            if c['name'] == 'example.org/tool'}
+                assert versions == {'bin/app': 'v9.8.7', 'bin/end': 'v9.8.7', 'bin/trimmed': None}
+            if name == 'go-local':
+                local = [c for c in bom(a / 'sbom.cdx.json')[0] if c['type'] == 'library' and 'purl' not in c]
+                assert {c['name'] for c in local} == {'./api', '../pkg/push'}
+                assert all('version' not in c for c in local)
             if name == 'go-shapes':
                 versions = {c['name']: c.get('version') for c in bom(a / 'sbom.cdx.json')[0]
                             if c['bom-ref'].endswith((':bin/linked', ':bin/late'))}
@@ -550,7 +594,7 @@ def main():
                 vulns = [f for f in report['findings'] if f['scope'].startswith('image:') and f['package'] == 'openssl']
                 assert vulns and {f['installed_version'] for f in vulns} == {'3.1.0-r0'}
             if name in ('rocky', 'alma', 'alpine-virtual', 'go', 'go-shapes', 'node-shapes', 'node-build', 'python-moved-licence',
-                        'libraries', 'root-io', 'seal'):
+                        'libraries', 'root-io', 'seal', 'go-local', 'go-symbol'):
                 saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
                 saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=matched)
             if name in ('debian', 'alpine', 'node', 'rpm'):
