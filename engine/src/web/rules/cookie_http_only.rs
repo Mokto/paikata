@@ -264,6 +264,8 @@ pub(super) fn is_expired(header_value: &str) -> Result<bool, RuleError> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| RuleError::Unsupported("clock before 1970".into()))?;
+    #[cfg(test)]
+    let now = super::tests::ORACLE_TIME.get().unwrap_or(now);
     Ok(i128::from(seconds) * 1_000_000_000 < now.as_nanos() as i128)
 }
 
