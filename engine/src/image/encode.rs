@@ -215,11 +215,12 @@ pub(super) fn graph(
     let mut edges = Vec::new();
     let mut direct = vec![os_ref.to_owned()];
     let mut binaries: BTreeMap<&str, (bool, Vec<String>)> = BTreeMap::new();
+    let mut bundled_urls = BTreeSet::new();
     for (&(pkg, path, kind, ref url), choices) in packages.iter().zip(licenses) {
         let local = kind == "gobinary" && super::go::local(&pkg.name).is_some();
         let bundled = path.is_some_and(|p| super::python::bundled(p));
         let id = if bundled {
-            if counts[url.as_str()] != 1 {
+            if !bundled_urls.insert(url.as_str()) {
                 return None;
             }
             super::python::bundled_ref(&pkg.name, &pkg.version)?

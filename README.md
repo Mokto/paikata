@@ -2013,17 +2013,28 @@ does not execute scripts, follow links, install packages or infer installed
 dependencies from declared ranges.
 
 The [Python reader](engine/src/image/python.rs) reads regular
-`*.dist-info/METADATA` files. It requires `Name` and a numeric, dot-separated
-`Version` that agree with the distribution directory. The component keeps
+`*.dist-info/METADATA` files and Python eggs. It requires `Name` and a
+numeric, dot-separated `Version` with an optional `.postN` suffix that agree
+with the distribution name and version in the path. The component keeps
 the original name. Its PyPI URL uses lowercase letters and replaces underscores
 with hyphens. `Requires-Dist` is not evidence of installation.
 For licences, `License-Expression` takes precedence over licence classifiers,
 then `License`. If only `License-File` supplies evidence, Trivy looks for that
 file name directly beside `METADATA`. Newer wheels keep it under `licenses/`,
 where Trivy doesn't find it, so the package has no licence. If the file is
-beside `METADATA`, Trivy reads the inventory instead. Folded headers, duplicate
-identity fields and unsupported versions also require Trivy unless the OS
-package manager owns the file.
+beside `METADATA`, Trivy reads the inventory instead. A folded `License`
+field is safe to skip only if a higher-priority field supplies the licence.
+Other folded headers, duplicate identity fields and unsupported versions
+require Trivy unless the OS package manager owns the file.
+
+For `name-version-pyX.Y.egg`, Paikata reads `EGG-INFO/PKG-INFO` either in
+an unpacked directory or as a ZIP member. The hash covers the metadata bytes
+in both cases. The package path is the metadata file for an unpacked egg and
+the archive itself for a zipped egg. The ZIP reader accepts up to 256 entries
+and a 64 KiB central directory, checks header consistency and reads just the
+metadata into memory. Both the ZIP and the expanded metadata count toward
+the archive budget. Ambiguous metadata, unsupported layouts and eggs that
+need a separate licence file go to Trivy.
 
 For both languages, each installation is a leaf under the image root with its path,
 manifest SHA-1 (for CycloneDX compatibility only) and first matching layer
@@ -2035,16 +2046,22 @@ listed in the same layer. On Debian and Ubuntu the installed package must
 not be a third-party package. Its `.md5sums` file takes precedence over
 `name:architecture.md5sums`. On Alpine the `F:` directory and `R:` file
 records supply the path. A directory alone never establishes ownership.
-Unowned `.egg-info` and zipped eggs still require Trivy.
+Unowned `.egg-info` files still require Trivy.
 
 Paikata also reads the flat CycloneDX 1.4 inventory at
 `pip/_vendor/bom.cdx.json` produced by `vendoring` 1.4.0. It accepts at most
 64 KiB and 128 PyPI dependencies with numeric releases and matching package
 URLs. The unversioned pip root is not an installation. The bundled libraries
 are leaves under the image root with a package ID and layer, not a file hash
-or installation path. Nested dependencies, duplicate package URLs involving
-a bundled library and other embedded SBOMs go to Trivy. See the
-[archive comparisons](tests/small-jobs.md#os-owned-python-metadata-and-pip-inventories).
+or installation path. A bundled copy and an installed copy may share a
+package URL but keep distinct references and findings. Two bundled copies
+with the same URL or a nested graph still require Trivy.
+
+Like Trivy 0.77.0, the archive reader does not import wheel SBOMs under
+`.dist-info/sboms/` as independent inventories or infer installed packages
+from `Cargo.toml` alone. Other embedded SBOMs and `Cargo.lock` still go to
+Trivy. See the [pip comparisons](tests/small-jobs.md#os-owned-python-metadata-and-pip-inventories)
+and [egg and wheel comparisons](tests/small-jobs.md#python-eggs-and-wheel-metadata).
 
 The [Go reader](engine/src/image/go.rs) accepts little-endian 64-bit x86 and
 Arm ELF executables with inline Go build information. It verifies that the
@@ -2216,8 +2233,8 @@ order: Go binaries by path, then Node.js, then Python.
 - Installed `node-pkg` and `python-pkg` libraries must be direct children of
   the image root with no outgoing edges. Each needs a matching package URL,
   file hash and distinct install path. Node.js requires a matching package ID,
-  version and `package.json` path. Python requires a numeric release and
-  matching `.dist-info/METADATA` path. The report keeps the component's name
+  version and `package.json` path. Python requires a matching wheel or egg
+  path and a supported release or post-release. The report keeps the component's name
   and each installation, sorting by name, version string and
   install path under `Node.js` or `Python` after `OS Packages`.
 - Bundled `python-pkg` leaves without an install path must have a matching

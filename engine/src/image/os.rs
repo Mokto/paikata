@@ -179,7 +179,6 @@ fn foreign(path: &str) -> bool {
         base,
         "installed.json"
             | "Cargo.lock"
-            | "Cargo.toml"
             | "packages.config"
             | "packages.lock.json"
             | "Manifest.toml"
@@ -187,17 +186,17 @@ fn foreign(path: &str) -> bool {
             | "Project.toml"
             | "JuliaProject.toml"
     ) || (path.contains("egg-info") && !path.contains(".egg-info"))
-        || path.contains("EGG-INFO")
-        || path.ends_with(".egg")
+        || (path.ends_with("EGG-INFO/PKG-INFO") && !path.ends_with(".egg/EGG-INFO/PKG-INFO"))
         || path.contains("conda-meta/")
         || path.ends_with(".gemspec")
         || path.ends_with(".deps.json")
         || lower.ends_with("packages.props")
         || matches!(ext.as_deref(), Some("jar" | "war" | "ear" | "par"))
-        || path.ends_with(".spdx")
-        || path.ends_with(".spdx.json")
-        || path.ends_with(".cdx")
-        || (path.ends_with(".cdx.json") && !python::bundled(path))
+        || (!path.contains(".dist-info/sboms/")
+            && !python::bundled(path)
+            && [".spdx", ".spdx.json", ".cdx", ".cdx.json"]
+                .iter()
+                .any(|s| path.ends_with(s)))
         || path.starts_with("root/buildinfo/")
         || path.starts_with("usr/share/buildinfo/")
         || path.contains("rapidfort")
@@ -421,6 +420,8 @@ fn dpkg_python_files(data: &[u8], budget: &mut usize) -> Option<Vec<String>> {
         if let Ok(path) = std::str::from_utf8(path)
             && (path.contains(".egg-info")
                 || path.ends_with(".dist-info/METADATA")
+                || path.ends_with(".egg")
+                || path.ends_with(".egg/EGG-INFO/PKG-INFO")
                 || python::bundled(path))
         {
             *budget = budget.checked_sub(path.len() + 32)?;
@@ -480,7 +481,8 @@ fn apk(data: &[u8], mut owned: impl FnMut(&str)) -> Option<Vec<Package>> {
                 if value.contains('/') || matches!(value, "" | "." | "..") {
                     return None;
                 }
-                if matches!(value, "METADATA" | "bom.cdx.json")
+                if matches!(value, "METADATA" | "bom.cdx.json" | "PKG-INFO")
+                    || value.ends_with(".egg")
                     || value.ends_with(".egg-info")
                     || dir.ends_with(".egg-info")
                 {
@@ -650,8 +652,11 @@ fn manifest(
         return None;
     }
     *remaining -= bytes.len();
-    let parsed = if path.ends_with("/METADATA") {
-        super::python::metadata(path, &bytes)
+    if path.ends_with(".egg") {
+        bytes = python::egg_metadata(&bytes, remaining)?;
+    }
+    let parsed = if library_type(path) == "python-pkg" {
+        python::metadata(path, &bytes)
     } else {
         super::node::manifest(&bytes)?.map(|pkg| (pkg, None))
     };
@@ -700,13 +705,19 @@ fn analyze(
             result.whiteouts.push(format!("{dir}{name}"));
             return Some(());
         }
-        let python = file == "METADATA" && path.contains(".dist-info");
+        let egg = header.kind != b'5'
+            && (file.ends_with(".egg") || path.ends_with(".egg/EGG-INFO/PKG-INFO"));
+        let python = egg || (file == "METADATA" && path.contains(".dist-info"));
         let metadata = file == "package.json" || python;
         // Trivy skips links, even to a manifest.
         if !matches!(header.kind, b'0' | b'5' | b'7') {
             return Some(());
         }
-        if metadata && (header.kind != b'0' || header.name.split('/').any(|p| p == "..")) {
+        if metadata
+            && (header.kind != b'0'
+                || (egg && header.mode & 0o111 != 0)
+                || header.name.split('/').any(|p| p == ".."))
+        {
             return None;
         }
         if let Some(i) = path.find(".dist-info/") {
@@ -1008,6 +1019,7 @@ pub(super) struct Inventory {
 pub(super) fn library_type(path: &str) -> &'static str {
     match path.rsplit('/').next() {
         Some("METADATA" | "bom.cdx.json") => "python-pkg",
+        _ if path.ends_with(".egg") || path.ends_with(".egg/EGG-INFO/PKG-INFO") => "python-pkg",
         Some("package.json") => "node-pkg",
         _ => "gobinary",
     }
