@@ -14,6 +14,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::time::Duration;
+
+thread_local! {
+    pub(super) static ORACLE_TIME: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/web/rules/");
 
@@ -120,7 +125,13 @@ fn answers(file: &str) -> HashMap<String, Answer> {
     let Ok(text) = fs::read_to_string(&path) else {
         return HashMap::new();
     };
-    text.lines()
+    let mut lines = text.lines();
+    let header: Value =
+        serde_json::from_str(lines.next().expect("oracle header")).expect("oracle header");
+    ORACLE_TIME.set(Some(Duration::from_millis(
+        header["oracle"]["time"].as_u64().expect("oracle time"),
+    )));
+    lines
         .filter_map(|l| {
             let v: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("{path}: {e}"));
             let name = v.get("case")?.as_str()?.to_string();
@@ -244,6 +255,7 @@ fn compare(factories: &[RuleFactory]) -> (BTreeMap<i32, String>, BTreeMap<i32, T
                 &mut totals,
             );
         }
+        ORACLE_TIME.set(None);
     }
     let Totals {
         tally,

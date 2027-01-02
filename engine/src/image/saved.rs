@@ -441,7 +441,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     let mut binaries = BTreeMap::new();
     let mut modules = HashMap::new();
     let mut paths = HashSet::new();
-    let mut python_urls = HashMap::new();
+    let mut python_refs = HashSet::new();
     let top = edges.remove(os_ref)?;
     let mut ids = HashMap::new();
     let mut unique = HashSet::new();
@@ -477,8 +477,8 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
                     return None;
                 }
                 if app.0 == "python-pkg"
-                    && let Some(previous) = python_urls.insert(text(c, "purl")?, bundled)
-                    && (previous || bundled)
+                    && (bundled || !uuid_ref(id))
+                    && !python_refs.insert(text(c, "purl")?)
                 {
                     return None;
                 }
@@ -532,10 +532,9 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     // The combined Trivy check sorts each application's packages before collecting licences.
     detect::sort(&mut apps);
     for libs in apps.values() {
-        if libs
-            .windows(2)
-            .any(|p| p[0].path.is_empty() && p[0].name == p[1].name && p[0].version == p[1].version)
-        {
+        if libs.windows(2).any(|p| {
+            p[0].path == p[1].path && p[0].name == p[1].name && p[0].version == p[1].version
+        }) {
             return None;
         }
     }

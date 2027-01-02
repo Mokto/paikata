@@ -7303,6 +7303,137 @@ Even the unchanged Fedora control varied substantially. These runs show a
 lower largest-process RSS for the native checks, not a reliable latency
 improvement on full distribution archives.
 
+## Python eggs and wheel metadata
+
+**Final held-out panel.** After freezing the Airflow changes we compared 12
+more public Linux arm64 images, including variants of both development
+applications. Compared with main (`ce9eb3f`), archives requiring `trivy image`
+fell from **6 to 0**. Checks invoking Trivy fell from **72 of 144 to 0**.
+All 144 checks matched both main and forced Trivy 0.77.0 on exit status and
+byte-for-byte JSON and SARIF. The normalized CycloneDX components and edges
+matched on both archive scans of each image. Each image also had six `sbom`
+and four `deployed` checks. Every run used a fresh layer cache and reported
+an incomplete `eol` scope offline. This panel is not representative of the
+frequency of these packages in production.
+
+| Images | What changed from main |
+| --- | --- |
+| `apache/airflow` slim 2.10.4 and 3.0.3 on Python 3.11, 2.11.0 and 3.1.0 on Python 3.12 | Both archive scans and all ten rechecks per image no longer need Trivy. |
+| `dpage/pgadmin4` 8.11 and 9.5 | Both archive scans and all ten rechecks per image no longer need Trivy. |
+| `python:3.10-slim-bookworm`, `python:3.12-alpine3.21`, `memcached:1.6-alpine`, `nginx:1.29-alpine`, `ubuntu:22.04`, `alpine:3.19` | Neither build needed Trivy. |
+
+We also ran this same panel against the first revision (`af738dd`). It needed
+Trivy for all 48 checks of the four Airflow variants, not for the two pgAdmin
+variants. The 48 checks made 56 calls: eight archive scans ran both `image`
+and `sbom`, and 40 rechecks each ran `sbom`. All 144 comparisons and the 24
+checks of the two Airflow development images matched that revision and forced
+Trivy.
+
+**Final costs against main.** We alternated ten pairs per case, each invocation
+a fresh offline CLI process in a Linux arm64 container with two CPUs and 6 GiB.
+Cold runs started with an empty Trivy layer cache, not an empty OS file cache.
+Repeat runs primed the layer cache with the same archive. The host's one-minute
+load fell from 18 to 9 during cold runs and stayed near 9 at the end of repeats.
+Each entry is a median paired difference (main minus candidate). CPU includes
+children. RSS is the largest process peak, not the container peak. Negative
+savings mean a regression. All timed reports matched. These are partial
+offline runs, not complete scans, warm workers or production estimates.
+
+| Held-out archive | Cold wall saved ms | Cold CPU saved ms | Cold peak RSS saved MiB | Repeat wall saved ms |
+| --- | ---: | ---: | ---: | ---: |
+| Airflow 2.10.4 | 2127 | 4096 | 114 | −361 |
+| Airflow 2.11.0 | 2157 | 4298 | 140 | −417 |
+| Airflow 3.0.3 | 2107 | 4190 | 145 | −651 |
+| Airflow 3.1.0 | 2773 | 5272 | 168 | −370 |
+| pgAdmin 8.11 | 2160 | 3064 | 32 | −54 |
+| pgAdmin 9.5 | 1729 | 2654 | 26 | −533 |
+
+All six were faster in every cold pair and slower in every repeat pair. Rust
+rereads layers rather than retaining customer data. On repeats CPU rose by
+35–599 ms and peak RSS rose by 3–6 MiB on Airflow but fell by 11 MiB on both
+pgAdmin images. Cold wall time on the six already-native controls ranged
+from 5.4 ms slower to 2.6 ms faster. On the six newly native images, saved
+`sbom` and `deployed` rechecks saved 44–85 ms wall, 59–133 ms CPU and
+55–87 MiB peak RSS, each faster in all ten pairs.
+
+**Earlier images, final reader.** Across 76 previously tested images all 912
+checks matched both references. Checks invoking Trivy fell from 126 to 30.
+Only the six pgAdmin and two Airflow images changed routes. Four images still
+needed `trivy image`, and one more used `trivy sbom` after native extraction.
+Only one image had no incomplete scopes; the other 75 lacked `eol` coverage.
+Across the eight changed images the final reader saved 1255–2019 ms wall
+cold. With a primed layer cache only pgAdmin 8.10 was faster (70 ms);
+the other seven took 40–651 ms longer.
+
+**Airflow development cases.** Both `apache/airflow:slim-2.10.5-python3.12`
+and `slim-3.0.4-python3.12` required Trivy on the first revision of this
+reader. We then used them as development cases, not as held-out evidence.
+The final reader scans both archives and rechecks their saved and deployed
+inventories without Trivy. It retains 141 and 159 Python components,
+respectively, alongside the OS packages, Node.js packages and Go standard
+library. Three details mattered:
+
+- `opentelemetry-semantic-conventions` has version `0.48b0`. Rust keeps the
+  exact prerelease for the existing PyPI advisory comparer, not `0.48`.
+- `python-daemon` 3.1.2 has a form feed inside a folded `License` field.
+  Trivy 0.77.0 keeps the earlier name and version but stops before that
+  field. Using the later licence classifier would add a licence Trivy never
+  reported. The component hash still covers the full metadata.
+- Airflow 3.0.4 includes a pre-commit template ending in `.gemspec` outside
+  `specifications/`. Trivy does not list it as an installed Ruby package.
+  Conversely, the reference matches `.gemspec` inside a file name under
+  `specifications/`, not just at the end. Such files go to Trivy.
+
+**Generated comparisons.** All 156 additional checks matched forced Trivy:
+48 archives with prereleases and varied licence headers, 96 rechecks of
+native and reference inventories and 12 gemspec path controls. The only two
+differences from main were deliberate corrections. In both Debian and Alpine
+fixtures, main missed `rack` 2.0.0 in `specifications/default/rack.gemspec.bak`.
+Trivy and Paikata reported 43 additional findings for that package on each
+image, with no change to unrelated findings. The [archive tests](images.py)
+check the template, installed gem and backup cases separately.
+
+### pgAdmin development cases
+
+The [first panel](https://github.com/Mokto/paikata/blob/af738dd30ecdd6e21d37ef6c0cf1eeb44a337242/tests/small-jobs.md#python-eggs-and-wheel-metadata)
+tested the egg reader before Airflow support. Four additional pgAdmin
+versions no longer required Trivy, but both Airflow images did. In particular,
+Airflow 3.0.4 was slower than main before this follow-up. We kept those
+images in the earlier panel for all subsequent comparisons.
+
+- pgAdmin 8 has 135 Python components. The same test distribution appears
+  both as a ZIP and as an unpacked directory. The components share a package
+  URL and a SHA-1 over `PKG-INFO`, but their paths and references differ.
+  The installed tree also contains seven Cargo manifests without a lockfile.
+  Trivy 0.77.0 uses them to interpret a lockfile, not to list installed crates.
+- pgAdmin 9 has 139 Python components, including 18 from pip's vendoring
+  inventory. The bundled copy of `requests` 2.34.2 keeps its package ID and
+  reference. The installed copy keeps its metadata path, hash and licence
+  and gets a different reference. The four CycloneDX files inside wheel
+  `sboms/` directories are not independent inventories in Trivy 0.77.0.
+- Both have post-releases and folded `License` fields. The latter are only
+  skipped when a licence expression or classifier takes precedence.
+
+Both archives, saved inventories and deployed rechecks ran without Trivy.
+All 24 checks matched `ce9eb3f` and forced Trivy, including the incomplete
+`eol` scope. The first attempt still used Trivy for the compressed egg and
+for a saved inventory with a bundled and an installed copy. Matching output
+alone did not catch either fallback. Tracing subprocesses did.
+
+**Overlapping installations.** We generated 28 archives with one bundled
+and two installed copies of the same version, varying capitalization and
+layer order. We checked each archive and rechecked both the resulting and
+forced Trivy inventories. All 84 checks ran without Trivy and matched both
+references, including the paths and occurrence order in the reports.
+
+Another 70 generated Debian and Alpine archives matched both references.
+Rust handled 62, including stored and deflated eggs, exact OS ownership,
+whiteouts and post-releases. The other eight went to Trivy as expected:
+two kinds of competing egg metadata, a separate licence file and a non-wheel
+SBOM on each OS. The [archive fixtures](images.py) also compare an OCI egg,
+a mismatched package name, a folded licence without a classifier and a
+Cargo lockfile with the pinned scanner.
+
 ## OS-owned Python metadata and pip inventories
 
 **Held-out images.** We froze the reader before testing 12 additional public
