@@ -7303,6 +7303,146 @@ Even the unchanged Fedora control varied substantially. These runs show a
 lower largest-process RSS for the native checks, not a reliable latency
 improvement on full distribution archives.
 
+## Go images and split Debian databases
+
+**Held-out images.** We froze the reader before testing 17 additional public
+Linux arm64 images, distinct by digest and configuration from the earlier
+panels. Against main (`67dfaaf`), archives requiring `trivy image` fell from
+**14 to 6**. Checks invoking Trivy fell from **80 of 204 to 12**, or 108 to
+24 subprocess calls. Every saved and deployed recheck ran without Trivy.
+Each image had two archive scans, six `sbom` and four `deployed` checks.
+With a fresh layer cache all 204 matched main and forced Trivy 0.77.0 on
+exit status and byte-for-byte JSON and SARIF. Normalized CycloneDX components
+and edges matched on both archive scans of each image.
+
+| Images | What changed |
+| --- | --- |
+| `grafana/grafana` 10.3.4 and 10.4.3, `golang` 1.22-alpine, 1.24-alpine, 1.25-alpine and 1.23-bookworm, `grafana/loki` 3.3.2 and 3.4.2 | Archive scans stopped invoking Trivy. Rechecks were already native. |
+| `gogs/gogs:0.13.3` | Extraction was already native. Archive scans and rechecks no longer call `trivy sbom`. |
+| `prom/prometheus:v2.54.1`, `prom/alertmanager:v0.28.1`, `drone/drone-runner-docker:1.8.3`, `containrrr/watchtower:1.7.1` | Rechecks stopped invoking Trivy. Archive scans still require it. |
+| `grafana/grafana` 11.0.0 and 11.6.1 | Both builds still require Trivy for archives, neither for rechecks. |
+| `traefik:v3.4`, `grafana/loki:3.1.1` | Neither build needed Trivy. |
+
+The six remaining archive fallbacks have different limits. Grafana 11.0.0
+and 11.6.1 have 35,079,768 and 81,846,672 bytes from the build marker to
+the end of the executable, outside the 32 MiB tail budget. Drone Runner
+1.8.3 uses the older pointer-based Go build information format. Prometheus,
+Alertmanager and Watchtower contain additional files such as account or
+time zone data, outside the supported Go-only archive layout. We did not
+expand the reader on these results.
+
+Only Prometheus, Alertmanager, Drone Runner and Watchtower were complete.
+The other 13 images lacked `eol` coverage offline. This panel deliberately
+includes more variants of the development applications; it does not measure
+production fallback frequency.
+
+**Timings.** On the four complete held-out images, saved checks took
+46.5–60.8 ms less wall time and deployed checks took 44.2–62.5 ms less.
+All 80 pairs favored the native recheck. Archive scans still invoked Trivy
+and took 8.1–61.4 ms longer with a fresh layer cache. There was no consistent
+archive gain on complete held-out scans.
+
+Median paired savings below are main minus candidate; negative means a
+regression. Archive columns give **wall ms / CPU ms / peak RSS MiB**.
+Rechecks give **wall ms / CPU ms**; median paired RSS differences were zero.
+
+| Complete image | Fresh archive | Primed archive | Saved | Deployed |
+| --- | ---: | ---: | ---: | ---: |
+| Prometheus | −55.3 / −107.4 / 1.1 | 5.0 / 14.0 / 1.1 | 60.8 / 76.3 | 62.5 / 84.9 |
+| Alertmanager | −61.4 / −85.6 / −0.2 | −1.2 / −0.3 / 0.0 | 46.5 / 54.5 | 46.1 / 56.0 |
+| Drone Runner 1.8.3 | −22.0 / −20.5 / 0.0 | 2.0 / 2.0 / 0.0 | 51.5 / 61.7 | 44.7 / 57.2 |
+| Watchtower | −8.1 / −10.0 / 0.0 | 3.7 / 5.6 / 0.0 | 50.6 / 64.1 | 44.2 / 52.3 |
+| Drone Runner `1` (development) | 161.9 / 193.8 / 0.0 | 80.2 / 92.1 / 0.0 | 40.9 / 48.6 | 47.4 / 59.1 |
+
+**Partial scans only.** On the nine held-out images that stopped invoking
+Trivy for archives, all 90 fresh-cache pairs favored Rust. A primed Trivy
+cache reverses that result on Go and Loki: Rust reads the archive again
+rather than sharing customer data between jobs. The worst regression was
+507.2 ms on Go Bookworm, despite a 132 MiB drop in peak process RSS.
+
+| Held-out image without `eol` | Fresh archive | Primed archive |
+| --- | ---: | ---: |
+| Grafana 10.3.4 | 1502.2 / 2737.8 / 78.5 | 70.2 / 98.9 / 11.5 |
+| Grafana 10.4.3 | 1202.6 / 2299.2 / 79.8 | 62.6 / 99.6 / 10.2 |
+| Grafana 11.0.0 | 11.0 / 14.3 / 1.6 | −10.3 / −10.0 / −1.6 |
+| Grafana 11.6.1 | 12.3 / −13.1 / −0.1 | −6.8 / −12.1 / 2.1 |
+| Go 1.22 Alpine | 1021.4 / 1140.3 / 118.5 | −79.7 / −51.0 / 72.3 |
+| Go 1.24 Alpine | 1173.1 / 1287.3 / 119.2 | −108.0 / −85.0 / 69.9 |
+| Go 1.25 Alpine | 1209.5 / 1372.9 / 119.2 | −92.9 / −79.7 / 70.1 |
+| Go 1.23 Bookworm | 2604.5 / 5610.4 / 116.2 | −507.2 / −411.7 / 132.0 |
+| Gogs 0.13.3 | 109.0 / 136.8 / 0.0 | 57.0 / 71.6 / 0.0 |
+| Loki 3.3.2 | 1292.7 / 1436.0 / 38.8 | −70.9 / −58.7 / 0.0 |
+| Loki 3.4.2 | 540.3 / 604.8 / 0.0 | −85.1 / −69.5 / 0.0 |
+| Loki 3.1.1 | −84.5 / −83.5 / 0.0 | not measured |
+| Traefik | −10.3 / −10.7 / 0.0 | not measured |
+
+Gogs 0.13.3 saved 55.6 ms on saved and 56.6 ms on deployed checks. Neither
+Loki 3.1.1 nor Traefik changed routes. Only four and three fresh pairs,
+respectively, favored the candidate; the independent wall medians were
+506.6 → 507.1 ms and 427.7 → 430.7 ms. The partial development images saved
+56.0–1042.4 ms fresh. Primed, Go and Loki took 92.6 and 100.8 ms longer;
+Grafana and Gogs saved 74.0 and 67.7 ms.
+
+Each measurement used ten alternating-order pairs of fresh offline CLI
+processes on Linux arm64 with two CPUs, 6 GiB and the same read-only advisory
+snapshot. Timing includes report writing and the Trivy call recorder, not
+container startup or clearing the layer cache. Primed runs first scanned the
+same archive on main. Rechecks used main's inventory. CPU includes children;
+RSS is the largest process peak, not cgroup memory or file cache. One-minute
+host load was 13.70 at the start and 9.81 at the end. These are local results,
+not warm-worker measurements.
+
+**Earlier images.** All 1,056 checks on the 88 earlier images matched
+`67dfaaf` and forced Trivy 0.77.0, including normalized archive graphs.
+Checks invoking Trivy fell from 30 to zero (38 fewer subprocess calls).
+Only Drone Runner was complete; the other 87 images lacked `eol` results.
+
+**Development images.** These five accounted for all remaining calls after
+[#316](https://github.com/Mokto/paikata/pull/316). We traced the calls
+separately: matching output alone would not show which reader ran.
+
+- `golang:1.23-alpine` has 20 Go binaries. The linker's literal marker is at
+  byte 2,954,143, before the actual build record at 4,980,736. Rust still
+  verifies that the named section and mapped address identify the record.
+- `grafana/grafana:10.4.0` has three Go binaries. The main executable's
+  `main.version.str` starts at byte 33,216,368. Its build record starts at
+  164,189,600 and the section table at 196,225,832. The bounded prefix and
+  tail recover version `10.4.0` without retaining the whole file. Neither
+  companion executable inherits that version.
+- `gogs/gogs:0.13` already had native extraction but needed `trivy sbom` for
+  `gogs.io/gogs` at `v0.13.4+dirty`. We compared 40,800 version and constraint
+  pairs with the pinned `aquasecurity/go-version` comparer, using versions
+  derived from advisory bounds plus release, prerelease and pseudo-version
+  controls. All agreed. Build metadata stays in the inventory and findings.
+- `grafana/loki:3.2.0` uses four separate dpkg status files. The Debian
+  packages are `base-files`, `libc6`, `netbase` and `tzdata`. Trivy resolves
+  dependencies within each file, so these packages have no outgoing edges
+  even when another file supplies a named dependency.
+- `drone/drone-runner-docker:1` has a Go application with 45 libraries and
+  no OS component. Its archive, saved and deployed checks were complete.
+  The other four images lacked `eol` results offline.
+
+**Generated checks.** All 248 comparisons on 56 additional Docker and OCI
+archives matched both references. The 24 split dpkg and 24 Go-only cases
+ran natively, including saved and deployed checks of both inventories. Eight
+controls retained archive fallback: additional OS, repository or other file
+evidence, and ambiguous or unsupported dpkg layouts. The [archive fixtures](images.py)
+also require an empty licence result for the Go-only image, not a fabricated
+OS package licence.
+
+A separate 40 generated archives with 480 synthetic ELF files varied build
+records, versions, linker flags, local replacements, section positions and
+symbols. All matched both references and avoided `trivy image`. Fourteen ran
+without Trivy; 26 still invoked `trivy sbom`.
+
+**Source controls.** All 35 standard source graphs and 207 of 210 report
+pairs matched main exactly. Only `marked` varied, in its forced scan and the
+two rechecks of that inventory. In 21 forced scans and rechecks per build,
+both reproduced the same four JSON and SARIF variants for each operation.
+Only duplicate npm lock paths and the resulting remediation varied. Both
+ordinary scans reproduced the same original report. This source variation
+does not apply to the image comparisons.
+
 ## Python eggs and wheel metadata
 
 **Final held-out panel.** After freezing the Airflow changes we compared 12

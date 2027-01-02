@@ -380,18 +380,24 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     if !(2..=50_001).contains(&components.len()) {
         return None;
     }
-    let os = components
-        .iter()
-        .find(|c| c["type"] == "operating-system")?;
-    let family = text(os, "name")?;
-    let fields = properties(os)?;
-    if os.as_object()?.len() != 5
-        || fields.len() != 2
-        || !(matches!(family, "debian" | "ubuntu" | "alpine") || rpm::family(family))
-        || fields.get("Type")? != &family
-        || fields.get("Class")? != &"os-pkgs"
-    {
-        return None;
+    let mut os = Os::default();
+    let mut os_ref = None;
+    if let Some(c) = components.iter().find(|c| c["type"] == "operating-system") {
+        let family = text(c, "name")?;
+        let fields = properties(c)?;
+        if c.as_object()?.len() != 5
+            || fields.len() != 2
+            || !(matches!(family, "debian" | "ubuntu" | "alpine") || rpm::family(family))
+            || fields.get("Type")? != &family
+            || fields.get("Class")? != &"os-pkgs"
+        {
+            return None;
+        }
+        os_ref = Some(text(c, "bom-ref")?);
+        os = Os {
+            family: family.into(),
+            name: text(c, "version")?.into(),
+        };
     }
     let mut sizes = root["properties"]
         .as_array()?
@@ -399,16 +405,12 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
         .filter(|p| p["name"] == "aquasecurity:trivy:Size");
     let mut inventory = Inventory {
         size: text(sizes.next()?, "value")?.parse().ok()?,
-        os: Os {
-            family: family.into(),
-            name: text(os, "version")?.into(),
-        },
+        os,
         packages: Vec::new(),
         libraries: BTreeMap::new(),
     };
     let root_ref = text(root, "bom-ref")?;
-    let os_ref = text(os, "bom-ref")?;
-    if sizes.next().is_some() || root_ref == os_ref {
+    if sizes.next().is_some() || Some(root_ref) == os_ref {
         return None;
     }
     let mut edges = HashMap::new();
@@ -430,25 +432,29 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
             return None;
         }
     }
-    if !direct.remove(os_ref) {
-        return None;
-    }
-    inventory
-        .packages
-        .reserve((components.len() - 1).checked_sub(direct.len())?);
+    let top = if let Some(id) = os_ref {
+        if !direct.remove(id) {
+            return None;
+        }
+        inventory
+            .packages
+            .reserve((components.len() - 1).checked_sub(direct.len())?);
+        edges.remove(id)?.as_slice()
+    } else {
+        &[]
+    };
     let direct_count = direct.len();
     let mut apps = Applications::new();
     let mut binaries = BTreeMap::new();
     let mut modules = HashMap::new();
     let mut paths = HashSet::new();
     let mut python_refs = HashSet::new();
-    let top = edges.remove(os_ref)?;
     let mut ids = HashMap::new();
     let mut unique = HashSet::new();
     let mut id_bytes = 16usize << 20;
     for c in components {
         if c["type"] == "operating-system" {
-            if text(c, "bom-ref")? != os_ref {
+            if Some(text(c, "bom-ref")?) != os_ref {
                 return None;
             }
             continue;
@@ -471,6 +477,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
                     return None;
                 }
             } else {
+                os_ref?;
                 let (app, pkg) = installed(c)?;
                 let bundled = pkg.path.is_empty();
                 if !edges.remove(id)?.is_empty() || (!bundled && !paths.insert(pkg.path)) {
@@ -492,6 +499,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
             }
             continue;
         }
+        os_ref?;
         let pkg = package(c, &inventory)?;
         if ids.insert(id, inventory.packages.len()).is_some() || !unique.insert(pkg.id.clone()) {
             return None;
@@ -499,10 +507,11 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
         inventory.packages.push(pkg);
     }
     if !direct.is_empty()
-        || ids.is_empty()
-        || ids.len() + direct_count + modules.len() + 1 != components.len()
+        || (os_ref.is_some() && ids.is_empty())
+        || ids.len() + direct_count + modules.len() + usize::from(os_ref.is_some())
+            != components.len()
         || ids.contains_key(root_ref)
-        || ids.contains_key(os_ref)
+        || os_ref.is_some_and(|id| ids.contains_key(id))
     {
         return None;
     }
@@ -584,10 +593,11 @@ fn matchable(meta: &Value, inventory: &Inventory) -> Option<()> {
     let os = &inventory.os;
     if os.family == "fedora"
         || os.name.len() > 32
-        || !os
-            .name
-            .split('.')
-            .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        || (!os.family.is_empty()
+            && !os
+                .name
+                .split('.')
+                .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())))
         || inventory.size > i64::MAX as u64
         || meta["tools"].as_object()?.len() != 1
     {
@@ -947,8 +957,15 @@ mod tests {
 
     #[test]
     fn go_binaries_require_distinct_paths_and_module_ownership() {
+        check_go_graph(os_bom());
+        let mut scratch = os_bom();
+        scratch["components"] = json!([]);
+        scratch["dependencies"] = json!([{"ref":"root","dependsOn":[]}]);
+        check_go_graph(scratch);
+    }
+
+    fn check_go_graph(mut b: Value) {
         use crate::deps::property;
-        let mut b = os_bom();
         for (i, path) in ["bin/z", "bin/a"].into_iter().enumerate() {
             let app = format!("11111111-2222-4333-8444-{i:012}");
             let name = format!("example.org/tool{i}");

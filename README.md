@@ -1963,6 +1963,14 @@ inventory agrees with it. Trivy checks images with Root.io or Seal Security
 OS packages against the supplier's own feed, so those keep the `trivy sbom`
 recheck.
 
+For split dpkg databases, the reader treats each regular file directly under
+`var/lib/dpkg/status.d/` as a separate status file or `.md5sums` list. It
+resolves dependencies within that file, not across fragments, and applies
+whiteouts by path. Each status fragment must yield one package. Repeated
+package names, mixed databases or an `available` file in the fragment's layer
+require Trivy. Fragments count against the shared 16 MiB metadata budget,
+including the path and 4 KiB per fragment.
+
 Language packages use the same [advisory matcher](engine/src/upgrade/advisories.rs)
 and version rules as [source dependencies](#installed-prerelease-advisories).
 Each installation keeps its own findings: a Node.js or Python finding names
@@ -2081,9 +2089,14 @@ never opens that path. Build information does not establish which dependencies
 were direct. Module checksums come from `h1:` records, not the executable.
 Each module keeps its own layer of origin.
 
+The Go linker itself contains the build marker as a string. The reader looks
+for the inline record header and verifies its location rather than treating
+that literal as a record. For versions such as `v0.13.4+dirty`, the advisory
+comparison ignores the build suffix, but the inventory and findings keep it.
+
 If the main module has no version or a pseudo-version, Rust looks for one in
 the recorded `-ldflags`, with Trivy's parsing and priorities. If that fails
-and the layer buffer already holds the whole file, Rust checks the ELF symbol
+and the required bytes are available, Rust checks the ELF symbol
 table for a single valid version in a `.version.str` or `.ver.str` symbol.
 Multiple candidates, compressed symbol tables and unsupported layouts go to
 Trivy. Rust reads at most 1,048,576 symbols and searches at most 64 MiB of
@@ -2091,8 +2104,18 @@ symbol names, counting repeated reads.
 
 For larger files Rust streams the executable once, retaining the first 4 KiB
 for ELF headers, the section names and build record, and up to 64 KiB before
-a section table at the end of the file. If it needs earlier bytes to check a
-symbol or section, it leaves the image to Trivy instead of buffering the file.
+a section table at the end of the file. For a terminal section table with a
+Go note marker in the header, it can instead retain up to 64 MiB from the
+start and up to 32 MiB from the build record through the table. This lets it
+check a version string that precedes its symbol without staging the file on
+disk. If required bytes are missing, Trivy reads the image.
+
+The reader also accepts images without an OS if it finds Go applications
+and the only regular files are executables at the root or directly under
+`bin/`, `usr/bin/` or `usr/local/bin/`, plus an optional
+`etc/ssl/certs/ca-certificates.crt`. It checks the Go packages without
+inventing an OS component or OS advisories. Other files, including a package
+repository configuration, keep such images on Trivy.
 
 Each manifest or Go build information section is limited to 1 MiB. The
 language readers share a 16 MiB archive budget with the RPM database and
@@ -2133,7 +2156,7 @@ metric records why Rust handed inventory generation to Trivy, not whether
 distributions, files another analyzer would read (unsupported `package.json`
 or Python metadata, Java archives, other SBOM files, unsupported RPM databases),
 unsupported Go binaries, Rust build information, Ubuntu ESM status,
-distroless `status.d`, a malformed dpkg file list and text outside ASCII in a
+ambiguous dpkg fragments, a malformed dpkg file list and text outside ASCII in a
 licence or version.
 
 The reader allows 4,096 outer tar headers, 8 MiB of PAX and GNU long-name
@@ -2199,8 +2222,9 @@ and OSV; skipping `trivy image` does not skip advisory updates. See the
 `sbom` and `deployed` can read CycloneDX 1.7 inventories written by Paikata
 and Trivy for Debian, Ubuntu, Alpine, Fedora, Rocky Linux and AlmaLinux,
 including installed Node.js packages, installed Python distributions or Go
-binaries alongside OS packages. The
-[Rust decoder](engine/src/image/saved.rs) rebuilds the same OS package
+binaries alongside OS packages. An inventory without an OS must contain only
+Go applications and their modules, with every module owned by one application.
+The [Rust decoder](engine/src/image/saved.rs) rebuilds the same OS package
 records as the archive reader, including source
 versions, epochs, layer attribution, licences and dependency edges. It checks
 package IDs against component names and versions, regenerates each package
