@@ -419,12 +419,15 @@ pub(super) fn rows(
     target: &str,
     deadline: Instant,
 ) -> Option<Value> {
-    let mut rows = vec![vulnerabilities(
-        inventory,
-        target,
-        ctx.cli.ignore_unfixed,
-        deadline,
-    )?];
+    let mut rows = Vec::new();
+    if !inventory.os.family.is_empty() {
+        rows.push(vulnerabilities(
+            inventory,
+            target,
+            ctx.cli.ignore_unfixed,
+            deadline,
+        )?);
+    }
     if !apps.is_empty() {
         let apps = apps.iter().map(|(&(kind, target), libs)| {
             let versioned = libs.iter().filter(|l| !l.version.is_empty());

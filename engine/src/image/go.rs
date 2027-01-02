@@ -49,14 +49,11 @@ impl<R: Read> Tail<R> {
 
     fn piece(&mut self, range: Range<u64>) -> Option<(u64, Vec<u8>)> {
         self.skip(range.start)?;
-        let mut data = Vec::new();
-        self.input
-            .by_ref()
-            .take(range.end.checked_sub(range.start)?)
-            .read_to_end(&mut data)
-            .ok()?;
+        let len = usize::try_from(range.end.checked_sub(range.start)?).ok()?;
+        let mut data = vec![0; len];
+        self.input.read_exact(&mut data).ok()?;
         self.at = range.end;
-        (data.len() as u64 == range.end - range.start).then_some((range.start, data))
+        Some((range.start, data))
     }
 
     /// Whether a string table can name a version variable that Trivy would read.
@@ -105,12 +102,28 @@ fn sections(data: &[u8]) -> Vec<Section> {
     data.as_chunks::<64>().0.to_vec()
 }
 
-/// Where the section names are, when the file's first bytes hold the section table.
-pub(super) fn names(head: &[u8]) -> Option<Range<u64>> {
+// The linker embeds the magic string itself. Only an inline record is a
+// candidate, and record() still has to verify its section and mapped address.
+pub(super) fn inline(data: &[u8], saw_magic: &mut bool) -> Option<usize> {
+    memchr::memmem::find_iter(data, MAGIC).find(|&at| {
+        *saw_magic = true;
+        data[at + MAGIC.len()..].starts_with(&[8, 2])
+    })
+}
+
+pub(super) fn retain(head: &[u8], size: u64) -> Option<Range<u64>> {
     if !head.starts_with(b"\x7fELF\x02\x01\x01") {
         return None;
     }
     let table = table(head)?;
+    // External linkers can put version strings before the code, their symbols
+    // and section names at the end. A Go note is a buffering hint, not evidence.
+    if table.end == size
+        && table.start >= 4096
+        && memchr::memmem::find(head, b"\x04\0\0\0Go\0\0").is_some()
+    {
+        return Some(0..table.start.min(64 << 20));
+    }
     let data = head.get(usize::try_from(table.start).ok()?..usize::try_from(table.end).ok()?)?;
     let names = span(sections(data).get(u16_at(head, 62)?)?)?;
     (names.end - names.start <= NAMES).then_some(names)
@@ -535,19 +548,23 @@ fn symbols(sections: &[Section]) -> Option<Option<Range<u64>>> {
     Some(Some(span(strings)?))
 }
 
-// A symbol's value can precede both the build record and its name. Only borrow
-// it when the layer decoder already holds the whole file.
 pub(super) fn buffered(data: &[u8], offset: u64, budget: &mut usize) -> Option<Vec<Package>> {
-    let get = |at: u64, len: u64| {
+    inspect(data, offset, data.len() as u64, budget, |at, len| {
         data.get(usize::try_from(at).ok()?..)?
             .get(..usize::try_from(len).ok()?)
-    };
+    })
+}
+
+fn inspect<'a>(
+    head: &[u8],
+    offset: u64,
+    size: u64,
+    budget: &mut usize,
+    get: impl Fn(u64, u64) -> Option<&'a [u8]>,
+) -> Option<Vec<Package>> {
     let slice = |r: Range<u64>| get(r.start, r.end - r.start);
-    let sections = sections(slice(table(data)?)?);
-    let mut found = modules(
-        record(data, &sections, offset, data.len() as u64, get)?,
-        budget,
-    )?;
+    let sections = sections(slice(table(head)?)?);
+    let mut found = modules(record(head, &sections, offset, size, &get)?, budget)?;
     if found.symbols
         && let Some(strings) = symbols(&sections)?
     {
@@ -604,8 +621,7 @@ pub(super) fn buffered(data: &[u8], offset: u64, budget: &mut usize) -> Option<V
     Some(found.packages)
 }
 
-/// Reads an executable of `size` bytes from its first build record on. `before` holds the
-/// section names if they come earlier.
+/// Reads from the inline record on. `before` holds an earlier range selected by `retain`.
 pub(super) fn read(
     head: &[u8],
     offset: u64,
@@ -615,6 +631,7 @@ pub(super) fn read(
     budget: &mut usize,
 ) -> Option<Vec<Package>> {
     let mut tail = Tail { input, at: offset };
+    let prefix = before.0 == 0 && !before.1.is_empty();
     let mut pieces = Pieces(vec![(0, head.to_vec()), before]);
     let table = table(head)?;
     let len = table.end - table.start;
@@ -656,6 +673,10 @@ pub(super) fn read(
         }
         record(head, &sections, offset, size, |at, len| pieces.get(at, len))?;
         return Some(found.packages);
+    }
+    if prefix && table.start >= offset && table.end - offset <= 32 << 20 {
+        pieces.0.push(tail.piece(offset..table.end)?);
+        return inspect(head, offset, size, budget, |at, len| pieces.get(at, len));
     }
     // External linkers put the section table last, with its names just before it.
     let end = offset.checked_add(RECORD)?.min(table.end);

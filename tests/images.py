@@ -74,7 +74,7 @@ def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False, r
 
 
 def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', go='go1.24.6', kind=2,
-              text=None, layout='', symbol=None, symbol_offset=0):
+              text=None, layout='', symbol=None, symbol_offset=0, note=False, literal=False):
     def string(data):
         n = len(data)
         return (bytes([n]) if n < 128 else bytes([n % 128 + 128, n >> 7])) + data
@@ -114,6 +114,10 @@ def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', g
     header = struct.pack('<16sHHIQQQIHHHHHH', b'\x7fELF\x02\x01\x01', kind, machine, 1, 0, 64, table,
                          0, 64, 56, 1, 64, 6, 2)
     parts[0] = header + struct.pack('<IIQQQQQQ', 1, 6, offset, offset, offset, len(record), len(record), 4096)
+    if note:
+        parts[2048] = struct.pack('<III', 4, 4, 4) + b'Go\0\0test'
+    if literal:
+        parts[4095] = b'\xff Go buildinf:'
     data = bytearray(max(k + len(v) for k, v in parts.items()))
     for k, v in parts.items():
         data[k:k + len(v)] = v
@@ -262,6 +266,18 @@ CASES = {
     'rpm-unowned': ([rpm_layer(), {'lib/demo.egg-info': 'Name: demo\nVersion: 1.1\n'}], False),
     'rpm-wal': ([{**rpm_layer(), 'usr/lib/sysimage/rpm/rpmdb.sqlite-wal': 'uncommitted'}], False),
     "debian": ([DEBIAN, UPPER], True),
+    "debian-split": ([{
+        "etc/debian_version": "12.4\n",
+        "var/lib/dpkg/status.d/first": dpkg(("apt", "2.6.1", "Depends: libc6\n")),
+        "var/lib/dpkg/status.d/apt.md5sums": "ab" * 16 + "  " + WHEEL + "\n",
+        WHEEL: "Name: Jinja2\nVersion: 2.0\n",
+        "usr/share/doc/apt/copyright": DEBIAN["usr/share/doc/apt/copyright"],
+        "var/lib/dpkg/status.d/obsolete": dpkg(("obsolete", "1.0", "")),
+    }, {
+        "var/lib/dpkg/status.d/.wh.obsolete": "",
+        "var/lib/dpkg/status.d/libc6": dpkg(("libc6", "2.36-9+deb12u3", "Source: glibc\n")),
+    }], True),
+    "debian-mixed": ([DEBIAN, {"var/lib/dpkg/status.d/extra": dpkg(("extra", "1", ""))}], False),
     "ubuntu": ([UBUNTU], True),
     "alpine": ([ALPINE], True),
     "alpine-virtual": ([{**ALPINE, "lib/apk/db/installed": ALPINE["lib/apk/db/installed"] +
@@ -406,6 +422,16 @@ CASES = {
         "bin/end": (go_binary('(devel)', layout='end', symbol='example.org/tool.Ver.str'), 0o755),
         "bin/trimmed": (go_binary('(devel)', layout='end', symbol='main.other.str'), 0o755),
     }], True),
+    "go-only": ([{"etc/ssl/certs/ca-certificates.crt": ""}, {"bin/app": (go_binary(), 0o755)}], True),
+    "go-repository": ([{"etc/apk/repositories": "https://example.invalid/alpine/v3.19/main\n",
+                        "bin/app": (go_binary(), 0o755)}], False),
+    "go-linker": ([ALPINE, {
+        "bin/link": (go_binary(literal=True), 0o755),
+        "bin/ext": (go_binary('(devel)', layout='late', note=True, symbol='main.version.str'), 0o755),
+    }], True),
+    "go-dirty": ([ALPINE, {
+        "bin/app": (go_binary(text='path\tgolang.org/x/net/tool\nmod\tgolang.org/x/net\tv0.1.0+dirty\t\n'), 0o755),
+    }], True),
     "go-bad-symbol": ([ALPINE, {
         "bin/app": (go_binary('(devel)', symbol='main.version.str', symbol_offset=1), 0o755),
     }], False),
@@ -465,7 +491,7 @@ def scan(archive_path, out, forced, matched=False):
     return 'check="image"' not in metrics
 
 
-def saved_licenses(tmp, inventory, native, *, matched=False):
+def saved_licenses(tmp, inventory, native, *, matched=False, expect_licenses=True):
     wrapper = tmp / 'trivy'
     wrapper.write_text('''#!/bin/sh
 if [ "$1" = sbom ] && [ ! -f "$0.args" ]; then
@@ -495,7 +521,7 @@ exec /usr/local/bin/trivy "$@"
         results.append([(out / f'findings.{ext}').read_bytes() for ext in ('json', 'sarif')])
     assert results[0] == results[1]
     licenses = [f for f in json.loads(results[0][0])['findings'] if f['scope'].startswith('license:')]
-    assert licenses
+    assert bool(licenses) == expect_licenses
     return licenses
 
 
@@ -599,6 +625,9 @@ def main():
             'oci-go-layers': ('go-layers', dict(oci=True)),
             'oci-go-shapes': ('go-shapes', dict(oci=True)),
             'oci-go-symbol': ('go-symbol', dict(oci=True)),
+            'oci-go-linker': ('go-linker', dict(oci=True)),
+            'oci-go-only': ('go-only', dict(oci=True)),
+            'oci-debian-split': ('debian-split', dict(oci=True)),
             'oci-go-local': ('go-local', dict(oci=True, zstd=True)),
         })
         for name, (case, options) in cases.items():
@@ -686,6 +715,23 @@ def main():
                 conflict = tmp / 'conflicting.tar'
                 conflict.write_bytes(archive_bytes)
                 assert not scan(conflict, tmp / 'conflicting', False)
+            if case == 'debian-split':
+                components, _, edges, _ = bom(a / 'sbom.cdx.json')
+                libs = {c['name']: c for c in components if c['type'] == 'library'}
+                assert set(libs) == {'apt', 'libc6'} and libs['apt']['licenses']
+                assert not dict(edges)[libs['apt']['purl']]
+            if case == 'go-only':
+                components, _, edges, _ = bom(a / 'sbom.cdx.json')
+                assert not any(c['type'] == 'operating-system' for c in components)
+                assert dict(edges)['root'] == ['application:bin/app']
+                assert not report['failed_scopes']
+            if case == 'go-dirty':
+                assert any(f.get('package') == 'golang.org/x/net' and f.get('installed_version') == 'v0.1.0+dirty'
+                           for f in report['findings'] if f['scope'].startswith('image:'))
+            if case == 'go-linker':
+                versions = {c['bom-ref'].split(':')[-1]: c.get('version') for c in bom(a / 'sbom.cdx.json')[0]
+                            if c['name'] == 'example.org/tool'}
+                assert versions == {'bin/link': 'v1.2.3', 'bin/ext': 'v9.8.7'}
             if name == 'go-symbol':
                 versions = {c['bom-ref'].split(':')[-1]: c.get('version') for c in bom(a / 'sbom.cdx.json')[0]
                             if c['name'] == 'example.org/tool'}
@@ -704,9 +750,9 @@ def main():
                 assert vulns and {f['installed_version'] for f in vulns} == {'3.1.0-r0'}
             if name in ('rocky', 'alma', 'alpine-virtual', 'go', 'go-shapes', 'node-shapes', 'node-build', 'python-moved-licence',
                         'libraries', 'root-io', 'seal', 'go-local', 'go-symbol', 'pip-bom', 'eggs', 'pip-installed',
-                        'wheel-post', 'wheel-beta'):
-                saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
-                saved_licenses(tmp, b / 'sbom.cdx.json', True, matched=matched)
+                        'wheel-post', 'wheel-beta', 'go-linker', 'go-dirty', 'go-only', 'debian-split'):
+                for source in (a, b):
+                    saved_licenses(tmp, source / 'sbom.cdx.json', True, matched=matched, expect_licenses=case != 'go-only')
             if name in ('debian', 'alpine', 'node', 'rpm'):
                 licenses = saved_licenses(tmp, a / 'sbom.cdx.json', True, matched=matched)
                 compact = b / 'compact.json'

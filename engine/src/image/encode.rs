@@ -213,7 +213,7 @@ pub(super) fn graph(
     let mut by_id: BTreeMap<&str, String> = BTreeMap::new();
     let mut refs = Vec::new();
     let mut edges = Vec::new();
-    let mut direct = vec![os_ref.to_owned()];
+    let mut direct = Vec::new();
     let mut binaries: BTreeMap<&str, (bool, Vec<String>)> = BTreeMap::new();
     let mut bundled_urls = BTreeSet::new();
     for (&(pkg, path, kind, ref url), choices) in packages.iter().zip(licenses) {
@@ -331,15 +331,18 @@ pub(super) fn graph(
             edges.push(json!({"ref":id,"dependsOn":deps}));
         }
     }
-    top.sort();
-    edges.push(json!({"ref":os_ref,"dependsOn":top}));
+    if !inventory.os.family.is_empty() {
+        top.sort();
+        direct.push(os_ref.to_owned());
+        edges.push(json!({"ref":os_ref,"dependsOn":top}));
+        components.push(
+            json!({"type":"operating-system","bom-ref":os_ref,"name":inventory.os.family,
+            "version":inventory.os.name,"properties":properties(vec![
+                ("Class".into(),"os-pkgs".into()),("Type".into(),inventory.os.family.clone())])}),
+        );
+    }
     direct.sort();
     edges.push(json!({"ref":root,"dependsOn":direct}));
-    components.push(
-        json!({"type":"operating-system","bom-ref":os_ref,"name":inventory.os.family,
-        "version":inventory.os.name,"properties":properties(vec![
-            ("Class".into(),"os-pkgs".into()),("Type".into(),inventory.os.family.clone())])}),
-    );
     components.sort_by(|a, b| a["bom-ref"].as_str().cmp(&b["bom-ref"].as_str()));
     edges.sort_by(|a, b| a["ref"].as_str().cmp(&b["ref"].as_str()));
     Some((components, edges))

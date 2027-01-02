@@ -1033,7 +1033,11 @@ pub(in crate::upgrade) fn handled(eco: &str, version: &str) -> bool {
         "maven" => plain(version),
         "pypi" => plain(version) && Pep440::new(version).is_some(),
         "golang" => {
-            plain(version.trim_end_matches("+incompatible")) && Generic::new(version).is_some()
+            let ordinary = match version.strip_suffix("+dirty") {
+                Some(base) => plain(base) && !supplied(eco, base),
+                None => plain(version.trim_end_matches("+incompatible")),
+            };
+            ordinary && Generic::new(version).is_some()
         }
         "composer" | "swift" => {
             Generic::new(version).is_some() || plain(version) && malformed(version)
@@ -1120,6 +1124,9 @@ mod tests {
         for (eco, version, expected) in [
             ("cargo", "0.3.0+sdk-1.3.268.0", true),
             ("golang", "v29.3.0+incompatible", true),
+            ("golang", "v0.13.4+dirty", true),
+            ("golang", "v1.2.3-sp1+dirty", false),
+            ("golang", "v1.2.3+echo.1+dirty", false),
             ("golang", "v1.2.3+echo.1", false),
             ("maven", "33.7.2-jre", true),
             ("maven", "9.4.48+sp1", false),
@@ -1132,6 +1139,8 @@ mod tests {
         ] {
             assert_eq!(handled(eco, version), expected, "{eco} {version}");
         }
+        assert_eq!(generic("v0.13.4+dirty", "=0.13.4"), Some(true));
+        assert_eq!(generic("v0.13.4+dirty", "<0.13.4"), Some(false));
         assert!(supplied("npm", "1.2.3-sp1") && supplied("npm", "1.2.3-sp2p1"));
         assert!(supplied("golang", "v2.0.0-sp1p1+incompatible") && !supplied("npm", "1.2.3-spx"));
     }

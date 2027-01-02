@@ -88,6 +88,7 @@ struct LayerResult {
     diff_id: String,
     opaque: Vec<String>,
     whiteouts: Vec<String>,
+    other_files: bool,
     os: Os,
     /// File path and packages, as `PackageInfo`.
     packages: Vec<(String, Vec<Package>)>,
@@ -203,7 +204,6 @@ fn foreign(path: &str) -> bool {
         || path.contains("bottlerocket")
         || path.starts_with("usr/share/rpm")
         || path == "var/lib/ubuntu-advantage/status.json"
-        || path.starts_with("var/lib/dpkg/status.d")
         || matches!(
             path,
             "etc/redhat-release"
@@ -580,38 +580,46 @@ fn binary_stream(
     budget: &mut usize,
 ) -> Option<Vec<Package>> {
     let data = r.fill_buf().ok()?;
+    let mut saw_magic = false;
     if data.len() as u64 == size {
-        let marker = memchr::memmem::find(data, go::MAGIC);
+        let marker = go::inline(data, &mut saw_magic);
         if rust_binary(&data[..marker.unwrap_or(data.len())]) {
             return None;
         }
         return match marker {
             Some(offset) => go::buffered(data, offset as u64, budget),
-            None => Some(Vec::new()),
+            None => (!saw_magic).then(Vec::new),
         };
     }
     let mut head = [0; 4096];
     let (mut kept, mut total) = (0, 0usize);
-    // Older Go linkers write the section names before the build record.
-    let mut names = 0..0;
+    let mut retain = 0..0;
     let mut before = Vec::new();
     loop {
         let n = r.read(&mut window[kept..]).ok()?;
         if n == 0 {
-            return Some(Vec::new());
+            return (!saw_magic).then(Vec::new);
         }
         let end = kept + n;
         if total < head.len() {
             let count = n.min(head.len() - total);
             head[total..total + count].copy_from_slice(&window[kept..kept + count]);
-            if let Some(range) = go::names(&head[..total + count]) {
-                names = range;
+            if let Some(range) = go::retain(&head[..total + count], size)
+                && retain != range
+            {
+                before
+                    .try_reserve_exact((range.end - range.start) as usize)
+                    .ok()?;
+                if range.start == 0 {
+                    before.extend_from_slice(&head[..total]);
+                }
+                retain = range;
             }
         }
-        let want = names.start + before.len() as u64;
+        let want = retain.start + before.len() as u64;
         let (at, last) = (total as u64, (total + n) as u64);
-        if (at..last).contains(&want) && want < names.end {
-            let end = names.end.min(last);
+        if (at..last).contains(&want) && want < retain.end {
+            let end = retain.end.min(last);
             before.extend_from_slice(
                 &window[kept + (want - at) as usize..kept + (end - at) as usize],
             );
@@ -619,12 +627,12 @@ fn binary_stream(
         if rust_binary(&window[..end]) {
             return None;
         }
-        if let Some(i) = memchr::memmem::find(&window[..end], go::MAGIC) {
+        if let Some(i) = go::inline(&window[..end], &mut saw_magic) {
             let offset = total - kept + i;
             return go::read(
                 head.get(..offset.min(head.len()))?,
                 offset as u64,
-                (names.start, before),
+                (retain.start, before),
                 window[i..end].chain(r),
                 size,
                 budget,
@@ -679,6 +687,7 @@ fn analyze(
     let (mut database, mut release) = (None, None);
     let mut require_owner = HashSet::new();
     let mut md5sums = HashMap::new();
+    let mut fragments = BTreeMap::new();
     let (mut wheel_files, mut licence_files) = (HashSet::new(), Vec::new());
     let (mut status, mut available, mut installed) = (None, None, None);
     archive::walk(r, |header, data| {
@@ -745,8 +754,24 @@ fn analyze(
                 _ => return None,
             }
         }
-        if foreign(&path) {
+        let fragment = dir == "var/lib/dpkg/status.d/";
+        if foreign(&path)
+            || (path.starts_with("var/lib/dpkg/status.d")
+                && !(path == "var/lib/dpkg/status.d" && header.kind == b'5')
+                && (!fragment
+                    || metadata
+                    || header.kind != b'0'
+                    || header.name.split('/').any(|p| p == "..")))
+        {
             return None;
+        }
+        // Without an OS, even repository metadata can change Trivy's choice of feed.
+        if header.kind != b'5'
+            && path != "etc/ssl/certs/ca-certificates.crt"
+            && !(header.mode & 0o111 != 0
+                && matches!(dir, "" | "bin/" | "usr/bin/" | "usr/local/bin/"))
+        {
+            result.other_files = true;
         }
         if python::bundled(&path) {
             if header.kind != b'0'
@@ -853,7 +878,8 @@ fn analyze(
                 | "var/lib/dpkg/available"
                 | "lib/apk/db/installed"
                 | "usr/lib/apk/db/installed"
-        ) || (dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums"))
+        ) || fragment
+            || (dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums"))
             || (path.starts_with("usr/share/doc/") && file == "copyright");
         if !wanted {
             if executable {
@@ -929,7 +955,7 @@ fn analyze(
                 }
             }
             "var/lib/dpkg/status" => status.replace(bytes).is_none().then_some(())?,
-            _ if dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums") => {
+            _ if (fragment || dir == "var/lib/dpkg/info/") && file.ends_with(".md5sums") => {
                 *manifest_budget = manifest_budget.checked_sub(file.len() + 64)?;
                 let name = file.strip_suffix(".md5sums")?;
                 let paths = dpkg_python_files(data, manifest_budget)?;
@@ -937,6 +963,13 @@ fn analyze(
                     .insert(name.to_owned(), paths)
                     .is_none()
                     .then_some(())?;
+            }
+            _ if fragment => {
+                *manifest_budget = manifest_budget.checked_sub(path.len() + bytes.len() + 4096)?;
+                let packages = dpkg(data, None)?;
+                if packages.len() != 1 || fragments.insert(path, packages).is_some() {
+                    return None;
+                }
             }
             "var/lib/dpkg/available" => available = Some(bytes),
             "lib/apk/db/installed" | "usr/lib/apk/db/installed" => {
@@ -966,9 +999,18 @@ fn analyze(
         require_owner.remove(path);
         result.libraries.remove(path);
     };
+    if !fragments.is_empty() && (status.is_some() || available.is_some()) {
+        return None;
+    }
     if let Some(status) = status {
-        let packages = dpkg(&status, available.as_deref())?;
-        for pkg in &packages {
+        result.packages.push((
+            "var/lib/dpkg/status".into(),
+            dpkg(&status, available.as_deref())?,
+        ));
+    }
+    result.packages.extend(fragments);
+    for (_, packages) in &result.packages {
+        for pkg in packages {
             if md5sums.is_empty() || pkg.third_party != Some(false) {
                 continue;
             }
@@ -983,9 +1025,6 @@ fn analyze(
                 }
             }
         }
-        result
-            .packages
-            .push(("var/lib/dpkg/status".into(), packages));
     }
     if let Some((path, data)) = installed {
         result.packages.push((path, apk(&data, owned)?));
@@ -1025,8 +1064,18 @@ pub(super) fn library_type(path: &str) -> &'static str {
     }
 }
 
-fn deleted(key: &str, path: &str) -> bool {
-    key == path || key.starts_with(&format!("{path}/"))
+fn whiteout<T>(files: &mut BTreeMap<String, T>, path: &str) {
+    if files.is_empty() {
+        return;
+    }
+    files.remove(path);
+    let prefix = format!("{path}/");
+    while let Some((key, _)) = files.range(prefix.clone()..).next() {
+        if !key.starts_with(&prefix) {
+            break;
+        }
+        files.remove(&key.clone());
+    }
 }
 
 /// Reads every layer and merges them like `applier.ApplyLayers`.
@@ -1064,20 +1113,12 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
     let mut licenses: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
     let mut libraries: BTreeMap<String, Vec<Package>> = BTreeMap::new();
     let mut origins = HashMap::new();
+    let mut package_origins = HashMap::new();
     for layer in &layers {
         for path in layer.opaque.iter().chain(&layer.whiteouts) {
-            infos.retain(|k, _| !deleted(k, path));
-            licenses.retain(|k, _| !deleted(k, path));
-            if !libraries.is_empty() {
-                libraries.remove(path);
-                let prefix = format!("{path}/");
-                while let Some((key, _)) = libraries.range(prefix.clone()..).next() {
-                    if !key.starts_with(&prefix) {
-                        break;
-                    }
-                    libraries.remove(&key.clone());
-                }
-            }
+            whiteout(&mut infos, path);
+            whiteout(&mut licenses, path);
+            whiteout(&mut libraries, path);
         }
         for (path, packages) in &layer.libraries {
             if packages.is_empty() {
@@ -1096,12 +1137,35 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
         }
         os.merge(layer.os.clone());
         for (path, pkgs) in &layer.packages {
+            for pkg in pkgs {
+                package_origins
+                    .entry((&pkg.name, &pkg.version, &pkg.release))
+                    .or_insert(layer);
+            }
             infos.insert(path.clone(), pkgs.clone());
         }
         for (path, name, found) in &layer.licenses {
             licenses.insert(path.clone(), (name.clone(), found.clone()));
         }
     }
+    if os.family.is_empty()
+        && os.name.is_empty()
+        && infos.is_empty()
+        && licenses.is_empty()
+        && !libraries.is_empty()
+        && libraries.keys().all(|p| library_type(p) == "gobinary")
+        && layers.iter().all(|l| !l.other_files)
+    {
+        return Some(Inventory {
+            os,
+            packages: Vec::new(),
+            libraries,
+            size,
+        });
+    }
+    let split = infos
+        .keys()
+        .any(|k| k.starts_with("var/lib/dpkg/status.d/"));
     let expected = match os.family.as_str() {
         "alpine" => "apk",
         "debian" | "ubuntu" => "dpkg",
@@ -1115,27 +1179,36 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
         }
         _ => return None,
     };
-    if infos.len() != 1 || infos.keys().any(|k| !k.contains(expected)) {
+    if split {
+        if expected != "dpkg"
+            || infos
+                .keys()
+                .any(|k| !k.starts_with("var/lib/dpkg/status.d/"))
+        {
+            return None;
+        }
+    } else if infos.len() != 1 || infos.keys().any(|k| !k.contains(expected)) {
         return None;
     }
     let by_name: HashMap<&String, &Vec<String>> = licenses.values().map(|(n, l)| (n, l)).collect();
     let mut packages: Vec<Package> = infos.into_values().flatten().collect();
+    if split {
+        let mut names = HashSet::new();
+        if !packages.iter().all(|p| names.insert(&p.name)) {
+            return None;
+        }
+    } else {
+        let mut seen = HashSet::new();
+        packages.retain(|p| seen.insert(p.id.clone()));
+    }
     for pkg in &mut packages {
-        let origin = layers.iter().find(|l| {
-            l.packages.iter().any(|(_, ps)| {
-                ps.iter().any(|p| {
-                    p.name == pkg.name && p.version == pkg.version && p.release == pkg.release
-                })
-            })
-        })?;
+        let origin = package_origins.get(&(&pkg.name, &pkg.version, &pkg.release))?;
         pkg.layer_digest = origin.digest.clone();
         pkg.layer_diff_id = origin.diff_id.clone();
         if let Some(found) = by_name.get(&pkg.name) {
             pkg.licenses = (*found).clone();
         }
     }
-    let mut seen = HashSet::new();
-    packages.retain(|p| seen.insert(p.id.clone()));
     // The order `trivy sbom` gives packages it decodes: name, then the purl version.
     packages.sort_by_cached_key(|p| {
         (
@@ -1270,6 +1343,24 @@ mod tests {
         .unwrap();
         assert_eq!(result.packages[0].version, "2");
         assert_eq!(result.packages[0].layer_diff_id, "large");
+    }
+
+    #[test]
+    fn dpkg_fragments_merge_by_path_without_sharing_package_names() {
+        let entry = b"Package: demo\nVersion: 1.0\nArchitecture: arm64\n\n";
+        let first = ("var/lib/dpkg/status.d/a", &entry[..], 0o644);
+        let second = ("var/lib/dpkg/status.d/ab", &entry[..], 0o644);
+        let base = || {
+            let mut l = layer(&[("etc/debian_version", b"12.4\n", 0o644), first]).unwrap();
+            l.digest = "original".into();
+            l
+        };
+        assert!(layer(&[first, first]).is_none());
+        assert!(merge(vec![base(), layer(&[second]).unwrap()], 0).is_none());
+        let upper = layer(&[("var/lib/dpkg/status.d/.wh.a", b"", 0o644), second]).unwrap();
+        let result = merge(vec![base(), upper], 0).unwrap();
+        assert_eq!(result.packages.len(), 1);
+        assert_eq!(result.packages[0].layer_digest, "original");
     }
 
     #[test]
